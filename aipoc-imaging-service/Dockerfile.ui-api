@@ -1,0 +1,29 @@
+# ai-poc-img-ui-api -- the Review UI API (FastAPI), E2.0 AKS.
+#
+# Light image: no torch, no models, no tesseract. Reads Cosmos DB (DB_BACKEND=cosmos) and Azure
+# Blob (page images); every setting comes from the pod's environment (see
+# apps/review_ui_api/.env.development). Internal AKS service only: the frontend's nginx proxies
+# /api/* here (BACKEND_URL). Build context: this repo's root.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+# Same folder depth as in the monorepo (review-ui/backend/app): the app finds its root as
+# parents[3] of app/core/config.py, so it stays /srv/review-ui.
+WORKDIR /srv/review-ui/backend
+
+COPY apps/review_ui_api/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY apps/review_ui_api/app ./app
+
+# Non-root (AKS pod security).
+RUN useradd --create-home --uid 10001 appuser && chown -R appuser /srv/review-ui
+USER 10001
+
+EXPOSE 3000
+
+# Liveness / readiness: GET /api/health -> {"status": "ok", ...} (no database call).
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "3000"]

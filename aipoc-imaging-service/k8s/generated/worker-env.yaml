@@ -1,0 +1,65 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ai-poc-img-worker-config
+data:
+  RUN_MODE: "queue"
+  WORKER_LOCK_RENEW_HOURS: "6"
+  STAGE_WORKERS: "4"
+  BATCH_WORKERS: "4"
+  BATCH_POOL_HEADROOM: "2"
+  DOCLING_WORKERS: "1"
+  DOCLING_PAGE_TIMEOUT_SECONDS: "90"
+  OMP_NUM_THREADS: "1"
+  PYTHONFAULTHANDLER: "1"
+  TESSERACT_CMD: "/usr/bin/tesseract"
+  LOG_TO_FILE: "false"
+  LOG_COLOR: "false"
+  AZURE_LOG_LEVEL: "WARNING"
+  DATA_ROOT: "/scratch/charts"
+  OUTPUTS_RETENTION_DAYS: "1"
+  OUTPUTS_PURGE_ANYWHERE: "true"
+  DB_BACKEND: "cosmos"
+  COSMOS_ENDPOINT: "https://<cosmos-account>.documents.azure.com:443/"
+  COSMOS_DATABASE: "imaging"
+  COSMOS_AUTH: "entra"
+  AZURE_STORAGE_AUTH: "entra"
+  AZURE_STORAGE_ACCOUNT_NAME: "<storage-account>"
+  AZURE_STORAGE_CONTAINER: "imaging-pipeline"
+  AZURE_BLOB_CONNECTION_POOL_SIZE: "50"
+  AZURE_CLIENT_ID: "<workload-identity-client-id>"
+  AZURE_RETRY_ATTEMPTS: "5"
+  RESOURCES_FROM_BLOB: "true"
+  RESOURCES_CONTAINER: "imaging-models"
+  RESOURCES_CANON_FROM_BLOB: "false"
+  MEMBER_NER_ENABLED: "true"
+  MEMBER_NER_MODEL_ID: "gliner_medium"
+  CONTINUITY_MODE: "ml"
+  SEQUENCING_MODE: "shadow"
+  SECTION_HEADER_SEMANTIC_ENABLED: "true"
+  ROTATION_CORRECTION_ENABLED: "true"
+  HF_HUB_OFFLINE: "1"
+  AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT: "https://<document-intelligence>.cognitiveservices.azure.com/"
+  AZURE_DI_FEATURES: "languages,barcodes"
+  AZURE_DI_MAX_CONCURRENT: "4"
+  AZURE_DI_CONNECTION_POOL_SIZE: "32"
+  AZURE_POLL_TIMEOUT_SECONDS: "180"
+  BLANK_JUNK_LLM: "false"
+  AZURE_OPENAI_ENDPOINT: "https://<openai-resource>.openai.azure.com/"
+  AZURE_OPENAI_DEPLOYMENT: "<openai-deployment>"
+  AZURE_OPENAI_API_VERSION: "2025-04-01-preview"
+  AZURE_OPENAI_REASONING_EFFORT: "minimal"
+  PRICE_CURRENCY: "USD"
+  PRICE_DOCINTEL_PER_1000_PAGES: "1.50"
+  LARGE_CHART_PAGES: "100"
+  SERVICEBUS_QUEUE: "chart-runs"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ai-poc-img-worker-secrets
+type: Opaque
+stringData:
+  AZURE_DOCUMENT_INTELLIGENCE_KEY: "#{DocumentIntelligenceKey}#"
+  AZURE_OPENAI_KEY: "#{OpenAiKey}#"
+  SERVICEBUS_CONNECTION_STRING: "#{ServiceBusConnectionString}#"

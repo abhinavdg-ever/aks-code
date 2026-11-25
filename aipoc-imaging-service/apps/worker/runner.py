@@ -1,0 +1,680 @@
+"""Pipeline orchestrator.
+
+Runs the phase-1 stages in order and recomputes chart status after each one.
+
+Two behaviours worth knowing:
+
+* **Resumable.** Each stage asks ``pages_needing_stage`` which pages are still
+  outstanding and does only those. A chart that died at DOS on page 400 of 500
+  re-runs DOS for the pages that never finished — it does not re-OCR the chart
+  or re-bill Azure Document Intelligence. ``force=True`` overrides that.
+
+* **Continue-on-stage-failure is deliberate off.** A stage that raises aborts the
+  chain, because every later stage reads what the failed one produced. Per-page
+  failures are different: those are recorded on the page and the stage carries
+  on, so one unreadable page does not stop a 500-page chart.
+"""
+from __future__ import annotations
+
+import logging
+import time
+import traceback
+from typing import Any, Callable, Optional
+
+from common.db import connect, create_job, get_chart, set_chart_status, update_job
+from common.db.chart_status import refresh_chart_status
+from apps.worker.stages._support import stage_label
+# Each stage runner lives next to its engine in module/<module>/.
+# OpenCV's own thread pool off process-wide before any stage runs (heap corruption on
+# the VM with page threads in OpenCV at once; 2026-11-01).
+import modules.image_preprocess._cv2  # noqa: E402,F401
+from modules.blank_junk import stage as blank_junk_classify
+from modules.dos import stage as dos_extract
+from modules.encounter import stage as encounter_type
+from modules.image_preprocess import stage as quality_rotation_hw
+from modules.member import stage as member_extract_verify
+from modules.ocr import stage_final1 as ocr_final1_docling
+from modules.ocr import stage_final2 as ocr_final2_azure
+from modules.ocr import stage_prelim as ocr_prelim_tesseract
+from modules.extraction import stage as kv_extract
+from modules.ocr import stage_section_headers as section_headers
+from modules.page_classify import stage as page_subtype
+from modules.continuity import stage as continuity
+from modules.imaging_final import stage as imaging_final
+from modules.sequencing import stage as page_sequencing
+from apps.worker.stages.utilities.download_blob import run_download
+
+logger = logging.getLogger(__name__)
+
+StageFn = Callable[..., Any]
+
+# (stage_name, pass_no, callable). Order matches pipeline_stage.seq; that table
+# is the source of truth for progress reporting, this list for execution.
+STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
+    # Rotation runs FIRST so every OCR pass reads an upright page. It needs no
+    # OCR output of its own — it works from pixels — and a 90-degree page OCRs
+    # badly in all three engines, so measuring before correcting was costing
+    # accuracy on every rotated scan.
+    ("ocr_quality", 1, quality_rotation_hw.run),
+    ("ocr_prelim", 1, ocr_prelim_tesseract.run),
+    ("blank_junk", 1, blank_junk_classify.run_pass1),
+    ("ocr_final1", 1, ocr_final1_docling.run),
+    ("ocr_final2", 1, ocr_final2_azure.run),
+    ("section_headers", 1, section_headers.run),
+    ("kv_extract", 1, kv_extract.run),
+    ("blank_junk", 2, blank_junk_classify.run_pass2),
+    ("member_verify", 1, member_extract_verify.run),
+    # Page type before DOS: DOS reads the Extracted sub-type for default-date
+    # and non-encounter pages. Neither reads the other's output otherwise.
+    ("page_subtype", 1, page_subtype.run),
+    ("dos_extract", 1, dos_extract.run),
+    # After page type and DOS: it reads both and carries them across a document.
+    ("continuity", 1, continuity.run),
+    ("encounter_type", 1, encounter_type.run),
+    ("page_sequencing", 1, page_sequencing.run),
+    # Last: reads every stage above and writes each field's Final value.
+    ("imaging_final", 1, imaging_final.run),
+]
+
+STAGE_NAMES = [f"{name}:{pass_no}" for name, pass_no, _ in STAGE_CHAIN]
+
+
+def resolve_stage(token: str) -> int:
+    """Index into STAGE_CHAIN for a stage token, or raise ValueError.
+
+    Accepts "blank_junk:2" for an explicit pass and "dos_extract" for pass 1 —
+    the same spelling `only` takes, so callers learn one vocabulary, not two.
+    A bare name that exists only at pass 2 is NOT silently promoted: naming a
+    stage that does not exist should be an error the caller sees immediately,
+    not a run that quietly does something else.
+    """
+    token = (token or "").strip()
+    if not token:
+        raise ValueError("empty stage name")
+    if ":" in token:
+        name, _, raw_pass = token.partition(":")
+        try:
+            pass_no = int(raw_pass)
+        except ValueError:
+            raise ValueError(
+                f"unknown stage {token!r} — pass must be a number, e.g. blank_junk:2"
+            ) from None
+    else:
+        name, pass_no = token, 1
+    for index, (chain_name, chain_pass, _) in enumerate(STAGE_CHAIN):
+        if chain_name == name and chain_pass == pass_no:
+            return index
+    raise ValueError(
+        f"unknown stage {token!r} — known: {', '.join(STAGE_NAMES)}"
+    )
+
+
+def _clear_for_rerun(
+    chart_id: int, chart_name: str, *, keep_ocr: bool, keep_quality: bool = False
+) -> dict[str, Any]:
+    """Clear DB results and workspace outputs so a full re-run starts clean.
+
+    ``pages/`` is always kept (``skip_page_download=false`` clears it at intake).
+    ``keep_ocr`` (skip_ocr) also keeps ``ocr/`` and ``ocr_results``.
+    """
+    from common.db import clear_chart_outputs
+    from common.db.paths import clear_chart_subdirs
+
+    with connect() as conn:
+        db_rows = clear_chart_outputs(conn, chart_id, keep_ocr=keep_ocr, keep_quality=keep_quality)
+    subdirs = ("imaging", "corrected-pages") if keep_ocr else ("ocr", "imaging", "corrected-pages")
+    files = clear_chart_subdirs(chart_name, subdirs)
+    logger.info(
+        "Re-run %s: cleared DB %s and files %s (kept pages/%s)",
+        chart_name,
+        db_rows or "{}",
+        files or "{}",
+        " + ocr/" if keep_ocr else "",
+    )
+    return {"db": db_rows, "files": files, "kept_ocr": keep_ocr}
+
+
+def run_pipeline_for_chart(
+    chart_id: int,
+    *,
+    force: bool = True,
+    only: Optional[list[str]] = None,
+    through: Optional[str] = None,
+    skip_ocr: Optional[bool] = None,
+    redownload_pages: bool = False,
+) -> dict[str, Any]:
+    """Run the stage chain for one chart.
+
+    Two independent ways to run less than the whole chain:
+
+    * ``through="ocr_final2"`` runs the chain from the top and stops after that
+      stage — "everything up to here".
+    * ``only=["dos_extract"]`` runs just those stages, whatever came before.
+      Useful when an earlier stage's output is already on disk and only the
+      last step changed.
+
+    They compose: ``through`` bounds the chain, ``only`` filters within it.
+    Neither disturbs the recorded progress of the stages it does not run.
+
+    ``skip_ocr`` overrides the ``SKIP_OCR`` env for this run (``None`` = env).
+    With ``skip_ocr`` active and ``force=false``: reuse OCR artifacts, always
+    refresh quality, and **force-re-run every non-OCR stage** (blank/junk,
+    headers, member, DOS, codeable, encounter, sequencing). OCR engines only
+    re-run for pages gate-delta marks pending (missing artifacts or a
+    rotation/HW/quality path change that invalidates reused text).
+
+    Before stages run, ``ensure_chart_images`` prefers workspace ``pages/``,
+    then hydrates from ``output_path``, then Raw_Input — and does not
+    re-download when local pages already exist unless ``redownload_pages``.
+    """
+    stop_at = resolve_stage(through) if through else None
+    from datetime import datetime
+
+    from apps.worker import run_stats
+
+    run_started = datetime.now().astimezone()
+    with connect() as conn:
+        chart = get_chart(conn, chart_id)
+        if not chart:
+            raise RuntimeError(f"chart_id={chart_id} not found")
+        if not force:
+            from common.db import clear_stuck_processing
+
+            stuck = clear_stuck_processing(conn, chart_id)
+            if stuck:
+                logger.info(
+                    "Resume chart %s: cleared %d stuck processing page-stage row(s)",
+                    chart["chart_name"],
+                    stuck,
+                )
+        job_id = create_job(
+            conn, chart_id=chart_id, stage_name="pipeline_full", status="running"
+        )
+        update_job(conn, job_id, started=True)
+        # 2026-11-21 (user): processing from the run's start -- the stage rows an earlier run left
+        # read "completed" until the first stage of this run finished.
+        first = next(((n, pno) for n, pno, _fn in STAGE_CHAIN if not only or n in only or f"{n}:{pno}" in only),
+                     STAGE_CHAIN[0][:2])
+        progress = refresh_chart_status(conn, chart_id, running=first)
+
+    from common.logging_setup import (
+        reset_current_chart,
+        reset_current_stage,
+        set_current_chart,
+        set_current_stage,
+    )
+    from apps.worker.stages.utilities.download_blob import ensure_chart_images
+
+    chart_token = set_current_chart(chart["chart_name"])
+    from apps.worker.jobs.outputs_cleanup import mark_chart_used
+
+    mark_chart_used(chart["chart_name"])  # the outputs purge counts days from here
+    try:
+        image_info = ensure_chart_images(
+            chart["chart_name"],
+            chart_id=chart_id,
+            blob_container=chart.get("blob_container"),
+            blob_path=chart.get("blob_path"),
+            output_path=chart.get("output_path"),
+            force_redownload_pages=redownload_pages,
+            register=True,
+            source=chart.get("source") or "blob",
+            run_id=chart.get("run_id"),
+            batch_id=chart.get("batch_id"),
+        )
+    except Exception as exc:
+        with connect() as conn:
+            set_chart_status(conn, chart_id, "failed")
+            update_job(
+                conn,
+                job_id,
+                status="failed",
+                error_message=str(exc),
+                completed=True,
+            )
+        run_stats.record(chart, {}, started=run_started, ended=datetime.now().astimezone(),
+                         status="failed", only=only, through=through, error=str(exc))
+        reset_current_chart(chart_token)
+        raise
+
+    try:
+        wanted = set(only or [])
+        # Only a whole-chain run rebuilds the chart; `only` / `through` runs read
+        # what earlier stages left, so they must not clear it.
+        full_run = not wanted and stop_at is None
+        chain = STAGE_CHAIN if stop_at is None else STAGE_CHAIN[: stop_at + 1]
+        results: dict[str, Any] = {
+            "chart_id": chart_id,
+            "chart_name": chart["chart_name"],
+            "stages": {},
+            "skipped_stages": [],
+            "progress": progress,
+            "images": {
+                "source": image_info.get("image_source"),
+                "page_count": image_info.get("page_count"),
+                "pages_reused": image_info.get("pages_reused"),
+                "pages_downloaded": image_info.get("pages_downloaded"),
+            },
+        }
+        if stop_at is not None:
+            results["through"] = STAGE_NAMES[stop_at]
+            # The stages past the stop are not failures and not "skipped by filter"
+            # either — they were never in scope. Naming them keeps a partial run
+            # distinguishable from a chain that died early.
+            results["not_run"] = STAGE_NAMES[stop_at + 1 :]
+            through_stage = set_current_stage(stage_label(*STAGE_CHAIN[stop_at][:2]))
+            logger.info(
+                "running through — %d of %d stage(s)",
+                len(chain), len(STAGE_CHAIN),
+            )
+            reset_current_stage(through_stage)
+
+        total_stages = len(chain)
+        skip_ocr_active = False
+        ocr_hydrated = False
+        final1_refreshed = False
+        adaptive_gates = False
+        old_gates: dict[int, Any] = {}
+        old_presence: dict[int, Any] = {}
+        gate_delta_applied = False
+
+        from common.config import SKIP_OCR
+        from modules.ocr.reuse import apply_skip_ocr, should_skip_ocr_stages
+
+        skip_requested = (SKIP_OCR if skip_ocr is None else bool(skip_ocr)) and not force
+        will_reuse_ocr = should_skip_ocr_stages(
+            chart_name=chart["chart_name"],
+            chart_id=chart_id,
+            force=force,
+            skip_ocr=skip_ocr,
+        )
+        force_quality_for_skip = False
+
+        # skip_ocr always refreshes quality/rotation/corrected-pages.
+        if skip_requested:
+            force_quality_for_skip = True
+            from apps.worker.stages.utilities.gate_delta import snapshot_gates, snapshot_ocr_presence
+
+            with connect() as conn:
+                old_gates = snapshot_gates(conn, chart_id)
+                old_presence = snapshot_ocr_presence(conn, chart_id)
+
+            # After the snapshot, so gate-delta still sees the old rotation.
+            if full_run:
+                results["cleared"] = _clear_for_rerun(
+                    chart_id, chart["chart_name"], keep_ocr=True
+                )
+
+            if will_reuse_ocr:
+                results["ocr_reuse"] = apply_skip_ocr(chart_id, chart["chart_name"])
+                ocr_hydrated = True
+                if (results["ocr_reuse"] or {}).get("source") == "none":
+                    will_reuse_ocr = False
+                    logger.info(
+                        "skip_ocr for chart %s — no OCR to reuse; engines will "
+                        "run after quality",
+                        chart["chart_name"],
+                    )
+                else:
+                    skip_ocr_active = True
+                    adaptive_gates = True
+                    logger.info(
+                        "skip_ocr for chart %s — reuse OCR; re-run quality + "
+                        "all non-OCR stages",
+                        chart["chart_name"],
+                    )
+            else:
+                logger.info(
+                    "skip_ocr for chart %s — no OCR on disk/Processed/DB; "
+                    "quality then full OCR",
+                    chart["chart_name"],
+                )
+        elif full_run and force:
+            results["cleared"] = _clear_for_rerun(
+                chart_id, chart["chart_name"], keep_ocr=False
+            )
+
+        for index, (name, pass_no, fn) in enumerate(chain, start=1):
+            key = f"{name}:{pass_no}"
+            # Under skip_ocr, quality always runs even when `only` omits it.
+            if (
+                wanted
+                and key not in wanted
+                and name not in wanted
+                and not (force_quality_for_skip and name == "ocr_quality")
+            ):
+                results["skipped_stages"].append(key)
+                continue
+
+            label = stage_label(name, pass_no)
+            stage_token = set_current_stage(label)
+            stage_started = time.monotonic()
+            try:
+                # Always re-measure quality under skip_ocr; with reuse, gate-delta
+                # reopens only pages whose path changed.
+                if (
+                    (adaptive_gates or force_quality_for_skip)
+                    and name == "ocr_quality"
+                    and not gate_delta_applied
+                ):
+                    logger.info(
+                        "starting (%d of %d) — force quality",
+                        index, total_stages,
+                    )
+                    results["stages"][key] = fn(chart_id, force=True)
+                    if adaptive_gates:
+                        from apps.worker.stages.utilities.gate_delta import apply_adaptive_gate_delta
+
+                        with connect() as conn:
+                            plan = apply_adaptive_gate_delta(
+                                conn,
+                                chart_id,
+                                old_gates=old_gates,
+                                old_presence=old_presence,
+                            )
+                        results["gate_delta"] = {
+                            "pages_reopened": len(plan.reasons),
+                            "reasons": {str(k): v for k, v in plan.reasons.items()},
+                            "force_prelim": sorted(plan.force_prelim),
+                            "force_final1": sorted(plan.force_final1),
+                            "force_final2": sorted(plan.force_final2),
+                            "invalidate": {
+                                f"{s}:{p}": sorted(pids)
+                                for (s, p), pids in plan.invalidate.items()
+                            },
+                        }
+                        logger.info(
+                            "done — gate-delta reopened %d page(s)",
+                            len(plan.reasons),
+                        )
+                    else:
+                        logger.info("done — quality refreshed (OCR will re-run)")
+                    gate_delta_applied = True
+                    with connect() as conn:
+                        progress = refresh_chart_status(conn, chart_id, running=(name, pass_no))
+                    results["progress"] = progress
+                    continue
+
+                if name in {"ocr_prelim", "ocr_final1", "ocr_final2"}:
+                    if not ocr_hydrated:
+                        skip_ocr_active = should_skip_ocr_stages(
+                            chart_name=chart["chart_name"],
+                            chart_id=chart_id,
+                            force=force,
+                            skip_ocr=skip_ocr,
+                        )
+                        if skip_ocr_active:
+                            results["ocr_reuse"] = apply_skip_ocr(
+                                chart_id, chart["chart_name"]
+                            )
+                            if (results["ocr_reuse"] or {}).get("source") == "none":
+                                skip_ocr_active = False
+                        ocr_hydrated = True
+                    if (
+                        name == "ocr_final1"
+                        and skip_ocr_active
+                        and not final1_refreshed
+                    ):
+                        from modules.ocr.reuse import reopen_final1_for_hq_pages
+
+                        reopened = reopen_final1_for_hq_pages(
+                            chart_id, chart["chart_name"]
+                        )
+                        results["final1_refresh"] = reopened
+                        final1_refreshed = True
+                    refresh_final1 = name == "ocr_final1" and bool(
+                        results.get("final1_refresh")
+                    )
+                    # 2026-11-06 (user): pages an earlier run skipped for Azure (high quality,
+                    # pass-1 junk) that the rules now send there get their Final OCR 2.
+                    refresh_final2 = False
+                    if name == "ocr_final2" and skip_ocr_active:
+                        from modules.ocr.reuse import reopen_final2_missing
+
+                        results["final2_refresh"] = reopen_final2_missing(chart_id)
+                        refresh_final2 = bool(results["final2_refresh"])
+                    if skip_ocr_active and (adaptive_gates or refresh_final1 or refresh_final2):
+                        # Per-page: gate-delta, plus high-quality pages whose
+                        # earlier Final2 was skipped and whose Final1 has no boxes.
+                        logger.info(
+                            "starting (%d of %d) — skip_ocr, pending pages only",
+                            index, total_stages,
+                        )
+                        results["stages"][key] = fn(chart_id, force=False)
+                        with connect() as conn:
+                            progress = refresh_chart_status(conn, chart_id, running=(name, pass_no))
+                        results["progress"] = progress
+                        logger.info(
+                            "done — status=%s, next=%s",
+                            progress.get("status"),
+                            progress.get("current_stage") or "finished",
+                        )
+                        continue
+                    if skip_ocr_active:
+                        reason = (results.get("ocr_reuse") or {}).get("source") or "reuse"
+                        results["skipped_stages"].append(key)
+                        results["stages"][key] = {
+                            "skipped": True,
+                            "reason": f"skip_ocr_{reason}",
+                        }
+                        logger.info("skipped — skip_ocr (%s)", reason)
+                        continue
+
+                # skip_ocr skips OCR engines only — blank/junk and every later
+                # stage re-run (force=True). Plain resume keeps force as passed.
+                stage_force = True if skip_requested else force
+                force_note = ""
+                if skip_requested and stage_force:
+                    force_note = " — skip_ocr: force non-OCR"
+                logger.info(
+                    "starting (%d of %d)%s",
+                    index, total_stages, force_note,
+                )
+                results["stages"][key] = fn(chart_id, force=stage_force)
+
+                with connect() as conn:
+                    progress = refresh_chart_status(conn, chart_id, running=(name, pass_no))
+                results["progress"] = progress
+                logger.info(
+                    "done — status=%s, next=%s",
+                    progress.get("status"),
+                    progress.get("current_stage") or "finished",
+                )
+            except Exception as exc:  # noqa: BLE001 -- one stage must not sink the chart
+                # 2026-11-21 (user): a stage that raises (a one-page chart whose only page is junk
+                # left a later stage nothing to read) no longer stops the chain: the error is
+                # recorded, the later stages run (codability, final values), and the chart ends
+                # needs_review rather than failed.
+                logger.error("stage %s failed for chart %s: %s -- continuing with the next stage",
+                             key, chart["chart_name"], exc)
+                logger.debug(traceback.format_exc())
+                results.setdefault("stage_errors", {})[key] = str(exc)[:500]
+                results["stages"][key] = {"error": str(exc)[:500]}
+                with connect() as conn:
+                    progress = refresh_chart_status(conn, chart_id, running=(name, pass_no))
+                results["progress"] = progress
+            finally:
+                reset_current_stage(stage_token)
+                # Monitoring (run_usage.stage_seconds): every stage that ran, skipped ones excluded.
+                if key not in results["skipped_stages"]:
+                    spent = results.setdefault("stage_seconds", {})
+                    spent[key] = round(spent.get(key, 0.0) + time.monotonic() - stage_started, 1)
+
+        with connect() as conn:
+            progress = refresh_chart_status(conn, chart_id)
+            errors = results.get("stage_errors") or {}
+            if errors and progress.get("status") in {"completed", "processing", "failed"}:
+                # A stage errored: not failed (the chain ran on), but not silently completed either.
+                set_chart_status(conn, chart_id, "needs_review",
+                                 current_stage=progress.get("current_stage"),
+                                 current_pass=progress.get("current_pass"))
+                progress["status"] = "needs_review"
+            update_job(conn, job_id, status="completed", completed=True,
+                       **({"error_message": "; ".join(f"{k}: {v}" for k, v in errors.items())[:2000]}
+                          if errors else {}))
+
+        results["progress"] = progress
+        results["status"] = progress.get("status")
+        run_stats.record(chart, results, started=run_started, ended=datetime.now().astimezone(),
+                         status=str(results["status"] or "completed"), only=only, through=through)
+        return results
+
+    except Exception as exc:
+        logger.error("Pipeline failed for chart %s: %s", chart["chart_name"], exc)
+        logger.debug(traceback.format_exc())
+        with connect() as conn:
+            progress = refresh_chart_status(conn, chart_id)
+            # refresh_chart_status only sees page-level state; a stage that blew
+            # up before touching any page would otherwise leave the chart
+            # looking merely "processing".
+            set_chart_status(
+                conn,
+                chart_id,
+                "failed",
+                current_stage=progress.get("current_stage"),
+                current_pass=progress.get("current_pass"),
+            )
+            update_job(
+                conn, job_id, status="failed", error_message=str(exc), completed=True
+            )
+        results["status"] = "failed"
+        results["progress"] = progress
+        results["error"] = str(exc)
+        run_stats.record(chart, results, started=run_started, ended=datetime.now().astimezone(),
+                         status="failed", only=only, through=through, error=str(exc))
+        raise
+    finally:
+        reset_current_chart(chart_token)
+
+
+def ingest_and_run(
+    *,
+    blob_container: Optional[str] = None,
+    blob_path: Optional[str] = None,
+    local_path: Optional[str] = None,
+    chart_name: Optional[str] = None,
+    run_id: Optional[str] = None,
+    batch_id: Optional[str] = None,
+    run_pipeline: bool = True,
+    force: bool = True,
+    only: Optional[list[str]] = None,
+    through: Optional[str] = None,
+    skip_ocr: Optional[bool] = None,
+    redownload_pages: bool = False,
+    skip_db_write: bool = False,
+) -> dict[str, Any]:
+    """Fetch one chart's pages into the workspace, then run the chain on it.
+
+    The source is either a blob prefix or a local directory; both end with the
+    pages under outputs/charts/<chart>/pages as 1.jpg, 2.jpg …, so everything
+    downstream is identical either way. This is the whole of what /api/charts/run
+    does, and what batch calls once per folder.
+
+    Page images prefer the workspace; missing ones hydrate from output_path then
+    Raw_Input. OCR/imaging are not fetched here — stages reconstruct them
+    (or ``skip_ocr`` reuses OCR artifacts). ``force`` reprocesses stages without
+    wiping ``pages/``; ``redownload_pages`` is the escape hatch to re-fetch images.
+
+    ``skip_db_write`` / test mode runs against an in-memory store (no Postgres)
+    and writes the workspace under ``outputs/charts/<chart>-test``. Local path
+    only — blob sources are rejected.
+    """
+    if bool(blob_path) == bool(local_path):
+        raise ValueError("Provide exactly one of blob_path (+ blob_container) or local_path")
+    if skip_db_write and not local_path:
+        raise ValueError("test_mode / skip_db_write requires local_path (no Postgres / blob)")
+
+    from common.db import (
+        disable_skip_db_write,
+        enable_skip_db_write,
+        is_skip_db_write,
+        test_chart_name,
+    )
+    from common.db.path_ids import resolve_run_batch
+    from common.logging_setup import reset_current_chart, set_current_chart
+    from pathlib import Path as _Path
+
+    # Own the memory store only when we turned it on (batch may enable once).
+    owned_memory = False
+    if skip_db_write and not is_skip_db_write():
+        enable_skip_db_write(reset=True)
+        owned_memory = True
+    elif skip_db_write:
+        enable_skip_db_write(reset=False)
+
+    # Bind the folder name as early as possible so intake/download lines show it.
+    hint = (chart_name or "").strip()
+    if not hint and local_path:
+        hint = _Path(local_path).name
+    elif not hint and blob_path:
+        hint = _Path(str(blob_path).rstrip("/")).name
+    if skip_db_write and hint:
+        hint = test_chart_name(hint)
+        chart_name = hint
+    chart_token = set_current_chart(hint or None)
+
+    run_id, batch_id = resolve_run_batch(
+        run_id, batch_id, blob_path, local_path, blob_container
+    )
+
+    # Intake resets results only for a whole-chain run; `only` / `run_through`
+    # read what earlier stages left in the DB.
+    intake_reset = force and not only and not through
+
+    try:
+        if local_path:
+            from apps.worker.stages.utilities.download_blob import import_local_folder
+
+            intake = import_local_folder(
+                local_path,
+                chart_name=chart_name,
+                force=intake_reset,
+                redownload_pages=redownload_pages,
+                run_id=run_id,
+                batch_id=batch_id,
+            )
+            out: dict[str, Any] = {
+                "chart_id": intake["chart_id"],
+                "chart_name": intake["chart_name"],
+                "page_count": intake["page_count"],
+                "source": intake["source"],
+                "imported": intake["imported"],
+            }
+        else:
+            if not blob_container:
+                raise ValueError("blob_container is required with blob_path")
+            download = run_download(
+                blob_container=blob_container,
+                blob_path=blob_path,
+                run_id=run_id,
+                batch_id=batch_id,
+                force=intake_reset,
+                redownload_pages=redownload_pages,
+            )
+            out = {
+                "chart_id": download["chart_id"],
+                "chart_name": download["chart_name"],
+                "page_count": download["page_count"],
+                "source": f"{blob_container}/{blob_path}",
+                "image_source": download.get("image_source"),
+            }
+
+        # Prefer the registered chart name once intake finishes.
+        set_current_chart(out.get("chart_name") or hint or None)
+
+        if run_pipeline:
+            out["pipeline"] = run_pipeline_for_chart(
+                out["chart_id"],
+                force=force,
+                only=only,
+                through=through,
+                skip_ocr=skip_ocr,
+                redownload_pages=False,  # intake already ensured images
+            )
+        if skip_db_write:
+            out["skip_db_write"] = True
+        return out
+    finally:
+        reset_current_chart(chart_token)
+        if owned_memory:
+            disable_skip_db_write()

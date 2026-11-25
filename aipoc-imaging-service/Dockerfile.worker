@@ -1,0 +1,83 @@
+# ai-poc-img-worker -- the pipeline worker, E2.0 AKS. Also the image of the large-chart worker
+# (same image, other queue settings: see apps/worker/.env.development).
+#
+# Full stack: tesseract (stages 1-2), OpenCV, Docling / RapidOCR, torch (CPU), GLiNER, BERT
+# classifiers, LightGBM, ONNX Runtime. Model weights are NOT baked in: at start the worker syncs
+# them from Azure Blob (container imaging-models, manifest + SHA-256 checked;
+# RESOURCES_FROM_BLOB=true) into MODELS_DIR, an emptyDir. Chart scratch goes to DATA_ROOT
+# (pod ephemeral storage). Logs go to stdout. Build context: this repo's root.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+# tesseract-ocr(-eng/-osd): preliminary OCR and page orientation (stage 1; without osd every
+# page reads 0 degrees). libgl1 / libglib2.0: OpenCV. libgomp1: ONNX Runtime and scikit-learn.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd \
+        libgl1 libglib2.0-0 libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app/core-pipeline
+COPY requirements-basic.txt requirements-models.txt ./
+# torch from PyTorch's CPU index first: no GPU in the pods, and the default wheel adds ~4-5 GB of
+# CUDA libraries. The torch==2.14.0 pin in requirements-models.txt is then already met.
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.14.0 torchvision==0.29.0 \
+ && pip install --no-cache-dir -r requirements-basic.txt \
+ && pip install --no-cache-dir -r requirements-models.txt
+
+COPY __init__.py cli.py ./
+COPY apps/__init__.py ./apps/__init__.py
+COPY apps/orchestrator_api ./apps/orchestrator_api
+COPY apps/worker ./apps/worker
+COPY common ./common
+COPY modules ./modules
+COPY resources ./resources
+
+# Fail the build if a code package or canon did not land, or stage 1 cannot judge orientation
+# (as the monorepo's core-pipeline/Dockerfile does).
+RUN tesseract --list-langs 2>&1 | grep -qx osd \
+ && test -s modules/image_preprocess/english_words.txt.gz \
+ && python -c "\
+import json; \
+import modules.blank_junk.stage, modules.extraction, modules.dos.dos_logic; \
+from modules.blank_junk.method import canon; assert canon().groups, 'blank/junk canon empty'; \
+from modules.image_preprocess.stage import text_orientation; \
+assert [text_orientation(c) for c in (0, 90, 180, 270)] == [0, 90, 180, 270]; \
+from modules.continuity.engine import load_rules; load_rules(); \
+tax = json.load(open('resources/canon/page_taxonomy.json')); assert tax['label_space']['L1']; \
+print('worker packages + canons ok')"
+
+# Model paths are relative to /app/core-pipeline: models/ is the emptyDir the Blob sync fills.
+# HF_HOME keeps any Hugging Face cache on that same writable volume, never in the image.
+ENV PYTHONPATH=/app/core-pipeline \
+    RUN_MODE=queue \
+    LOG_TO_FILE=false \
+    DATA_ROOT=/scratch/charts \
+    OUTPUTS_PURGE_ANYWHERE=true \
+    RESOURCES_FROM_BLOB=true \
+    HF_HOME=/app/core-pipeline/models/.hf-cache \
+    TESSERACT_CMD=/usr/bin/tesseract \
+    HW_MODEL_PATH=models/hw/handwritten_printed_convnext_tiny.pth \
+    BLANK_JUNK_MODEL_DIR=models/blank-junk \
+    RAPID_MODELS_DIR=models/rapidocr \
+    SECTION_HEADER_MINILM_PATH=models/semantic-model \
+    MEMBER_NER_MODELS_PATH=models/ner \
+    PAGE_LEAF_MODEL_DIR=models/page-family/page-leaf \
+    ENCOUNTER_MODEL_DIR=models/encounter \
+    CONTINUITY_MODEL_DIR=models/continuity/clue_model \
+    TEXT_MODEL_DIR=models/continuity/text_model \
+    SEQUENCING_MODEL_DIR=models/sequencing/pair_model \
+    EXTRACTION_MODELS_ROOT=models \
+    CONTINUITY_MODE=ml \
+    SEQUENCING_MODE=shadow
+
+RUN useradd --create-home --uid 10001 appuser \
+ && mkdir -p /app/core-pipeline/models /scratch/charts \
+ && chown -R appuser /app/core-pipeline /scratch
+USER 10001
+
+# No HTTP port: it reads its Service Bus queue. SIGTERM = finish the current chart, then exit
+# (set terminationGracePeriodSeconds to ~1800). Liveness: the process itself.
+CMD ["python", "-m", "apps.worker.queue_worker"]

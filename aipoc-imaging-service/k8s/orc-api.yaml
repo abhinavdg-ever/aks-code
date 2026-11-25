@@ -1,0 +1,61 @@
+# ai-poc-img-orc-api: the orchestrator API (queues charts on Service Bus). External DNS:
+# ai-img-orc-api-dev-e2.advantmed.com. Settings: ConfigMap + Secret from
+# apps/orchestrator_api/.env.development (k8s/env_to_k8s.py). Reference manifest: adjust the
+# namespace, image, ingress class and resources to the E2.0 standard.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-poc-img-orc-api
+  labels: { app: ai-poc-img-orc-api }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: ai-poc-img-orc-api }
+  template:
+    metadata:
+      labels:
+        app: ai-poc-img-orc-api
+        azure.workload.identity/use: "true"   # Cosmos + Blob through workload identity (entra)
+    spec:
+      serviceAccountName: aipoc-imaging-workload   # federated with the managed identity
+      containers:
+        - name: api
+          image: "#{AcrName}#.azurecr.io/ai-poc-img-orc-api:#{ImageTag}#"
+          ports: [{ containerPort: 8001 }]
+          envFrom:
+            - configMapRef: { name: ai-poc-img-orc-api-config }
+            - secretRef: { name: ai-poc-img-orc-api-secrets }
+          # /health: 200 while the process serves. (/ready needs a Cosmos-mode fix first: README.)
+          livenessProbe:
+            httpGet: { path: /health, port: 8001 }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          readinessProbe:
+            httpGet: { path: /health, port: 8001 }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-poc-img-orc-api
+spec:
+  selector: { app: ai-poc-img-orc-api }
+  ports: [{ port: 8001, targetPort: 8001 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ai-poc-img-orc-api
+spec:
+  ingressClassName: "#{IngressClass}#"
+  rules:
+    - host: ai-img-orc-api-dev-e2.advantmed.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: ai-poc-img-orc-api, port: { number: 8001 } } }

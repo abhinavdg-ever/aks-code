@@ -1,0 +1,342 @@
+import { useEffect, useRef, useState } from "react";
+import LandingPage, { clearLandingFilters, savedHistoryListParams } from "./LandingPage";
+import { nextChart, type ChartSource } from "./chartSequence";
+import FolderViewer from "./FolderViewer";
+import AccuracyView, { calibrationStatus, isCalibrated, runCalibration } from "./AccuracyView";
+import ManualReviewView from "./ManualReviewView";
+import PlaygroundView from "./PlaygroundView";
+import UsersView from "./UsersView";
+import SearchView from "./SearchView";
+import ReviewLogView from "./ReviewLogView";
+import LoginPage from "./LoginPage";
+import UserProfileMenu from "./UserProfileMenu";
+import { fetchDbBackendInfo, getAppConfig, loadCalibration, type AppConfig, type OutputMode } from "./api";
+import { readDbChoice, readsFrom, storeLabel, writeDbChoice, type DbBackendInfo, type DbStore } from "./dbBackend";
+import { ClientViewContext, isClientCopy, scoreFinalOnly, setFinalOnlyChoice, setScoreFinalOnly, setScoringAdmin } from "./clientView";
+import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
+
+
+type Route =
+  | { view: "landing" }
+  | { view: "folder"; folderId: string; mode: OutputMode; from?: ChartSource; page?: number }
+  | { view: "accuracy" }
+  | { view: "manual-review" }
+  | { view: "playground" }
+  | { view: "users" }
+  | { view: "search" }
+  | { view: "review-log" };
+
+function parseMode(raw: string | null): OutputMode {
+  return raw === "imaging" ? "imaging" : "ocr";
+}
+
+function parseFrom(raw: string | null): ChartSource | undefined {
+  return raw === "accuracy" || raw === "manual-review" ? raw : undefined;
+}
+
+function parsePath(pathname: string, search: string): Route {
+  const params = new URLSearchParams(search);
+  if (pathname === "/accuracy" || pathname === "/accuracy/") {
+    return { view: "accuracy" };
+  }
+  if (pathname === "/manual-review" || pathname === "/manual-review/") {
+    return { view: "manual-review" };
+  }
+  if (pathname === "/playground" || pathname === "/playground/") {
+    return { view: "playground" };
+  }
+  if (pathname === "/users" || pathname === "/users/") {
+    return { view: "users" };
+  }
+  if (pathname === "/search" || pathname === "/search/") {
+    return { view: "search" };
+  }
+  if (pathname === "/review-log" || pathname === "/review-log/") {
+    return { view: "review-log" };
+  }
+  const match = pathname.match(/^\/folders\/([^/]+)\/?$/);
+  if (match) {
+    return {
+      view: "folder",
+      folderId: decodeURIComponent(match[1]),
+      mode: parseMode(params.get("mode")),
+      from: parseFrom(params.get("from")),
+      page: Number(params.get("page")) > 0 ? Number(params.get("page")) : undefined,
+    };
+  }
+  return { view: "landing" };
+}
+
+function pathFor(route: Route): string {
+  if (route.view === "folder") {
+    const base = `/folders/${encodeURIComponent(route.folderId)}`;
+    const params = new URLSearchParams();
+    if (route.mode === "imaging") params.set("mode", "imaging");
+    if (route.from) params.set("from", route.from);
+    if (route.page) params.set("page", String(route.page));
+    const qs = params.toString();
+    return qs ? `${base}?${qs}` : base;
+  }
+  if (route.view === "accuracy") return "/accuracy";
+  if (route.view === "manual-review") return "/manual-review";
+  if (route.view === "playground") return "/playground";
+  if (route.view === "users") return "/users";
+  if (route.view === "search") return "/search";
+  if (route.view === "review-log") return "/review-log";
+  return "/";
+}
+
+
+export default function App() {
+  const [session, setSession] = useState<Session | null>(readSession);
+  const authed = session !== null;
+  const isAdmin = session?.user.role === "admin";
+  const [route, setRoute] = useState<Route>(() =>
+    parsePath(window.location.pathname, window.location.search),
+  );
+  const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
+  // Charts are scored only once /api/config says whether this is the client's copy.
+  const [configReady, setConfigReady] = useState(false);
+  // Bumped when an admin switches "Include Extracted" (profile menu): the views re-score.
+  const [scoring, setScoring] = useState(0);
+  setScoringAdmin(isAdmin);
+  // Admin store switch (2026-11-14): the deployment's stores, and this browser's choice.
+  const [dbInfo, setDbInfo] = useState<DbBackendInfo | null>(null);
+  const [dbChoice, setDbChoice] = useState<DbStore | null>(readDbChoice);
+  useEffect(() => {
+    if (!isAdmin) {
+      // Only an admin's choice counts: drop one left from an admin session.
+      if (readDbChoice()) writeDbChoice(null);
+      setDbChoice(null);
+      setDbInfo(null);
+      return;
+    }
+    writeDbChoice(readDbChoice()); // re-sets the cookie for page images after a reload
+    fetchDbBackendInfo().then(setDbInfo).catch(() => setDbInfo(null));
+  }, [isAdmin]);
+  const dbStore: DbStore = dbChoice ?? readsFrom(dbInfo?.configured);
+  const onOtherStore = Boolean(dbInfo && dbChoice && dbChoice !== readsFrom(dbInfo.configured));
+  const leaveGuard = useRef<((run: () => void) => void) | null>(null);
+
+  function guardedNavigate(next: Route) {
+    const go = () => navigate(next);
+    if (leaveGuard.current) leaveGuard.current(go);
+    else go();
+  }
+
+  useEffect(() => {
+    const onPop = () =>
+      setRoute((previous) => {
+        const next = parsePath(window.location.pathname, window.location.search);
+        if (previous.view === "accuracy" && next.view === "landing") clearLandingFilters();
+        return next;
+      });
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    // The Page Type / Codability confidence curves load with the config, so the first scoring has them.
+    Promise.all([getAppConfig(), loadCalibration()])
+      .then(([cfg]) => {
+        if (cancelled) return;
+        setScoreFinalOnly(Boolean(cfg.client_view));
+        setAppConfig(cfg);
+        setConfigReady(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAppConfig(null);
+        setConfigReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function navigate(next: Route) {
+    // Accuracy View -> History: History starts unfiltered, not with filters it saved earlier.
+    if (route.view === "accuracy" && next.view === "landing") clearLandingFilters();
+    const path = pathFor(next);
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (path !== current) {
+      window.history.pushState(null, "", path);
+    }
+    setRoute(next);
+  }
+
+  function handleLoginSuccess(next: Session) {
+    writeSession(next);
+    setSession(next);
+  }
+
+  function handleLogout() {
+    writeDbChoice(null);
+    setDbChoice(null);
+    clearSession();
+    setSession(null);
+    guardedNavigate({ view: "landing" });
+  }
+
+  if (!authed) {
+    return (
+      <div className="shell shell-login">
+        <LoginPage onSuccess={handleLoginSuccess} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <div className="brand">
+          <button
+            type="button"
+            className="brand-home"
+            onClick={() => guardedNavigate({ view: "landing" })}
+            aria-label="Go to home"
+          >
+            <img
+              className="brand-wordmark"
+              src="/advantmed-wordmark.svg"
+              alt="Advantmed"
+            />
+          </button>
+          <div>
+            <strong>Document Processing AI</strong>
+            <p>End to End Imaging Pipeline Results</p>
+          </div>
+        </div>
+        <div className="topbar-meta">
+          {onOtherStore ? (
+            <span
+              className="db-store-badge"
+              title={`Admin test mode: this browser reads and writes ${storeLabel(dbChoice)}; the deployment uses ${storeLabel(dbInfo?.configured)}.`}
+            >
+              {storeLabel(dbChoice)}
+            </span>
+          ) : null}
+          <UserProfileMenu
+            displayName={session?.user.name || session?.user.username || "Signed in"}
+            initials={session ? initialsOf(session.user) : "U"}
+            role={session?.user.role}
+            currentView={route.view}
+            onOpenPlayground={isAdmin ? () => guardedNavigate({ view: "playground" }) : undefined}
+            onOpenUsers={isAdmin ? () => guardedNavigate({ view: "users" }) : undefined}
+            onOpenSearch={isAdmin ? () => guardedNavigate({ view: "search" }) : undefined}
+            onOpenReviewLog={() => guardedNavigate({ view: "review-log" })}
+            includeExtracted={!scoreFinalOnly()}
+            onToggleIncludeExtracted={
+              isAdmin && !isClientCopy()
+                ? (on) => {
+                    setFinalOnlyChoice(!on);
+                    setScoring((n) => n + 1);
+                  }
+                : undefined
+            }
+            calibration={
+              isAdmin && route.view === "accuracy"
+                ? { status: calibrationStatus(), on: isCalibrated(), calibrate: () => runCalibration(false), reset: () => runCalibration(true) }
+                : undefined
+            }
+            dbStore={dbStore}
+            dbStores={isAdmin ? dbInfo?.available ?? [] : []}
+            onChangeDbStore={
+              isAdmin
+                ? (store) => {
+                    // The deployment's own store needs no override.
+                    const next = store === readsFrom(dbInfo?.configured) ? null : store;
+                    writeDbChoice(next);
+                    setDbChoice(next);
+                    setScoring((n) => n + 1); // the views reload from the chosen store
+                  }
+                : undefined
+            }
+            onLogout={handleLogout}
+          />
+        </div>
+      </header>
+      <main className="main" key={`scoring-${scoring}`}>
+        {!configReady ? (
+          <div className="workspace">
+            <p className="accuracy-note">Loading…</p>
+          </div>
+        ) : route.view === "landing" ? (
+          <LandingPage
+            onView={(folderId, mode = "ocr") =>
+              navigate({ view: "folder", folderId, mode })
+            }
+            onOpenAccuracy={() => navigate({ view: "accuracy" })}
+            onOpenManualReview={() => navigate({ view: "manual-review" })}
+          />
+        ) : route.view === "manual-review" ? (
+          <ManualReviewView
+            onBack={() => navigate({ view: "landing" })}
+            onOpenChart={(folderId, page) =>
+              navigate({ view: "folder", folderId, mode: "imaging", from: "manual-review", page })
+            }
+            chartHref={(folderId, page) =>
+              pathFor({ view: "folder", folderId, mode: "imaging", from: "manual-review", page })
+            }
+          />
+        ) : route.view === "accuracy" ? (
+          <AccuracyView
+            onBack={() => navigate({ view: "landing" })}
+            onOpenChart={(folderId) =>
+              navigate({ view: "folder", folderId, mode: "imaging", from: "accuracy" })
+            }
+            chartHref={(folderId) =>
+              pathFor({ view: "folder", folderId, mode: "imaging", from: "accuracy" })
+            }
+          />
+        ) : route.view === "playground" || route.view === "users" || route.view === "search" ? (
+          isAdmin ? (
+            route.view === "search" ? (
+              <SearchView
+                onBack={() => navigate({ view: "landing" })}
+                chartHref={(folderId, page) => pathFor({ view: "folder", folderId, mode: "imaging", page })}
+              />
+            ) : route.view === "users" ? (
+              <UsersView onBack={() => navigate({ view: "landing" })} />
+            ) : (
+              <PlaygroundView config={appConfig} onBack={() => navigate({ view: "landing" })} />
+            )
+          ) : (
+            <div className="workspace">
+              <p className="accuracy-note">This page is for admins only.</p>
+            </div>
+          )
+        ) : route.view === "review-log" ? (
+          <ReviewLogView
+            isAdmin={isAdmin}
+            onBack={() => navigate({ view: "landing" })}
+            chartHref={(folderId, page) => pathFor({ view: "folder", folderId, mode: "imaging", page })}
+          />
+        ) : (
+          <ClientViewContext.Provider value={Boolean(appConfig?.client_view) || scoreFinalOnly()}>
+          <FolderViewer
+            key={route.folderId}
+            folderId={route.folderId}
+            initialMode={route.mode}
+            initialPage={route.page}
+            onBack={() =>
+              navigate(route.from ? { view: route.from } : { view: "landing" })
+            }
+            findNextChart={() => nextChart(route.folderId, route.from, savedHistoryListParams())}
+            onOpenNext={(folderId) =>
+              navigate({ view: "folder", folderId, mode: route.mode, from: route.from })
+            }
+            onBindLeave={(guard) => {
+              leaveGuard.current = guard;
+            }}
+            onModeChange={(mode) =>
+              navigate({ view: "folder", folderId: route.folderId, mode, from: route.from })
+            }
+          />
+          </ClientViewContext.Provider>
+        )}
+      </main>
+    </div>
+  );
+}

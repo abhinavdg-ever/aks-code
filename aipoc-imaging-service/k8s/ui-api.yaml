@@ -1,0 +1,44 @@
+# ai-poc-img-ui-api: the Review UI API. Internal only (no Ingress): the frontend's nginx proxies
+# /api/* to http://ai-poc-img-ui-api:3000. Settings: apps/review_ui_api/.env.development.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-poc-img-ui-api
+  labels: { app: ai-poc-img-ui-api }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: ai-poc-img-ui-api }
+  template:
+    metadata:
+      labels:
+        app: ai-poc-img-ui-api
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: aipoc-imaging-workload
+      containers:
+        - name: ui-api
+          image: "#{AcrName}#.azurecr.io/ai-poc-img-ui-api:#{ImageTag}#"
+          ports: [{ containerPort: 3000 }]
+          envFrom:
+            - configMapRef: { name: ai-poc-img-ui-api-config }
+            - secretRef: { name: ai-poc-img-ui-api-secrets }
+          livenessProbe:
+            httpGet: { path: /api/health, port: 3000 }
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          readinessProbe:
+            httpGet: { path: /api/health, port: 3000 }
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "1", memory: 2Gi }   # Manual Review reads whole spreadsheets
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-poc-img-ui-api
+spec:
+  selector: { app: ai-poc-img-ui-api }
+  ports: [{ port: 3000, targetPort: 3000 }]

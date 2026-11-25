@@ -1,0 +1,4287 @@
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
+import { frozenNote, useChartFrozen } from "./chartFrozen";
+import GroundTruthBanner, { pageUpdate } from "./GroundTruthBanner";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleMinus, Pencil, Plus, Save, X } from "lucide-react";
+import {
+  getChartGroundTruth,
+  getFolderQaGroundTruth,
+  saveQaGroundTruth,
+  saveChartGroundTruth,
+  savePageGroundTruth,
+  type ChartGroundTruth,
+  type ExtractionReviewResponse,
+  type ImagingDocumentResponse,
+  type ImagingManifestDetails,
+  type ImagingPageResult,
+  type ImagingSectionsProcessed,
+  type ImagingVerificationDetails,
+  type OcrSectionHeader,
+  type PageGroundTruth,
+  type StagedEncounter,
+  savePageSequences,
+} from "./api";
+import { asManifestMember, credentialsVerdict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
+import { MEMBER_NOT_FOUND, levelLabel, pageConfidence } from "./confidenceLevel";
+import {
+  duplicateDisplayConfidence,
+  formatDuplicateLabel,
+  pageRowId,
+  isCompleteDuplicate,
+} from "./duplicateLabel";
+import {
+  displayCodeable,
+  displayIsoDates,
+  groundTruthBits,
+  gtCredentials,
+  gtSignature,
+  hasGroundTruth,
+  pageTypeVerdict,
+  spellCodeable,
+  type GtBit,
+  GT_PAGE_TYPE_LABELS,
+  PAGE_L1_CHOICES,
+  PAGE_L2_ALL,
+  pageL2Choices,
+  subtypeFitsType,
+  SPECIALTY_CHOICES,
+  CREDENTIAL_CHOICES,
+  blankJunkTruth,
+} from "./groundTruth";
+import { PAGE_SUBTYPE_CHOICES, PAGE_TYPE_CHOICES } from "./reviewChoices";
+import {
+  ENCOUNTER_TYPE_CHOICES,
+  EncounterReviewEditor,
+  type EncounterSeed,
+} from "./ReviewTables";
+import { memberDisplayName, properName } from "./properName";
+import { ClientViewContext, scoreFinalOnly } from "./clientView";
+import { QA_FIELD, QaTruthContext, isQaUser, type QaPage } from "./qaColumn";
+import { dobMatchesManifest, nameMatchesManifest } from "./memberMatch";
+
+const DEFAULT_SECTIONS: ImagingSectionsProcessed = {
+  member: false,
+  dos: false,
+  hw: false,
+  quality: false,
+  rotation: false,
+  junk: false,
+  codeable: false,
+  encounter: false,
+  sequencing: false,
+  verification: false,
+};
+
+/** The DOS of a page with no date (DOS_DEFAULT_DATE in dos_canon.json). A business rule,
+ * not a reading: it carries no confidence. */
+export const DEFAULT_DOS = "2222-02-02";
+/** The Final DOS of a stand-alone non-visit document (Demographics, Problem List ...):
+ * DOS_NON_VISIT_DATE in dos_canon.json (2026-10-27, user). */
+export const NON_VISIT_DOS = "2222-02-22";
+
+function text(value: string | null | undefined): string | null {
+  return (value ?? "").trim() || null;
+}
+
+/** A page's DOS: its own, else the default. Never the DOS of the page before it. */
+function withDefaultDos(
+  from: string | null,
+  to: string | null,
+  confidence: number | null,
+): { dosFrom: string; dosTo: string; dosConfidence: number | null } {
+  if (!from && !to) {
+    return { dosFrom: DEFAULT_DOS, dosTo: DEFAULT_DOS, dosConfidence: null };
+  }
+  const dosFrom = displayIsoDates((from ?? to) as string);
+  const dosTo = displayIsoDates((to ?? from) as string);
+  return { dosFrom, dosTo, dosConfidence: confidence };
+}
+
+/** Doc Summary rows, in page order, each with its own DOS or the default. */
+function withPageDos(pages: ImagingPageResult[], dosProcessed: boolean): ImagingPageResult[] {
+  const ordered = [...pages].sort((a, b) => a.pageNumber - b.pageNumber);
+  if (!dosProcessed) return ordered;
+  return ordered.map((page) => ({
+    ...page,
+    ...withDefaultDos(text(page.dosFrom), text(page.dosTo), page.dosConfidence ?? null),
+  }));
+}
+
+/** Document-level DOS for download: the document date, else the page's own, else the default. */
+export function fillDocDosForDownload(pages: ImagingPageResult[]): ImagingPageResult[] {
+  return [...pages]
+    .sort((a, b) => a.pageNumber - b.pageNumber)
+    .map((page) => {
+      const { dosFrom, dosTo, dosConfidence } = withDefaultDos(
+        text(page.docDosFrom) ?? text(page.dosFrom),
+        text(page.docDosTo) ?? text(page.dosTo),
+        page.dosConfidence ?? null,
+      );
+      return { ...page, docDosFrom: dosFrom, docDosTo: dosTo, dosConfidence };
+    });
+}
+
+type ImagingTab = "page" | "sequencing" | "encounter" | "doc" | "member" | "additional";
+
+type Props = {
+  tab: ImagingTab;
+  loading: boolean;
+  error: string | null;
+  document: ImagingDocumentResponse | null;
+  /** Manifest from folder shell (SQL) — shown while imaging payload loads. */
+  shellManifest?: ImagingManifestDetails | null;
+  currentPage: ImagingPageResult | null;
+  currentFileName: string | null;
+  /** Section headers for the current page (Final2 preferred, else Final1). */
+  sectionHeaders?: OcrSectionHeader[];
+  /** Which OCR kind supplied ``sectionHeaders``. */
+  sectionHeadersSource?: "final1" | "final2" | null;
+  /** True when the page is blank/junk — show skip message instead of coords. */
+  sectionHeadersSkipped?: boolean;
+  sectionHeadersLoading?: boolean;
+  /** Natural image size — used to show pixel bboxes like document-processing. */
+  imageNaturalSize?: { w: number; h: number } | null;
+  /** Staged key/value extraction for the current page. Processed copies extracted. */
+  extraction?: ExtractionReviewResponse | null;
+  /** "all" draws every Heron header box. A number draws that header only. */
+  headerHighlight?: "all" | number | null;
+  onHeaderHighlight?: (next: "all" | number | null) => void;
+  onGroundTruthSaved?: (
+    pageNumber: number,
+    fileName: string,
+    groundTruth: PageGroundTruth,
+  ) => void;
+  groundTruthLeave?: MutableRefObject<GroundTruthLeave | null>;
+  /** The fullscreen drawer: the manifest and the page table: Field / Extracted /
+   * Final / Ground Truth, no Confidence, read-only. */
+  compact?: boolean;
+};
+
+export type GroundTruthLeave = {
+  /** This page has ground truth that has not been saved. */
+  dirty: boolean;
+  accept: () => Promise<boolean>;
+  discard: () => void;
+};
+
+const YET_TO_PROCESS = "Yet to Process";
+const NOT_FOUND = "Not Found";
+const SKIPPED = "Skipped";
+
+function isContinuation(page: ImagingPageResult): boolean {
+  return (
+    page.dosMatch === "span" ||
+    (page.finalDos || "").trim().toLowerCase() === "continuation"
+  );
+}
+
+/** The Extracted DOS: the DOS stage's own date for this page (``<chart>_dos.csv``), never
+ * the key/value extractor's pick in staging. A legacy span row copied the encounter date in. */
+function extractedDos(
+  page: ImagingPageResult,
+  stored: string | null | undefined,
+  processed: boolean,
+  skipped: boolean,
+): string {
+  const trustStored = !isContinuation(page) || Boolean((page.finalDos || "").trim());
+  if (!trustStored) return fmt("", processed, { skipped });
+  return displayIsoDates(fmt(stored, processed, { skipped }));
+}
+
+function spanDate(
+  page: ImagingPageResult,
+  side: "from" | "to",
+  processed: boolean,
+  skipped: boolean,
+): string {
+  const marked = (page.finalDos || "").trim();
+  if (marked && marked.toLowerCase() !== "continuation") return displayIsoDates(marked);
+  const stored = side === "from" ? page.docDosFrom : page.docDosTo;
+  return displayIsoDates(fmt(stored, processed, { skipped }));
+}
+
+function finalDosValue(
+  page: ImagingPageResult,
+  extracted: string,
+  side: "from" | "to",
+  processed: boolean,
+  skipped: boolean,
+): string {
+  // imaging_final's Final DOS: the document's first dated page's date.
+  const carried = side === "from" ? page.finalDosFrom : page.finalDosTo ?? page.finalDosFrom;
+  if (carried) return displayIsoDates(carried);
+  if (page.documentSeq != null) return extracted;
+  if (!isContinuation(page)) return extracted;
+  const date = spanDate(page, side, processed, skipped);
+  if (date === NOT_FOUND || date === SKIPPED || date === YET_TO_PROCESS) return extracted;
+  return date;
+}
+
+/** Blank / junk — downstream member/DOS/encounter metrics were skipped. A duplicate is
+ * not: it shows its original's values (withDuplicateValues, 2026-10-26, user). */
+function isBlankJunkPage(page: ImagingPageResult): boolean {
+  if (page.isDuplicate === true) return false;
+  const bj = (page.blankOrJunk || "").trim().toLowerCase();
+  if (bj.startsWith("yes")) return true;
+  const pt = (page.pageType || "").trim().toLowerCase();
+  return pt === "blank" || pt === "duplicate";
+}
+
+/** Member fields on a blank / junk page: the values read are shown (2026-11-04, user); Skipped
+ * only when nothing was read. Scored the same way (accuracy.ts). */
+function memberSkip(page: ImagingPageResult): { skipped: true } | undefined {
+  if (!isBlankJunkPage(page)) return undefined;
+  const read = [page.memberName, page.memberDob, page.memberId].some((v) => (v ?? "").toString().trim() !== "");
+  return read ? undefined : { skipped: true };
+}
+
+function fmt(
+  value: string | number | boolean | null | undefined,
+  processed = true,
+  opts?: { skipped?: boolean },
+): string {
+  if (opts?.skipped) return SKIPPED;
+  if (!processed) return YET_TO_PROCESS;
+  if (value === null || value === undefined || value === "") return NOT_FOUND;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? String(value) : value.toFixed(2);
+  }
+  return String(value);
+}
+
+function fmtDegrees(
+  value: number | null | undefined,
+  processed = true,
+  opts?: { skipped?: boolean },
+): string {
+  if (opts?.skipped) return SKIPPED;
+  if (!processed) return YET_TO_PROCESS;
+  if (value === null || value === undefined) return NOT_FOUND;
+  const n = Number.isInteger(value) ? String(value) : value.toFixed(2);
+  return `${n}°`;
+}
+
+function fmtConfidence(
+  value: number | null | undefined,
+  processed = true,
+  opts?: { skipped?: boolean },
+): string {
+  if (opts?.skipped || !processed || value === null || value === undefined) return "NA";
+  const pct = value <= 1 ? value * 100 : value;
+  return `${pct.toFixed(1)}%`;
+}
+
+/** The image quality score (2026-11-14, user: a measurement, not a confidence): "Score: 85/100",
+ * never in the confidence colours (ConfidenceCell only colours "NN.N%"). */
+function fmtMeasurement(
+  value: number | null | undefined,
+  processed = true,
+  opts?: { skipped?: boolean },
+): string {
+  if (opts?.skipped || !processed || value === null || value === undefined) return "NA";
+  const score = value <= 1 ? value * 100 : value;
+  return `Score: ${score.toFixed(0)}/100`;
+}
+
+/** One scale for every confidence (core-pipeline/modules/confidence.py). */
+const GOOD_AT = 80;
+const REVIEW_BELOW = 50;
+
+/** A Final value's confidence when the run stored one, else the Extracted value's. */
+const MEMBER_CONF_KEYS = ["member_name", "member_dob", "member_id"];
+
+/** A member field's confidence (2026-11-23, user: a Not Found DOB showed the page's 55.7%): its own
+ * Final confidence; a field not found with none reads MEMBER_NOT_FOUND (80%); a field read without
+ * one shows the page's one member confidence only on rows from before the per-field confidences. */
+function memberFieldConfidence(page: ImagingPageResult, key: string, value: string | null | undefined): number | null {
+  const stored = page.finalConfidences?.[key];
+  if (typeof stored === "number") return stored;
+  const found = (value ?? "").trim() !== "" && (value ?? "").trim().toLowerCase() !== "not found";
+  if (!found) return MEMBER_NOT_FOUND;  // 2026-11-23 (user): not found, no confidence -> 80%
+  if (MEMBER_CONF_KEYS.some((k) => typeof page.finalConfidences?.[k] === "number")) return null;
+  return page.memberConfidence ?? null;
+}
+
+function finalOr(page: ImagingPageResult, key: string, extracted: number | null | undefined): number | null {
+  const stored = page.finalConfidences?.[key];
+  return typeof stored === "number" ? stored : extracted ?? null;
+}
+
+/** A confidence cell coloured by its band: good (>= 80%), passable, review (< 50%). */
+function ConfidenceCell({ text }: { text: string }) {
+  const match = /^(\d+(?:\.\d+)?)%$/.exec(text.trim());
+  if (!match) return <>{text}</>;
+  const pct = Number(match[1]);
+  const band = pct >= GOOD_AT ? "good" : pct >= REVIEW_BELOW ? "passable" : "review";
+  return (
+    <span className={`conf-band conf-${band}`} title={band === "review" ? "Below 50%: review this value" : band}>
+      {text}
+    </span>
+  );
+}
+
+/** The stored Blank / Junk verdict. A duplicate is not junk (2026-10-29, user): it
+ * reads as sent, "No" unless its original is blank or junk. */
+function fmtBlankOrJunk(
+  value: string | boolean | null | undefined,
+  processed = true,
+  _duplicate?: Pick<ImagingPageResult, "isDuplicate" | "pageTypeConfidence">,
+): string {
+  if (!processed) return YET_TO_PROCESS;
+  if (value === null || value === undefined || value === "") return NOT_FOUND;
+  if (typeof value === "boolean") return value ? "Yes (Junk)" : "No";
+  return String(value);
+}
+
+/** A Duplicate label or ground-truth entry as yes / partial / no ("Duplicate of 4" and
+ * "Copy of 4" are the labels before 2026-11-13). */
+function duplicateSide(value: string | null | undefined): "yes" | "partial" | "no" | null {
+  const folded = (value ?? "").trim().toLowerCase();
+  if (folded.startsWith("yes") || folded.startsWith("duplicate")) return "yes";
+  if (folded.startsWith("partial") || folded.startsWith("copy")) return "partial";
+  if (folded.startsWith("no")) return "no";
+  return null;
+}
+
+function fmtDuplicate(
+  isDuplicate: boolean | null | undefined,
+  confidence: number | null | undefined,
+  processed = true,
+  duplicateOf?: string | null,
+  isPartial?: boolean | null,
+  isContent?: boolean | null,
+): string {
+  return formatDuplicateLabel(isDuplicate, confidence, processed, {
+    yetToProcess: YET_TO_PROCESS,
+    notFound: NOT_FOUND,
+    duplicateOf,
+    isPartial,
+    isContent,
+  });
+}
+
+// The classifier writes lowercase labels ("printed", "handwritten", "mixed").
+// They are shown next to title-case values like "Yes"/"No"/"Not Found", so
+// rendering them raw made the column look like leaked internals. Display only
+// — the stored value and the CSV export stay exactly as the pipeline wrote
+// them, because those are a contract with the V1 reference.
+function fmtHandwriting(
+  value: string | null | undefined,
+  processed = true,
+): string {
+  if (!processed) return YET_TO_PROCESS;
+  if (value === null || value === undefined || value === "") return NOT_FOUND;
+  const text = String(value).trim();
+  // Capitalise whatever comes back rather than mapping known labels, so a new
+  // label from a retrained classifier still displays sensibly instead of
+  // falling through to "Not Found".
+  return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
+}
+
+// Visibility and handwritten area come only from the page-tag model. With the
+// two-class model the page was classified but these were never measured.
+const NOT_MEASURED = "Not Available";
+
+function fmtVisibility(value: boolean | null | undefined, processed = true): string {
+  if (!processed) return YET_TO_PROCESS;
+  if (value === null || value === undefined) return NOT_MEASURED;
+  return value ? "Visible" : "Not visible";
+}
+
+/** Handwritten share of the page as a band; the model's exact figure is
+ * not precise enough to show to a decimal. */
+const HW_AREA_BANDS = [
+  { below: 5, label: "Negligible (~0%)" },
+  { below: 20, label: "Low (<10%)" },
+  { below: 50, label: "Medium (~25%)" },
+  { below: Infinity, label: "High (50% or higher)" },
+] as const;
+const HW_AREA_CHOICES = HW_AREA_BANDS.map((band) => band.label);
+
+function fmtHandwrittenArea(value: number | null | undefined, processed = true): string {
+  if (!processed) return YET_TO_PROCESS;
+  if (value === null || value === undefined || Number.isNaN(value)) return NOT_MEASURED;
+  return HW_AREA_BANDS.find((band) => value < band.below)!.label;
+}
+
+function fmtQualityTag(value: string | null | undefined, processed = true): string {
+  if (!processed) return YET_TO_PROCESS;
+  if (value === null || value === undefined || value === "") return NOT_FOUND;
+  const text = String(value).trim();
+  return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
+}
+
+/** The L1s that carry a specialty (2026-11-01, user); every other page shows Not
+ * Applicable. Mirrors SPECIALTY_FAMILIES in core-pipeline imaging_final. */
+const SPECIALTY_FAMILIES = new Set([
+  "progress note", "lab report", "discharge summary", "operative note", "procedure note",
+]);
+const NOT_APPLICABLE = "Not Applicable";
+
+function fmtSpecialty(value: string | null | undefined, family: string | null, processed = true): string {
+  if (!processed) return YET_TO_PROCESS;
+  if (!family || !SPECIALTY_FAMILIES.has(family.trim().toLowerCase())) return NOT_APPLICABLE;
+  return fmt(value, processed);
+}
+
+/** ``Family (Page Type)`` from the classifier. No parenthesis means the two names match. */
+export function splitPageType(value: string | null | undefined): {
+  family: string | null;
+  subtype: string | null;
+} {
+  const raw = value == null ? "" : String(value).trim();
+  if (!raw) return { family: null, subtype: null };
+  const match = /^(.+?)\s+\((.+)\)\s*$/.exec(raw);
+  if (!match) return { family: raw, subtype: raw };
+  const family = match[1].trim();
+  // "Lab Report (Diagnostic Study) (Others)": the lazy split leaves "Diagnostic Study) (Others";
+  // read it back as "Diagnostic Study (Others)" (2026-11-15).
+  let subtype = match[2].trim();
+  if (subtype.includes(") (")) subtype = `${subtype.replace(/\)\s*\(/g, " (")})`;
+  if (!family || !subtype) return { family: raw, subtype: raw };
+  return { family, subtype };
+}
+
+/** "New (Doc 3)", "Last (Junk J1)" — the label only, no reason; Not Found outside a
+ * document. A junk page has a label but no document number. */
+function fmtDocument(page: ImagingPageResult): string {
+  if (page.documentLabel) return page.documentLabel;
+  if (page.documentSeq == null) return NOT_FOUND;
+  const position = page.documentPosition ? page.documentPosition[0].toUpperCase() + page.documentPosition.slice(1) : "";
+  return page.documentLabel || `${position} (Doc ${page.documentSeq})`;
+}
+
+function fmtPageType(value: string | null | undefined, processed = true): string {
+  if (!processed) return YET_TO_PROCESS;
+  if (value === null || value === undefined || value === "") return NOT_FOUND;
+  return spellCodeable(String(value));
+}
+
+function fmtCodeable(
+  value: string | null | undefined,
+  pageType: string | null | undefined,
+  processed = true,
+): string {
+  if (!processed) return YET_TO_PROCESS;
+  const label = value != null && String(value).trim() !== "" ? String(value).trim() : "";
+  if (label) return displayCodeable(label);
+  const pt = pageType != null ? String(pageType).trim() : "";
+  if (!pt || pt === "Not Available") return NOT_FOUND;
+  return NOT_FOUND;
+}
+
+type CompareRow = {
+  id: string;
+  label: string;
+  extracted: string;
+  processed: string;
+  confidence: string;
+  /** Ground-truth comparison; omit for fields the client sheet has no column for. */
+  truth?: GtBit[];
+  /** Closed set. A wrong review picks one of these; other fields take typed text. */
+  choices?: readonly string[];
+  /** Ground truth is only Yes or No: whether Final has a value. */
+  presence?: boolean;
+  /** Shown as Not Found. The stored value is kept and used elsewhere. */
+  fixedNa?: boolean;
+  /** A ground-truth cell that only reads this (no entry yet), e.g. "Not Available". */
+  fixedText?: string;
+  /** Page Subtype: its options are the L2s of the L1 in this row's ground truth (every L2
+   * until one of ours is there). */
+  l2Of?: string;
+  /** This row has no ground-truth cell. */
+  noGroundTruth?: boolean;
+  /** Show the value, but not a tick or cross. */
+  noMark?: boolean;
+  /** A required label. Shown solid. Other empty labels stay faint. */
+  key?: boolean;
+  /** Shown on the right of Extracted and Final. Not part of the compared value. */
+  note?: string;
+  /** The ground-truth cell spans this many rows (Page Type + Page Subtype share one). */
+  gtRowSpan?: number;
+  /** The row above's ground-truth cell covers this row. */
+  gtHidden?: boolean;
+  /** Custom scoring of the ground truth (default: ``enteredMark`` on Extracted / Final). */
+  compare?: (truth: string) => "match" | "partial" | "mismatch" | null;
+  /** A blank (or NA) label expects no value: no Extracted value is a tick, one is a cross,
+   * as in the accuracy report. Set on DOS rows of a page whose ground truth has no date. */
+  blankIsNone?: boolean;
+  /** Shown in place of the ground truth (Page Type on a Blank / Junk or duplicate page:
+   * Not Found). */
+  truthShown?: string;
+  /** Display only: how a value in this row reads on screen (Extracted, Final and the
+   * ground truth). Scoring and saving use the value itself. */
+  shown?: (value: string) => string;
+};
+
+const BLANK_JUNK_CHOICES = ["Yes (Blank)", "Yes (Junk)", "No"] as const;
+
+/** The pipeline's junk page types (blank_junk SUBTYPE_DB), folded: a Junk pick keeps one. */
+const JUNK_PAGE_TYPES = new Set(
+  ["Others", "Letter/Fax", "Cover Page", "Invoice", "Instructions", "Record Request/Transmittal"].map((t) => t.toLowerCase()),
+);
+
+/** Blank / Junk on the page view, as the accuracy report scores it: any Yes against any
+ * Yes is a tick (Yes (Junk) against Yes (Blank) included), No against No a tick; Final
+ * wrong but Extracted right is "!"; otherwise a cross. */
+function blankJunkCompare(extracted: string, final: string) {
+  const side = (value: string): "yes" | "no" | null => {
+    const text = value.trim().toLowerCase();
+    if (text.startsWith("yes")) return "yes";
+    if (text.startsWith("no")) return "no";
+    return null;
+  };
+  return (truth: string): "match" | "partial" | "mismatch" | null => {
+    const expected = side(truth);
+    if (!expected) return null;
+    const got = side(final);
+    if (got === expected) return "match";
+    return side(extracted) === expected ? "partial" : "mismatch";
+  };
+}
+/** The merged Page Type / Page Subtype ground truth takes either kind of name. */
+const PAGE_TYPE_AND_SUBTYPE_CHOICES = [...new Set([...PAGE_TYPE_CHOICES, ...PAGE_SUBTYPE_CHOICES])];
+const DUPLICATE_CHOICES = ["Yes", "Partial", "No"] as const;
+// Codable or Non-Codable only (2026-10-27, user): no Not Sure, no Discharge.
+const CODEABLE_CHOICES = ["Codable", "Non-Codable"] as const;
+const TYPE_CHOICES = ["Printed", "Handwritten", "Form", "Visual", "Blank"] as const;
+/** The page quality grades (ocr_quality_results.quality_tag). */
+const QUALITY_CHOICES = ["High", "Medium", "Low"] as const;
+
+/** Page type; a page classified before document type existed shows its old label. Stage 1's
+ * Blank on a page the Final verdict does not call Blank reads Printed (2026-11-20, user: the
+ * page has text, so it is not blank). */
+function pageTypeOf(page: ImagingPageResult): string | null {
+  const type = page.documentType || page.handwrittenOrPrinted || null;
+  if (type && type.trim().toLowerCase() === "blank" && !/blank/i.test(page.blankOrJunk ?? "")) return "Printed";
+  return type;
+}
+const YES_NO_CHOICES = ["Yes", "No"] as const;
+const VISIBILITY_CHOICES = ["Visible", "Not visible"] as const;
+// An empty ground-truth cell reads "Not Found"; typing it (or NA) clears the cell.
+const CLEARED_ENTRY = new Set(["", "na", "n/a", "not found", "not available"]);
+const PLACEHOLDER_ENTRY = new Set(["yet to process"]);
+const NOT_AVAILABLE_ENTRY = "Not Available";
+const ORIENTATION_CHOICES = ["0°", "90°", "180°", "270°"] as const;
+/** Lists shorter than this show every option under the input; longer ones drop down
+ * and narrow as you type (2026-10-26, user). */
+const INLINE_OPTIONS_BELOW = 10;
+/** A ground truth every Page Details cell takes (2026-10-26, user): the pipeline rightly
+ * skipped the field on this page (a blank page has no DOS, a junk page no provider). */
+const SKIPPED_ENTRY = "Skipped";
+/** Labels, not values: an empty one reads Not Available, every other Not Found
+ * (2026-10-27, user). */
+const NOT_AVAILABLE_FIELDS = new Set(["page_type", "page_subtype", "specialty", "encounter", "quality"]);
+
+/** Yes or No; no signature found is No (2026-10-27, user). */
+const SIGNATURE_FIELDS = new Set(["electronic_signature"]);
+
+function emptyLabel(fieldId: string): string {
+  if (SIGNATURE_FIELDS.has(fieldId)) return "No";
+  return NOT_AVAILABLE_FIELDS.has(fieldId) ? NOT_AVAILABLE_ENTRY : NOT_FOUND;
+}
+
+/** "New Type" / "New Subtype" / "New Specialty" for a typed value none of the listed
+ * ones match; it is still saved (2026-10-27, user). */
+function newEntryWarning(fieldId: string, value: string, options: readonly string[]): string | null {
+  const open = ENTRY_RULES[fieldId]?.open;
+  const text = value.trim();
+  if (!open || !text || CLEARED_ENTRY.has(text.toLowerCase())) return null;
+  const known = (part: string) => exactOption(part, options) || exactOption(part, ENTRY_RULES[fieldId]?.choices ?? []);
+  // Several credentials: each one is checked.
+  const parts = ENTRY_RULES[fieldId]?.multi ? text.split(/[,|]/).map((part) => part.trim()).filter(Boolean) : [text];
+  return parts.every((part) => known(part)) ? null : open;
+}
+
+function exactOption(value: string, options: readonly string[]): string | null {
+  const folded = value.trim().toLowerCase();
+  return options.find((option) => option.toLowerCase() === folded) ?? null;
+}
+
+function canonicalDate(value: string): string | null {
+  const shown = displayIsoDates(value.trim());
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(shown);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return null;
+  }
+  return shown;
+}
+
+function canonicalDegrees(value: string): string | null {
+  const text = value.trim().replace(/°$/, "").trim();
+  if (!/^-?\d+(\.\d+)?$/.test(text)) return null;
+  const angle = Number(text);
+  if (!Number.isFinite(angle) || angle < -360 || angle > 360) return null;
+  return `${text}°`;
+}
+
+function canonicalLabel(value: string): string | null {
+  const text = value.trim();
+  if (PLACEHOLDER_ENTRY.has(text.toLowerCase())) return null;
+  return text;
+}
+
+type EntryRule = {
+  presence?: boolean;
+  /** Letters typed before a long list's matches drop down (default 2). */
+  minChars?: number;
+  /** Several values, comma-separated: the matches are for the one being typed. */
+  multi?: boolean;
+  choices?: readonly string[];
+  /** Any text is taken; one not in ``choices`` shows this warning (2026-10-27, user). */
+  open?: string;
+  kind?: "date" | "degrees" | "text";
+};
+
+const ENTRY_RULES: Record<string, EntryRule> = {
+  name: { presence: true },
+  dob: { presence: true },
+  member_id: { presence: true },
+  electronic_signature: { presence: true },
+  handwriting: { choices: TYPE_CHOICES },
+  mirrored: { choices: YES_NO_CHOICES },
+  blank_junk: { choices: BLANK_JUNK_CHOICES },
+  duplicate: { choices: DUPLICATE_CHOICES },
+  // The menu offers our L1s; a client label or older name saved before still validates.
+  page_type: { choices: [...PAGE_L1_CHOICES, ...GT_PAGE_TYPE_LABELS, ...PAGE_TYPE_AND_SUBTYPE_CHOICES], open: "New Type" },
+  page_subtype: { choices: PAGE_L2_ALL, open: "New Subtype" },
+  specialty: { choices: SPECIALTY_CHOICES, open: "New Specialty" },
+  codeable: { choices: CODEABLE_CHOICES },
+  encounter: { choices: ENCOUNTER_TYPE_CHOICES },
+  quality: { choices: QUALITY_CHOICES },
+  visibility: { choices: VISIBILITY_CHOICES },
+  dos_from: { kind: "date" },
+  dos_to: { kind: "date" },
+  orientation: { kind: "degrees" },
+  // Any text (2026-10-27, user).
+  tilt: { kind: "text" },
+  handwritten_area: { choices: HW_AREA_CHOICES },
+  provider_name: { kind: "text" },
+  // The master list after one letter; several credentials, any text (2026-10-27, user).
+  provider_credentials: { kind: "text", choices: CREDENTIAL_CHOICES, open: "New Credential", minChars: 1, multi: true },
+};
+
+/** A listed choice, a real date, angle, or percent. Blank clears the cell. */
+/** Yes / No / Not Found are three answers here (2026-10-28, user). */
+const MEMBER_FIELDS = new Set(["name", "dob", "member_id"]);
+
+function normalizeEntry(id: string, value: string): string | null {
+  if (SIGNATURE_FIELDS.has(id) && CLEARED_ENTRY.has(value.trim().toLowerCase())) return "No";
+  if (MEMBER_FIELDS.has(id) && value.trim().toLowerCase() === "not found") return NOT_FOUND;
+  if (CLEARED_ENTRY.has(value.trim().toLowerCase())) return "";
+  if (value.trim().toLowerCase() === "skipped") {
+    // No Skipped on the Member / Provider rows: a member field is Not Found, the signature No.
+    if (MEMBER_FIELDS.has(id)) return NOT_FOUND;
+    if (SIGNATURE_FIELDS.has(id)) return "No";
+    // No Skipped anywhere (2026-11-14, user): an empty cell.
+    return "";
+  }
+  const rule = ENTRY_RULES[id];
+  if (!rule) return value.trim();
+  if (rule.presence) return exactOption(value, YES_NO_CHOICES);
+  if (rule.choices) return exactOption(value, rule.choices) ?? (rule.open ? canonicalLabel(value) : null);
+  if (rule.kind === "date") return canonicalDate(value);
+  if (rule.kind === "degrees") return canonicalDegrees(value);
+  return canonicalLabel(value);
+}
+
+/** 2026-11-06 (user): no validation in the ground-truth entry -- it blocked reviewers. A value
+ * the rules do not recognise is saved as typed; Page Subtype is optional. */
+
+function saveErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : "";
+  try {
+    const parsed = JSON.parse(raw) as { detail?: string };
+    if (parsed.detail) return parsed.detail;
+  } catch {
+    /* response was plain text */
+  }
+  return raw || "Could not save ground truth";
+}
+
+/** Ground-truth text that means "nothing here" (as the backend's clean_label). */
+const GT_EMPTY = new Set(["", "na", "n/a", "not found", "not available"]);
+
+function cleanGt(value: string | null | undefined): string | null {
+  const text = (value ?? "").trim();
+  if (GT_EMPTY.has(text.toLowerCase())) return null;
+  return text;
+}
+
+function yesNo(value: string | null | undefined): "yes" | "no" | null {
+  const folded = (value ?? "").trim().toLowerCase();
+  if (folded === "yes" || folded === "y" || folded === "true") return "yes";
+  if (folded === "no" || folded === "n" || folded === "false") return "no";
+  return null;
+}
+
+/** page_ground_truth.is_visible holds Yes / No; the cell offers Visible / Not visible. */
+function visibilityLabel(value: string | null | undefined): string {
+  const side = yesNo(value);
+  if (side === "yes") return "Visible";
+  if (side === "no") return "Not visible";
+  return (value ?? "").trim();
+}
+
+function visibilityStored(shown: string): string | null {
+  const text = cleanGt(shown);
+  if (!text) return null;
+  const folded = text.toLowerCase();
+  if (folded === "visible" || folded === "good visibility") return "Yes";
+  if (folded === "not visible" || folded === "bad visibility") return "No";
+  return text;
+}
+
+function rotationLabel(value: string | null | undefined): string {
+  const text = (value ?? "").trim().replace(/°$/, "");
+  if (!text) return "";
+  return /^-?\d+(\.\d+)?$/.test(text) ? `${text}°` : text;
+}
+
+/** The form's Is Blank or Junk: an invoice is a Main page, not Junk (2026-11-14). */
+function blankJunkLabel(gt: PageGroundTruth | null | undefined): string {
+  return gt ? blankJunkTruth(gt) ?? "" : "";
+}
+
+function blankJunkStored(shown: string): Pick<PageGroundTruth, "blankPage" | "junkPage" | "isInvoice"> {
+  const text = cleanGt(shown);
+  if (!text) return { blankPage: null, junkPage: null, isInvoice: null };
+  const folded = text.toLowerCase();
+  if (folded.includes("blank")) return { blankPage: "Yes", junkPage: "No", isInvoice: "No" };
+  if (folded.includes("junk")) return { blankPage: "No", junkPage: "Yes", isInvoice: "No" };
+  if (folded === "no") return { blankPage: "No", junkPage: "No", isInvoice: "No" };
+  return { blankPage: text, junkPage: null, isInvoice: null };
+}
+
+/** Values already stored for this page. Empty string displays as Not Found. */
+function storedGroundTruth(gt: PageGroundTruth | null | undefined): Record<string, string> {
+  // The ground-truth page type lives in the Encounter Type column (Page Type: fallback).
+  const pageType = cleanGt(gt?.encounterType) ?? cleanGt(gt?.pageType) ?? "";
+  const stored: Record<string, string> = {
+    name: presenceStored(gt?.memberName),
+    dob: presenceStored(gt?.memberDob),
+    member_id: presenceStored(gt?.memberId),
+    // Several values (stored comma separated) show as "1. A" / "2. B" (2026-11-14, user).
+    provider_name: numberedList(gt?.renderingProvider),
+    provider_credentials: numberedList(gtCredentials(gt)),
+    electronic_signature: gtSignature(gt),
+    visibility: visibilityLabel(gt?.isVisible),
+    handwritten_area: (gt?.handwrittenPct ?? "").trim(),
+    quality: (gt?.quality ?? "").trim(),
+    orientation: rotationLabel(gt?.rotation),
+    tilt: (gt?.tilt ?? "").trim(),
+    encounter: (gt?.encounterLabel ?? "").trim(),
+    mirrored: (gt?.mirrored ?? "").trim(),
+    handwriting: (gt?.printedOrHandwritten ?? "").trim(),
+    duplicate: (gt?.isDuplicate ?? "").trim(),
+    dos_from: (gt?.dosFrom ?? "").trim(),
+    dos_to: (gt?.dosTo ?? "").trim(),
+    blank_junk: blankJunkLabel(gt),
+    page_type: spellCodeable(pageType),
+    page_subtype: (gt?.pageSubtype ?? "").trim(),
+    specialty: (gt?.specialty ?? "").trim(),
+    codeable: spellCodeable((gt?.codeable ?? "").trim()),
+  };
+  // An uploaded NA is an empty cell: it shows as Not Found and is not scored.
+  return Object.fromEntries(Object.entries(stored).map(([id, value]) => [id, cleanGt(value) ?? ""]));
+}
+
+function groundTruthBody(
+  page: ImagingPageResult,
+  values: Record<string, string>,
+): PageGroundTruth {
+  const pageType = cleanGt(values.page_type);
+  return {
+    pageNumber: page.pageNumber,
+    sourcePageId: page.fileName,
+    // Skipped and an empty cell are saved as Not Found for the member fields (2026-11-14, user).
+    memberName: memberStored(values.name) || null,
+    memberDob: memberStored(values.dob) || null,
+    memberId: memberStored(values.member_id) || null,
+    // Free text, not matched; several signers' "1. Dr A" / "2. Dr B" as "Dr A, Dr B" (2026-11-14).
+    renderingProvider: signerList(values.provider_name) || null,
+    // Yes / No only (2026-11-14, user): an old Skipped is saved as No.
+    providerSignature: presenceStored(values.electronic_signature) === SKIPPED_ENTRY
+      ? "No"
+      : presenceStored(values.electronic_signature) || null,
+    // The credentials, or Not Found (2026-11-14, user); "1. MD" / "2. NP" lines as "MD, NP".
+    providerCredentials: credentialList(values.provider_credentials),
+    isVisible: visibilityStored(values.visibility ?? ""),
+    handwrittenPct: cleanGt(values.handwritten_area),
+    quality: cleanGt(values.quality),
+    tilt: cleanGt(values.tilt),
+    encounterLabel: cleanGt(values.encounter),
+    mirrored: cleanGt(values.mirrored),
+    printedOrHandwritten: cleanGt(values.handwriting),
+    isDuplicate: cleanGt(values.duplicate),
+    rotation: cleanGt((values.orientation ?? "").replace(/°$/, "")),
+    // Page type ground truth is stored in Encounter Type (what accuracy reads).
+    encounterType: pageType,
+    dosFrom: cleanGt(values.dos_from),
+    dosTo: cleanGt(values.dos_to),
+    ...blankJunkStored(values.blank_junk ?? ""),
+    // Page Type Invoice is an invoice (2026-11-14, user).
+    ...(/^invoice\b/i.test(pageType ?? "") ? { isInvoice: "Yes" } : {}),
+    // The client sheet's Page Type column is Accept / Unaccept, not a page type: kept as
+    // loaded. A page with none gets the page type, as before.
+    pageType: cleanGt(page.groundTruth?.pageType) ?? pageType,
+    codeable: cleanGt(values.codeable),
+    pageSubtype: cleanGt(values.page_subtype),
+    specialty: cleanGt(values.specialty),
+    pageSequence: page.groundTruth?.pageSequence ?? null,
+  };
+}
+
+/** Fields the save request actually writes. */
+const PERSISTED_GT = new Set([
+  "name",
+  "dob",
+  "member_id",
+  "orientation",
+  "dos_from",
+  "dos_to",
+  "blank_junk",
+  "page_type",
+  "codeable",
+  "provider_name",
+  "provider_credentials",
+  "electronic_signature",
+  "page_subtype",
+  "specialty",
+  "quality",
+  "tilt",
+  "encounter",
+  "mirrored",
+  "handwriting",
+  "duplicate",
+  "visibility",
+  "handwritten_area",
+]);
+
+const UNCOMPARED = new Set(["", "na", "n/a", "not found", "not available", "yet to process", "skipped"]);
+
+/** The pipeline's value offered as the ground truth on a page nobody has labelled. */
+function confirmedValue(processed: string): string {
+  // "Yes (to page 4)" is offered as the ground-truth choice "Yes".
+  // A member value's "(Yes)" / "(No)" (is it the manifest member) is not part of it: the QA
+  // column offers "Brown Scott", not "Brown Scott (Yes)" (2026-11-25).
+  const text = processed.trim().replace(/\s*\(to page [^)]*\)$/i, "").replace(/\s*\((yes|no)\)$/i, "");
+  if (!text || text === YET_TO_PROCESS || text === SKIPPED || text === NOT_FOUND) return "";
+  return text;
+}
+
+function presenceStored(value: string | null | undefined): string {
+  const side = yesNo(value);
+  if (side === "yes") return "Yes";
+  if (side === "no") return "No";
+  // Member Name / DOB / ID: Not Found (none on the page) is its own answer, not No
+  // (2026-10-28, user); Skipped is kept too.
+  const folded = (value ?? "").trim().toLowerCase();
+  if (folded === "not found") return NOT_FOUND;
+  if (folded === "skipped") return SKIPPED_ENTRY;
+  return "";
+}
+
+/** Provider Credentials as stored (2026-11-14, user): several signers' numbered lines
+ * ("1. MD", "2. NP") become one list "MD, NP"; none is Not Found. The backend does the same. */
+/** "A, B" (as stored) shown as "1. A" / "2. B", one per line; a single value as it is. */
+function numberedList(value: string | null | undefined): string {
+  const parts = (value ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+  return parts.length > 1 ? parts.map((part, i) => `${i + 1}. ${part}`).join("\n") : parts[0] ?? "";
+}
+
+function credentialList(value: string | null | undefined): string {
+  return signerList(value) || NOT_FOUND;
+}
+
+/** "1. Dr A" / "2. Dr B" (several signers, as the pipeline shows them) as "Dr A, Dr B";
+ * Not Found / Skipped lines dropped, a repeat kept once; "" when nothing is left. */
+function signerList(value: string | null | undefined): string {
+  const kept: string[] = [];
+  for (const line of (value ?? "").split(/\r?\n/)) {
+    for (const raw of line.split(/(?:^|(?<=\s))\d+\.\s+/)) {
+      const part = raw.replace(/^[\s,;|]+|[\s,;|]+$/g, "");
+      if (part && cleanGt(part) && part.toLowerCase() !== "skipped" && !kept.includes(part)) kept.push(part);
+    }
+  }
+  return kept.join(", ");
+}
+
+/** Member Name / DOB / ID: Yes / No / Not Found. Skipped and an empty cell are Not Found
+ * (2026-11-14, user). */
+function memberStored(value: string | null | undefined): string {
+  const stored = presenceStored(value);
+  return stored === SKIPPED_ENTRY || !stored ? NOT_FOUND : stored;
+}
+
+function valueFound(processed: string): boolean {
+  const fold = (raw: string) => displayIsoDates(raw).trim().toLowerCase().replace(/\s+/g, " ");
+  return !UNCOMPARED.has(fold(processed));
+}
+
+/** Tick when the entered ground truth matches Final.
+    ! when Final misses and Extracted matches. X when neither matches.
+    Yes/No fields tick when Yes agrees with a found value, or No agrees with none. */
+function groundTruthMark(
+  processed: string,
+  truth: string,
+  presence = false,
+): "match" | "mismatch" | null {
+  const skipped = (raw: string) => raw.trim().toLowerCase() === "skipped";
+  if (skipped(truth)) return skipped(processed) ? "match" : "mismatch";
+  if (presence) {
+    const side = yesNo(truth);
+    if (!side) return null;
+    const processedSide = yesNo(processed);
+    const found = processedSide ? processedSide === "yes" : valueFound(processed);
+    return (side === "yes") === found ? "match" : "mismatch";
+  }
+  const fold = (raw: string) => displayIsoDates(raw).trim().toLowerCase().replace(/\s+/g, " ");
+  const entered = fold(truth);
+  if (UNCOMPARED.has(entered)) return null;
+  const final = fold(processed);
+  if (UNCOMPARED.has(final)) return "mismatch";
+  return entered === final ? "match" : "mismatch";
+}
+
+/** 2026-11-25 (user): the QA Ground Truth's tick / cross. A QA sheet writes values its own way,
+ * so each side is folded first: a member's "(Yes)" / "(No)" dropped, a date as YYYY-MM-DD
+ * (9/3/1942 = 1942-09-03), a name as its words in any order, an ID by its letters and digits
+ * (35895257 matches "MRN: 35895257"). Final or Extracted matching is a match, as for Ground
+ * Truth; a row with its own scoring (Page Type) uses it. Empty QA: no mark. */
+function qaMark(row: CompareRow, qa: string): "match" | "partial" | "mismatch" | null {
+  const value = qa.trim();
+  if (!value || row.noMark || row.noGroundTruth) return null;
+  if (row.compare) return row.compare(value);
+  if (row.presence && yesNo(value)) return enteredMark(row.extracted, row.processed, value, true);
+  const date = (raw: string): string | null => {
+    const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(raw);
+    if (iso) return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
+    const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
+    return us ? `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}` : null;
+  };
+  const fold = (raw: string): string => {
+    const text = raw.replace(/\s*\((yes|no)\)\s*$/i, "").trim();
+    const asDate = date(text);
+    if (asDate) return asDate;
+    return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").sort().join(" ");
+  };
+  const idCore = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const same = (pipeline: string): boolean => {
+    if (!valueFound(pipeline)) return false;
+    if (row.id === "member_id") {
+      const a = idCore(value);
+      return a !== "" && pipeline.split("|").some((part) => {
+        const b = idCore(part.replace(/\s*\((yes|no)\)\s*$/i, ""));
+        return b !== "" && (b === a || b.endsWith(a) || a.endsWith(b));
+      });
+    }
+    return fold(pipeline) === fold(value);
+  };
+  const qaNone = !valueFound(value);
+  if (qaNone) return !valueFound(row.processed) ? "match" : "mismatch";
+  if (same(row.processed) || (!scoreFinalOnly() && same(row.extracted))) return "match";
+  return "mismatch";
+}
+
+function enteredMark(
+  extracted: string,
+  final: string,
+  truth: string,
+  presence: boolean,
+): "match" | "partial" | "mismatch" | null {
+  // Either the Final or the Extracted value matching is a match (2026-10-26, user); the
+  // client's copy scores the Final alone (2026-10-27, user).
+  const againstFinal = groundTruthMark(final, truth, presence);
+  if (againstFinal !== "mismatch" || scoreFinalOnly()) return againstFinal;
+  return groundTruthMark(extracted, truth, presence) === "match" ? "match" : "mismatch";
+}
+
+/** Rows still marked on a page both sides call Blank / Junk (2026-11-19, user): the verdict
+ * itself and Codability (a Blank / Junk page is Non-Codable). */
+const MARKED_ON_BLANK_JUNK = new Set(["blank_junk", "codeable"]);
+
+function CompareSection({
+  title,
+  rows,
+  editingId,
+  values,
+  onCommit,
+  onAccept,
+  onCancel,
+  onDraft,
+  onStartEdit,
+  saving,
+  verdicts,
+  toolbar,
+  compact = false,
+  withTruth = true,
+  readOnly = false,
+  offered,
+  problems,
+  marksOff = false,
+  qaMode = false,
+  truthValues,
+}: {
+  title: string;
+  rows: CompareRow[];
+  /** The testing user (2026-11-25): Ground Truth read only (``truthValues``), and the editable
+   * column is QA Ground Truth (``values`` are the page's QA values). */
+  qaMode?: boolean;
+  truthValues?: Record<string, string>;
+  /** The page is Blank / Junk on both sides: no marks but on the Blank / Junk row. */
+  marksOff?: boolean;
+  editingId: string | null;
+  values: Record<string, string>;
+  onCommit: (id: string, value: string) => void;
+  onAccept: (id: string, value: string) => void;
+  onCancel: () => void;
+  onDraft: (value: string) => void;
+  onStartEdit: (id: string) => void;
+  saving: boolean;
+  verdicts: Record<string, "accept" | "enter">;
+  toolbar?: ReactNode;
+  /** The fullscreen pane: Field / Extracted / Final / Ground Truth side by side, no gap.
+   * Editable like the side pane (2026-10-28, user). */
+  compact?: boolean;
+  /** Compact and read only: false drops the Ground Truth column (the page has none). */
+  withTruth?: boolean;
+  /** The chart is marked Reviewed: the ground truth shows, nothing to edit. */
+  readOnly?: boolean;
+  /** Filled while rendering: the pipeline value each untouched cell offers (saved on Save). */
+  offered?: { current: Record<string, string> };
+  /** Field id -> what is inconsistent about the reviewer's entry, shown under it. */
+  problems?: Record<string, string>;
+}) {
+  const truthColumn = !compact || withTruth || !readOnly;
+  // 2026-11-25 (user): the testing user's QA Ground Truth, read only, after Ground Truth.
+  const qa = useContext(QaTruthContext);
+  // The client's copy: no Extracted column, and Final is headed Algorithm.
+  const finalOnly = useContext(ClientViewContext);
+  const finalHeading = finalOnly ? "Algorithm" : "Final";
+  return (
+    <section className={`imaging-section${compact ? "" : " is-value-section"}${finalOnly && !compact ? " is-final-only" : ""}`}>
+      <div className="imaging-section-head">
+        <h3 className="imaging-section-title">{title}</h3>
+        {toolbar}
+      </div>
+      <table
+        className={`imaging-detail-table imaging-value-table${compact ? " is-compact" : ""}${finalOnly ? " is-final-only" : ""}${qa ? " has-qa" : ""}`}
+      >
+        {compact ? (
+          <colgroup>
+            <col className="col-field" />
+            {finalOnly ? null : <col className="col-extracted" />}
+            <col className="col-processed" />
+            {truthColumn ? <col className="col-gt" /> : null}
+            {qa ? <col className="col-qa" /> : null}
+          </colgroup>
+        ) : (
+          <colgroup>
+            <col className="col-field" />
+            {finalOnly ? null : <col className="col-extracted" />}
+            <col className="col-processed" />
+            <col className="col-confidence" />
+            <col className="col-gap" />
+            <col className="col-gt" />
+            {qa ? <col className="col-qa" /> : null}
+          </colgroup>
+        )}
+        <thead>
+          {compact ? (
+            <tr>
+              <th scope="col">Field</th>
+              {finalOnly ? null : <th scope="col">Extracted</th>}
+              <th scope="col">{finalHeading}</th>
+              {truthColumn ? <th scope="col">Ground Truth</th> : null}
+              {qa ? <th scope="col" className="qa-shade">QA Ground Truth</th> : null}
+            </tr>
+          ) : (
+            <tr>
+              <th scope="col">Field</th>
+              {finalOnly ? null : <th scope="col">Extracted</th>}
+              <th scope="col">{finalHeading}</th>
+              <th scope="col">Confidence</th>
+              <th className="gt-gap" aria-hidden="true" />
+              <th scope="col" className="gt-shade">
+                Ground Truth
+              </th>
+              {qa ? <th scope="col" className="qa-shade">QA Ground Truth</th> : null}
+            </tr>
+          )}
+        </thead>
+        <tbody>
+          {rows.map((each) => (marksOff && !MARKED_ON_BLANK_JUNK.has(each.id) ? { ...each, noMark: true } : each)).map((row) => (
+            <tr key={row.id}>
+              <th scope="row">{row.label}</th>
+              {finalOnly ? null : (
+                <td>
+                  <ValueWithNote value={row.shown ? row.shown(row.extracted) : row.extracted} note={row.note} />
+                </td>
+              )}
+              <td>
+                <ValueWithNote value={row.shown ? row.shown(row.processed) : row.processed} note={row.note} />
+              </td>
+              {compact ? null : <td><ConfidenceCell text={row.confidence} /></td>}
+              {row.gtHidden || !truthColumn ? null : (
+              <>
+              {compact ? null : <td className="gt-gap" aria-hidden="true" rowSpan={row.gtRowSpan} />}
+              <td
+                className={compact ? (row.gtRowSpan ? "gt-merged" : undefined) : `gt-shade${row.gtRowSpan ? " gt-merged" : ""}`}
+                rowSpan={row.gtRowSpan}
+              >
+                {qaMode ? (
+                  <GroundTruthCell
+                    row={row}
+                    readOnly
+                    editing={false}
+                    value={truthValues?.[row.id] ?? ""}
+                    saving={false}
+                    onCommit={() => undefined}
+                    onAccept={() => undefined}
+                    onCancel={() => undefined}
+                    onDraft={() => undefined}
+                    onStartEdit={() => undefined}
+                  />
+                ) : (
+                <GroundTruthCell
+                  row={row.l2Of ? { ...row, choices: pageL2Choices(values[row.l2Of]) } : row}
+                  readOnly={readOnly}
+                  editing={editingId === row.id}
+                  value={values[row.id] ?? ""}
+                  saving={saving}
+                  verdict={verdicts[row.id]}
+                  suggest={!withTruth}
+                  offered={offered}
+                  onCommit={(next) => onCommit(row.id, next)}
+                  onAccept={(next) => onAccept(row.id, next)}
+                  onCancel={onCancel}
+                  onDraft={onDraft}
+                  onStartEdit={() => onStartEdit(row.id)}
+                />
+                )}
+                {!qaMode && problems?.[row.id] ? (
+                  <p className="imaging-gt-problem" role="alert">
+                    {problems[row.id]}
+                  </p>
+                ) : null}
+              </td>
+              </>
+              )}
+              {qa ? (
+                <td className="qa-shade">
+                  {qaMode && QA_FIELD[row.id] ? (
+                    <GroundTruthCell
+                      row={{
+                        ...row,
+                        // A QA value is the value itself (a name, a date), not Yes / No; one per row.
+                        presence: false,
+                        gtRowSpan: undefined,
+                        gtHidden: undefined,
+                        truthShown: undefined,
+                        fixedText: undefined,
+                        noGroundTruth: false,
+                        compare: (truth: string) => qaMark(row, truth),
+                        ...(row.l2Of ? { choices: pageL2Choices(values[row.l2Of]) } : {}),
+                      }}
+                      readOnly={readOnly}
+                      editing={editingId === row.id}
+                      value={values[row.id] ?? ""}
+                      saving={saving}
+                      verdict={verdicts[row.id]}
+                      suggest={!withTruth}
+                      offered={offered}
+                      onCommit={(next) => onCommit(row.id, next)}
+                      onAccept={(next) => onAccept(row.id, next)}
+                      onCancel={onCancel}
+                      onDraft={onDraft}
+                      onStartEdit={() => onStartEdit(row.id)}
+                    />
+                  ) : null}
+                </td>
+              ) : null}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function GroundTruthCell({
+  row,
+  editing,
+  value,
+  saving,
+  verdict,
+  suggest = false,
+  onCommit,
+  onAccept,
+  onCancel,
+  onDraft,
+  onStartEdit,
+  readOnly = false,
+  offered,
+}: {
+  row: CompareRow;
+  readOnly?: boolean;
+  offered?: { current: Record<string, string> };
+  editing: boolean;
+  value: string;
+  saving: boolean;
+  verdict?: "accept" | "enter";
+  /** The page has no ground truth yet: offer the pipeline's value with ✓ Accept / ✕ Change. */
+  suggest?: boolean;
+  onCommit: (value: string) => void;
+  onAccept: (value: string) => void;
+  onCancel: () => void;
+  onDraft: (value: string) => void;
+  onStartEdit: () => void;
+}) {
+  if (row.noGroundTruth) return <span className="imaging-gt-slot" />;
+  if (row.fixedNa || row.fixedText) {
+    return (
+      <span className="imaging-gt-slot">
+        <span className="imaging-gt-copied">{row.fixedText ?? NOT_FOUND}</span>
+      </span>
+    );
+  }
+
+  // The column shows only the ground truth: an empty cell (blank, NA, Not Found) reads
+  // Not Found and is not compared; nothing is copied in from the pipeline's value.
+  const stored = row.presence ? presenceStored(value) : value.trim();
+  // A page nobody has labelled offers the pipeline's value; a Yes / No Final ("Provider
+  // Signature: No") is offered as itself, not as "a value was found".
+  // "Carl Rogers (Yes)" / "Trelegy Ellipta (No)": the bracket says whether it is the member.
+  const memberSide = /\((yes|no)\)$/i.exec(row.processed.trim())?.[1];
+  const processedSide = memberSide ? yesNo(memberSide) : yesNo(row.processed);
+  const copied = !suggest
+    ? ""
+    : row.presence
+      ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
+      : confirmedValue(row.processed);
+  const offer = suggest && !stored && !verdict;
+  // 2026-11-04 / 11-05 (user): a field with no ground truth and no change takes its Final
+  // value when the reviewer saves another field, instead of an empty (Not Found) entry --
+  // also on a page that already has ground truth for other fields.
+  if (offered) {
+    const fallback = row.presence
+      ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
+      : confirmedValue(row.processed);
+    if (!stored && !verdict && fallback) offered.current[row.id] = fallback;
+    else delete offered.current[row.id];
+  }
+  const fromStore = !verdict && Boolean(stored);
+  const effective = verdict ?? (fromStore ? "enter" : undefined);
+  const compared =
+    stored && effective === "enter"
+      ? row.compare
+        ? row.compare(stored)
+        : enteredMark(row.extracted, row.processed, stored, Boolean(row.presence))
+      : null;
+  // A blank label on a row that expects none (DOS) is judged on the Extracted date: none is
+  // a match, one is wrong. The Final date a continuation page carries from its document
+  // does not count against it. The 2222-02-02 placeholder is not a date.
+  const truthBlank = noValue(stored);
+  // 2026-11-14 (user): on a labelled page a blank Member Name / DOB / ID is Not Found, and
+  // Not Found = Not Found is a match: a tick when the pipeline found none, a cross when it did.
+  // Provider Credentials too (2026-11-14, user): blank is Not Found. Provider Name is free
+  // text and not matched.
+  const memberBlank = (MEMBER_FIELDS.has(row.id) || row.id === "provider_credentials") && noValue(stored) && !suggest && !verdict;
+  const blankNone = (truthBlank && Boolean(row.blankIsNone)) || memberBlank;
+  const blankCross = blankNone && (memberBlank
+    ? valueFound(row.processed)
+    : valueFound(row.extracted) && !row.extracted.includes("2222"));
+  const mark = blankCross ? (
+    <span className="imaging-gt-mark gt-mismatch" aria-label="No">✕</span>
+  ) : blankNone ? (
+    <span className="imaging-gt-mark" aria-label="Yes">✓</span>
+  ) : !stored && effective !== "accept" ? null : effective === "accept" ||
+    (effective === "enter" && (compared === "match" || (compared == null && !fromStore))) ? (
+      <span className="imaging-gt-mark" aria-label="Yes">✓</span>
+    ) : compared === "partial" ? (
+      <span className="imaging-gt-mark gt-partial" aria-label="May be">!</span>
+    ) : compared === "mismatch" ? (
+      <span className="imaging-gt-mark gt-mismatch" aria-label="No">✕</span>
+    ) : null;
+  if (readOnly) {
+    // A chart marked Reviewed: the saved ground truth and its mark, nothing to edit.
+    return (
+      <span className="imaging-gt-slot">
+        <span className={stored ? "imaging-gt-text" : "imaging-gt-copied"} title={stored || undefined}>
+          {row.truthShown ?? shownAs(row, stored || emptyLabel(row.id))}
+        </span>
+        {(stored || blankCross || memberBlank) && !row.noMark ? mark : null}
+      </span>
+    );
+  }
+  const actions = offer ? (
+    <span className="imaging-gt-actions">
+      <button
+        type="button"
+        className="imaging-gt-icon"
+        aria-label={`Accept ${row.label} ground truth`}
+        title="Accept"
+        disabled={saving || !copied}
+        onClick={() => onAccept(copied)}
+      >
+        <Check size={12} strokeWidth={2.6} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="imaging-gt-icon imaging-gt-cancel"
+        aria-label={`Change ${row.label} ground truth`}
+        title="Change"
+        disabled={saving}
+        onClick={onStartEdit}
+      >
+        <X size={12} strokeWidth={2.6} aria-hidden="true" />
+      </button>
+    </span>
+  ) : (
+    <button
+      type="button"
+      className="imaging-gt-pen"
+      aria-label={`Edit ${row.label} ground truth`}
+      title="Edit"
+      disabled={saving}
+      onClick={onStartEdit}
+    >
+      <Pencil size={11} strokeWidth={2.4} aria-hidden="true" />
+    </button>
+  );
+  if (!editing) {
+    const raw = row.truthShown ?? shownAs(row, stored || (offer ? copied : "") || emptyLabel(row.id));
+    // Provider Name / Credentials: several values show 1. / 2. / 3., also right after an edit.
+    const shown = MULTI_ENTRY_FIELDS.has(row.id) ? numberedList(signerList(raw) || raw) : raw;
+    const dim = !stored && !row.key;
+    return (
+      <span className="imaging-gt-slot">
+        <span className={dim ? "imaging-gt-copied" : "imaging-gt-text"} title={shown}>{shown}</span>
+        {row.noMark ? null : mark}
+        {actions}
+      </span>
+    );
+  }
+
+  // Every cell: its listed values, then the "no value" entry that fits it -- Not Found
+  // for a date, a name or a Yes / No, Not Available for a label -- and Skipped
+  // (2026-10-26, 2026-10-27, user).
+  const kind = ENTRY_RULES[row.id]?.kind;
+  const listed = row.presence
+    ? ["Yes", "No"]
+    : row.choices ?? (kind === "degrees" && row.id === "orientation" ? ORIENTATION_CHOICES : []);
+  const yesNoRow = row.presence || listed.every((option) => yesNo(option) != null);
+  // Provider Signature: Yes or No; Not Found is No (2026-10-27, user).
+  const none = SIGNATURE_FIELDS.has(row.id)
+    ? []
+    : NOT_AVAILABLE_FIELDS.has(row.id)
+      ? [NOT_AVAILABLE_ENTRY]
+      : kind === "date" || kind === "text" || (yesNoRow && listed.length > 0)
+        ? [NOT_FOUND]
+        : [];
+  const values = listed.filter((option) => option !== SKIPPED_ENTRY && !none.includes(option));
+  // No Skipped choice on any row (2026-11-14, user).
+  const extras = [...none];
+  // A long list puts them first, so they are not lost under its values.
+  const options =
+    values.length + extras.length < INLINE_OPTIONS_BELOW ? [...values, ...extras] : [...extras, ...values];
+  const known = stored && !options.includes(stored) ? [stored, ...options] : options;
+  const draft = row.presence || row.choices ? spellCodeable(stored) : stored || (offer ? copied : "");
+  if (MULTI_ENTRY_FIELDS.has(row.id)) {
+    // Several providers / credentials: one box each, + for another (2026-11-14, user).
+    return (
+      <span className="imaging-gt-slot is-editing">
+        <MultiEntry
+          fieldId={row.id}
+          label={row.label}
+          value={draft}
+          options={row.id === "provider_credentials" ? values : []}
+          onCommit={onCommit}
+          onCancel={onCancel}
+          onDraft={onDraft}
+        />
+      </span>
+    );
+  }
+  return (
+    <span className="imaging-gt-slot is-editing">
+      <ChoiceMenu
+        fieldId={row.id}
+        label={row.label}
+        value={draft}
+        options={known}
+        onCommit={onCommit}
+        onCancel={onCancel}
+        onDraft={onDraft}
+      />
+    </span>
+  );
+}
+
+/** Provider Name and Credentials take several values (2026-11-14, user). */
+const MULTI_ENTRY_FIELDS = new Set(["provider_name", "provider_credentials"]);
+
+/** One box per value, a + button for another and an x to drop one. The boxes join as
+ * "A, B" (stored comma separated, shown 1. / 2.). Enter or Save commits; Esc cancels. */
+function MultiEntry({
+  fieldId,
+  label,
+  value,
+  options,
+  onCommit,
+  onCancel,
+  onDraft,
+}: {
+  fieldId: string;
+  label: string;
+  value: string;
+  options: readonly string[];
+  onCommit: (value: string) => void;
+  onCancel: () => void;
+  onDraft: (value: string) => void;
+}) {
+  const initial = (() => {
+    const list = signerList(value);
+    return list ? list.split(",").map((part) => part.trim()).filter(Boolean) : [""];
+  })();
+  const [entries, setEntries] = useState<string[]>(initial);
+  // The box being typed in: its matches drop down as in the single-value menu (2026-11-16,
+  // user: the same searchable list as Page Type, not the browser's own suggestions).
+  const [active, setActive] = useState<number | null>(null);
+  const joined = (list: string[]) => list.map((entry) => entry.trim()).filter(Boolean).join(", ");
+  const minChars = ENTRY_RULES[fieldId]?.minChars ?? 2;
+  const matchesFor = (typed: string): string[] => {
+    const folded = typed.trim().toLowerCase();
+    if (!options.length || folded.length < minChars) return [];
+    return [
+      ...options.filter((option) => option.toLowerCase().startsWith(folded)),
+      ...options.filter((option) => !option.toLowerCase().startsWith(folded) && option.toLowerCase().includes(folded)),
+    ]
+      .filter((option) => option.toLowerCase() !== folded)
+      .slice(0, 30);
+  };
+  function update(next: string[]) {
+    setEntries(next);
+    onDraft(joined(next));
+  }
+  function commit() {
+    onCommit(joined(entries));
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onCancel();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      commit();
+    }
+  }
+  const changed = joined(entries) !== joined(initial);
+  return (
+    <div className="imaging-gt-picker imaging-gt-multi" onKeyDown={onKeyDown}>
+      {entries.map((entry, index) => (
+        <span key={index} className="imaging-gt-entry">
+          <span className="imaging-gt-multi-no">{index + 1}.</span>
+          <input
+            aria-label={`${label} ${index + 1} ground truth`}
+            type="text"
+            value={entry}
+            placeholder={index === 0 ? emptyLabel(fieldId) : "Another"}
+            autoFocus={index === entries.length - 1}
+            onChange={(event) => {
+              setActive(index);
+              update(entries.map((old, i) => (i === index ? event.target.value : old)));
+            }}
+          />
+          {entries.length > 1 ? (
+            <button
+              type="button"
+              className="imaging-gt-icon imaging-gt-cancel"
+              aria-label={`Remove ${label} ${index + 1}`}
+              title="Remove"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => update(entries.filter((_, i) => i !== index))}
+            >
+              <X size={12} strokeWidth={2.4} aria-hidden="true" />
+            </button>
+          ) : null}
+        </span>
+      ))}
+      {active != null && matchesFor(entries[active] ?? "").length > 0 ? (
+        <ul className="imaging-gt-menu" role="listbox" aria-label={label}>
+          {matchesFor(entries[active] ?? "").map((option) => (
+            <li key={option}>
+              <button
+                type="button"
+                role="option"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  update(entries.map((old, i) => (i === active ? option : old)));
+                  setActive(null);
+                }}
+              >
+                {option}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <span className="imaging-gt-multi-actions">
+        <button
+          type="button"
+          className="imaging-gt-icon imaging-gt-multi-add"
+          aria-label={`Add another ${label}`}
+          title="Add another"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => update([...entries, ""])}
+        >
+          <Plus size={12} strokeWidth={2.6} aria-hidden="true" />
+        </button>
+        {changed ? <CellSaveButton label={label} onSave={commit} /> : null}
+      </span>
+    </div>
+  );
+}
+
+function ChoiceMenu({
+  fieldId,
+  label,
+  value,
+  options,
+  onCommit,
+  onCancel,
+  onDraft,
+}: {
+  fieldId: string;
+  label: string;
+  value: string;
+  options: readonly string[];
+  onCommit: (value: string) => void;
+  onCancel: () => void;
+  onDraft: (value: string) => void;
+}) {
+  const isDate = ENTRY_RULES[fieldId]?.kind === "date";
+  // A date cell holds YYYY-MM-DD, typed or picked; a "no value" entry stays as typed.
+  const initial = isDate ? (canonicalDate(value) ?? (options.includes(value) ? value : value.trim())) : value;
+  const [calendar, setCalendar] = useState(false);
+  const [text, setText] = useState(initial);
+  const [typed, setTyped] = useState(false);
+  const [invalid, setInvalid] = useState<string | null>(null);
+  const rule = ENTRY_RULES[fieldId];
+  // Several values (credentials): match the one being typed, after the last comma.
+  const cut = rule?.multi ? Math.max(text.lastIndexOf(","), text.lastIndexOf("|")) + 1 : 0;
+  const head = text.slice(0, cut);
+  const folded = text.slice(cut).trim().toLowerCase();
+  // A short list shows every option under the input; a long one is searched: its matches
+  // drop down once two letters are typed (one for credentials, 2026-10-27, user), those
+  // that start with them first.
+  const inline = isDate || options.length < INLINE_OPTIONS_BELOW;
+  const recos = inline
+    ? options
+    : typed && folded.length >= (rule?.minChars ?? 2)
+      ? [
+          ...options.filter((option) => option.toLowerCase().startsWith(folded)),
+          ...options.filter((option) => !option.toLowerCase().startsWith(folded) && option.toLowerCase().includes(folded)),
+        ].slice(0, 30)
+      : [];
+  const pick = (picked: string) => {
+    const option = cut ? `${head.trimEnd()} ${picked}` : picked;
+    setText(option);
+    setTyped(false);
+    setInvalid(null);
+    onDraft(option);
+  };
+  function commit() {
+    onCommit(normalizeEntry(fieldId, text) ?? text.trim());
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onCancel();
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commit();
+    }
+  }
+  return (
+    <div className="imaging-gt-picker" onKeyDown={onKeyDown}>
+      <span className="imaging-gt-entry">
+        <input
+          aria-label={`${label} ground truth`}
+          aria-invalid={invalid ? true : undefined}
+          type="text"
+          inputMode={isDate ? "numeric" : undefined}
+          value={text}
+          placeholder={isDate ? "YYYY-MM-DD" : emptyLabel(fieldId)}
+          autoFocus
+          onChange={(event) => {
+            setText(event.target.value);
+            setTyped(true);
+            setInvalid(null);
+            onDraft(event.target.value);
+          }}
+        />
+        {isDate ? (
+          <button
+            type="button"
+            className="imaging-gt-icon"
+            aria-label={`Choose ${label} on a calendar`}
+            aria-expanded={calendar}
+            title="Calendar"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setCalendar((open) => !open)}
+          >
+            <CalendarDays size={12} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+        ) : null}
+        {text !== initial ? <CellSaveButton label={label} onSave={commit} /> : null}
+      </span>
+      {isDate && calendar ? (
+        <DateCalendar
+          value={canonicalDate(text)}
+          onPick={(date) => {
+            pick(date);
+            setCalendar(false);
+          }}
+          onClose={() => setCalendar(false)}
+        />
+      ) : null}
+      {recos.length > 0 && inline ? (
+        <div className="imaging-gt-options" role="listbox" aria-label={label}>
+          {recos.map((option) => (
+            <button
+              key={option}
+              type="button"
+              role="option"
+              aria-selected={option === text}
+              className={option === text ? "is-active" : undefined}
+              onClick={() => pick(option)}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      ) : recos.length > 0 ? (
+        <ul className="imaging-gt-menu" role="listbox" aria-label={label}>
+          {recos.map((option) => (
+            <li key={option}>
+              <button type="button" role="option" onClick={() => pick(option)}>
+                {option}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {invalid ? <span className="imaging-gt-hint">{invalid}</span> : null}
+      {!invalid && newEntryWarning(fieldId, text, options) ? (
+        <span className="imaging-gt-hint is-warning">{newEntryWarning(fieldId, text, options)}: not in the list</span>
+      ) : null}
+    </div>
+  );
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function isoDay(year: number, month: number, day: number): string {
+  return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/** A month calendar for a DOS cell, fixed to the window and kept inside it: below the
+ * cell, or above it when there is no room (2026-10-27, user). Picks YYYY-MM-DD. */
+function DateCalendar({
+  value,
+  onPick,
+  onClose,
+}: {
+  value: string | null;
+  onPick: (date: string) => void;
+  onClose: () => void;
+}) {
+  const start = value ? new Date(`${value}T00:00:00`) : new Date();
+  const [month, setMonth] = useState({ year: start.getFullYear(), month: start.getMonth() });
+  const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
+  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  useLayoutEffect(() => {
+    const cell = anchor?.parentElement;
+    if (!anchor || !cell) return;
+    const margin = 8;
+    const box = cell.getBoundingClientRect();
+    const width = anchor.offsetWidth;
+    const height = anchor.offsetHeight;
+    const below = box.bottom + 4;
+    const top = below + height + margin <= window.innerHeight ? below : Math.max(margin, box.top - height - 4);
+    const left = Math.min(Math.max(margin, box.left), window.innerWidth - width - margin);
+    setPlace({ top, left });
+  }, [anchor, month]);
+  useEffect(() => {
+    const close = (event: Event) => {
+      if (anchor && event.target instanceof Node && anchor.parentElement?.contains(event.target)) return;
+      onClose();
+    };
+    // Fixed to the window, so a scroll or resize would leave it behind its cell: close it.
+    document.addEventListener("mousedown", close);
+    window.addEventListener("resize", onClose);
+    window.addEventListener("scroll", onClose, true);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      window.removeEventListener("resize", onClose);
+      window.removeEventListener("scroll", onClose, true);
+    };
+  }, [anchor, onClose]);
+  const step = (months: number) =>
+    setMonth(({ year, month: m }) => {
+      const next = new Date(year, m + months, 1);
+      return { year: next.getFullYear(), month: next.getMonth() };
+    });
+  const firstWeekday = new Date(month.year, month.month, 1).getDay();
+  const days = new Date(month.year, month.month + 1, 0).getDate();
+  const today = new Date();
+  const todayIso = isoDay(today.getFullYear(), today.getMonth(), today.getDate());
+  return (
+    <div
+      ref={setAnchor}
+      className="imaging-gt-calendar"
+      role="dialog"
+      aria-label="Choose a date"
+      style={place ? { top: place.top, left: place.left } : { visibility: "hidden" }}
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      <div className="imaging-gt-calendar-head">
+        <button type="button" aria-label="Previous year" onClick={() => step(-12)}>«</button>
+        <button type="button" aria-label="Previous month" onClick={() => step(-1)}>
+          <ChevronLeft size={12} aria-hidden="true" />
+        </button>
+        <span>
+          {MONTHS[month.month]} {month.year}
+        </span>
+        <button type="button" aria-label="Next month" onClick={() => step(1)}>
+          <ChevronRight size={12} aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="Next year" onClick={() => step(12)}>»</button>
+      </div>
+      <div className="imaging-gt-calendar-grid">
+        {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
+          <span key={`h${index}`} className="imaging-gt-calendar-weekday">{day}</span>
+        ))}
+        {Array.from({ length: firstWeekday }, (_, index) => (
+          <span key={`e${index}`} />
+        ))}
+        {Array.from({ length: days }, (_, index) => {
+          const iso = isoDay(month.year, month.month, index + 1);
+          const classes = [iso === value ? "is-active" : "", iso === todayIso ? "is-today" : ""].filter(Boolean).join(" ");
+          return (
+            <button key={iso} type="button" className={classes || undefined} onClick={() => onPick(iso)}>
+              {index + 1}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Saves this one cell, as Enter does; shown once the value differs from the stored one.
+ * ``onMouseDown`` keeps the focus (and the typed text) in the input. */
+function CellSaveButton({ label, onSave }: { label: string; onSave: () => void }) {
+  return (
+    <button
+      type="button"
+      className="imaging-gt-icon imaging-gt-cell-save"
+      aria-label={`Save ${label} ground truth`}
+      title="Save (Enter)"
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onSave}
+    >
+      <Save size={12} strokeWidth={2.4} aria-hidden="true" />
+    </button>
+  );
+}
+
+function ManifestDetails({ manifest }: { manifest: ImagingManifestDetails }) {
+  // The client's copy: the bar is as wide as its narrower Page Details table.
+  const finalOnly = useContext(ClientViewContext);
+  return (
+    <div className={`imaging-manifest-stack${finalOnly ? " is-final-only" : ""}`}>
+      <div className="imaging-manifest-row" role="group" aria-label="Manifest details">
+        <span>
+          <strong>Member Name:</strong> {fmt(manifest.member && memberDisplayName(manifest.member))}
+        </span>
+        <span>
+          <strong>DOB:</strong> {fmt(manifest.dob)}
+        </span>
+        <span>
+          <strong>Member ID:</strong> {fmt(manifest.memberId)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function markGlyph(mark: GtBit["mark"]): string {
+  if (mark === "match") return "✓";
+  if (mark === "partial") return "!";
+  if (mark === "mismatch") return "✕";
+  return "";
+}
+
+function markTitle(mark: GtBit["mark"]): string {
+  if (mark === "match") return "Matches ground truth";
+  if (mark === "partial") return "Partial match";
+  if (mark === "mismatch") return "Does not match ground truth";
+  return "Ground truth not compared yet";
+}
+
+function GtMarks({ bits }: { bits: GtBit[] }) {
+  if (bits.length === 0) return null;
+  return (
+    <span className="gt-marks">
+      {bits.map((bit) => {
+        const glyph = markGlyph(bit.mark);
+        return (
+          <span
+            key={`${bit.label}-${bit.mark}`}
+            className={`gt-mark gt-${bit.mark}`}
+            title={markTitle(bit.mark)}
+          >
+            {glyph ? `${bit.label} ${glyph}` : bit.label}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** A score under its value in Doc Summary; nothing when there is none. */
+function ConfLine({ value, label = "Conf" }: { value: string; label?: string }) {
+  if (value === "NA") return null;
+  return <span className="imaging-conf-line">{label}: {value}</span>;
+}
+
+function GtCell({ text, bits }: { text: string; bits: GtBit[] }) {
+  return (
+    <span className="gt-cell">
+      <span>{text}</span>
+      <GtMarks bits={bits} />
+    </span>
+  );
+}
+
+const MARK_RANK: Record<string, number> = { match: 3, partial: 2, mismatch: 1, unknown: 0 };
+
+/** The better-marked of two scorings of one ground-truth field (Final, Extracted). */
+function better(a: GtBit[], b: GtBit[]): GtBit[] {
+  if (a.length === 0) return b;
+  if (b.length === 0) return a;
+  return (MARK_RANK[b[0].mark] ?? 0) > (MARK_RANK[a[0].mark] ?? 0) ? b : a;
+}
+
+/** Ground-truth marks for a page: DOS and codability match when either the Final or the
+ * Extracted value does (as in the accuracy report). */
+function pageBits(page: ImagingPageResult, sections: ImagingSectionsProcessed) {
+  const bits = extractedBits(page, sections);
+  if (!page.finalDosFrom && !page.finalDosTo && !page.finalCodeable) return bits;
+  // The client's copy: the Final alone (scoreFinalOnly).
+  const pick = scoreFinalOnly() ? (_own: GtBit[], final: GtBit[]) => final : better;
+  const finalBits = groundTruthBits({
+    ...extractedInput(page, sections),
+    dosFrom: page.finalDosFrom || page.dosFrom,
+    dosTo: page.finalDosTo || page.finalDosFrom || page.dosTo,
+    isCodeable: page.finalCodeable || page.isCodeable,
+  });
+  return {
+    ...bits,
+    dosFrom: pick(bits.dosFrom, finalBits.dosFrom),
+    dosTo: pick(bits.dosTo, finalBits.dosTo),
+    codeable: pick(bits.codeable, finalBits.codeable),
+  };
+}
+
+function extractedBits(page: ImagingPageResult, sections: ImagingSectionsProcessed) {
+  return groundTruthBits(extractedInput(page, sections));
+}
+
+function extractedInput(page: ImagingPageResult, sections: ImagingSectionsProcessed) {
+  return {
+    gt: page.groundTruth,
+    memberName: page.memberName,
+    memberDob: page.memberDob,
+    memberKnown: sections.member,
+    orientationAngle: page.orientationAngle,
+    rotationKnown: sections.rotation,
+    dosFrom: page.dosFrom,
+    dosTo: page.dosTo,
+    dosKnown: sections.dos,
+    blankOrJunk: page.blankOrJunk,
+    isDuplicate: page.isDuplicate,
+    junkKnown: sections.junk,
+    pageType: splitPageType(page.pageType).family,
+    pageSubtype: splitPageType(page.pageType).subtype,
+    pageTypeKnown: Boolean(sections.junk || sections.codeable),
+    isCodeable: page.isCodeable,
+    codeableKnown:
+      Boolean(sections.codeable) ||
+      (page.isCodeable != null && String(page.isCodeable).trim() !== ""),
+    actualSequence: page.actualSequence,
+    sequenceKnown: Boolean(sections.sequencing),
+  };
+}
+
+/** "Yes (to page 12)" / "Partial (to page 12)" with 12 linking to page 12's row (2026-11-13, user). */
+function DuplicateLink({ label }: { label: string }) {
+  const match = /^(Yes|Partial) \(to page (.+)\)$/.exec(label);
+  if (!match) return <>{label}</>;
+  const id = `imaging-page-${match[2]}`;
+  return (
+    <span>
+      {match[1]} (to page{" "}
+      <a
+        href={`#${id}`}
+        onClick={(event) => {
+          const row = document.getElementById(id);
+          if (row) {
+            event.preventDefault();
+            row.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        }}
+      >
+        {match[2]}
+      </a>
+      )
+    </span>
+  );
+}
+
+function ValueWithNote({ value, note }: { value: string; note?: string }) {
+  if (!note) return value;
+  return (
+    <span className="value-with-note">
+      <span>{value}</span>
+      <span className="value-note">{note}</span>
+    </span>
+  );
+}
+
+function shownAs(row: CompareRow, value: string): string {
+  return row.shown ? row.shown(value) : value;
+}
+
+/** 2026-11-16 (user): a Duplicate No reads Not Found on screen, on both sides; it is still
+ * stored and scored as No. */
+function duplicateShown(value: string): string {
+  return duplicateSide(value) === "no" ? NOT_FOUND : value;
+}
+
+function sameValue(
+  value: string,
+  confidence: string,
+  extra: Pick<CompareRow, "id" | "label"> & Partial<CompareRow>,
+): CompareRow {
+  return {
+    truth: extra.truth,
+    choices: extra.choices,
+    presence: extra.presence,
+    fixedNa: extra.fixedNa,
+    fixedText: extra.fixedText,
+    noGroundTruth: extra.noGroundTruth,
+    noMark: extra.noMark,
+    key: extra.key,
+    note: extra.note,
+    compare: extra.compare,
+    shown: extra.shown,
+    id: extra.id,
+    label: extra.label,
+    extracted: value,
+    processed: value,
+    confidence,
+  };
+}
+
+function dosCompareRow(
+  page: ImagingPageResult,
+  side: "from" | "to",
+  processed: boolean,
+  skipped: boolean,
+  truth: GtBit[] | undefined,
+): CompareRow {
+  const stored = side === "from" ? page.dosFrom : page.dosTo;
+  const extracted = extractedDos(page, stored, processed, skipped);
+  const final =
+    extracted === SKIPPED || extracted === YET_TO_PROCESS
+      ? extracted
+      : finalDosValue(page, extracted, side, processed, skipped);
+  const confidence = fmtConfidence(
+    finalOr(page, "dos", page.dosConfidence),
+    processed,
+    skipped ? { skipped: true } : undefined,
+  );
+  return {
+    id: side === "from" ? "dos_from" : "dos_to",
+    label: side === "from" ? "DOS From" : "DOS To",
+    extracted,
+    // 2026-11-14 (user): the Final date only, no "(E: date)" beside it.
+    processed: final,
+    confidence,
+    truth,
+    key: true,
+    // Only when the ground truth gives the page no date at all (From and To blank or NA):
+    // a label with only From does not make a To a cross.
+    blankIsNone:
+      hasGroundTruth(page.groundTruth) &&
+      noValue(page.groundTruth?.dosFrom) &&
+      noValue(page.groundTruth?.dosTo),
+    // A blank / junk page (by the ground truth or the pipeline) has no DOS to score, as in
+    // the accuracy report: no tick or cross, even when the ground truth gives a date.
+    // A duplicate is scored on its original's DOS.
+    noMark:
+      (page.isDuplicate !== true && (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes")) ||
+      (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "").toLowerCase().startsWith("yes") : false),
+  };
+}
+
+/** The comparable form of an ID: letters and digits only, lower case, leading zeros
+ * dropped ("000-12345" and "12345" are one ID). */
+function idKey(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^0+(?=.)/, "");
+}
+
+/** Two ID keys are one ID when equal, or when one is the other plus a "00" suffix
+ * (2026-11-10, user: 968645600-00 = 968645600 = 96864560000). */
+function sameIdKey(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  return short.length >= 6 && long === `${short}00`;
+}
+
+/** The staged Member ID list ("Key: Value" per line) against the manifest's Member ID
+ * (2026-11-01, user): the matching IDs first with "(Yes)", the rest after with "(No)".
+ * When no listed ID matches but the member stage found the manifest's ID on the page
+ * (``found``, read from any sentence), that ID leads with "(Yes)". Without a manifest
+ * Member ID the list is shown as it is. */
+export function memberIdList(
+  list: string,
+  manifestId: string | null | undefined,
+  found?: string | null,
+): string {
+  const value = (line: string) => {
+    const at = line.lastIndexOf(": ");
+    return at >= 0 ? line.slice(at + 2) : line;
+  };
+  // One line per ID (2026-11-03, user): two keys that read the same ID ("Account Number" and
+  // "ACCOUNT NO.") show once, and a key's own colon is not doubled ("Account Number::").
+  const seen: string[] = [];
+  const lines = list
+    .split("\n")
+    .map((line) => line.trim().replace(/:{2,}\s*/, ": "))
+    .filter(Boolean)
+    .filter((line) => {
+      const key = idKey(value(line)) || line;
+      if (seen.some((k) => k === key || sameIdKey(k, key))) return false;
+      seen.push(key);
+      return true;
+    });
+  const want = idKey(manifestId ?? "");
+  if (!want) return lines.join("\n");
+  const matches = (line: string) => sameIdKey(idKey(value(line)), want);
+  // A matching ID with no key of its own reads "Member ID: ..." (2026-11-10, user).
+  const labelled = (line: string) => (line.includes(": ") ? line : `Member ID: ${line}`);
+  const yes = lines.filter(matches).map(labelled);
+  if (!yes.length && found && sameIdKey(idKey(found), want)) yes.push(labelled(found.trim()));
+  const no = lines.filter((line) => !matches(line));
+  return [...yes.map((line) => `${line} (Yes)`), ...no.map((line) => `${line} (No)`)].join("\n");
+}
+
+function stagedField(
+  extraction: ExtractionReviewResponse | null | undefined,
+  id: string,
+): { value: string; confidence: number | null } | null {
+  if (!extraction?.available) return null;
+  const row = extraction.fields.find((field) => field.id === id);
+  if (!row?.extracted.trim()) return null;
+  return { value: row.extracted, confidence: row.confidence };
+}
+
+function PageDetails({
+  folderId,
+  page,
+  sections,
+  onSaved,
+  groundTruthLeave,
+  compact = false,
+  manifest,
+  extraction = null,
+}: {
+  folderId: string;
+  page: ImagingPageResult;
+  manifest?: ImagingManifestDetails | null;
+  /** Staged key/value extraction: the Member ID list (2026-11-01, user). */
+  extraction?: ExtractionReviewResponse | null;
+  sections: ImagingSectionsProcessed;
+  onSaved: (groundTruth: PageGroundTruth) => void;
+  compact?: boolean;
+  groundTruthLeave?: MutableRefObject<GroundTruthLeave | null>;
+}) {
+  const frozen = useChartFrozen();
+  // 2026-11-25 (user): the testing user sees the chart's QA ground truth beside Ground Truth
+  // (a column only when the chart has any).
+  const [qaPages, keepQaPage] = useQaPages(folderId);
+  const qaPage: QaPage | null = qaPages ? (qaPages[String(page.pageNumber)] ?? {}) : null;
+  // The testing user edits QA ground truth here; Ground Truth is read only for them.
+  const qaMode = qaPage !== null;
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [verdicts, setVerdicts] = useState<Record<string, "accept" | "enter">>({});
+  useEffect(() => {
+    setEditingId(null);
+    setDraft(null);
+    setSaving(false);
+    setSaveError(null);
+    setEdits({});
+    setVerdicts({});
+  }, [page.pageNumber, page.fileName]);
+
+  const skipped = isBlankJunkPage(page);
+  const skip = skipped ? { skipped: true } : undefined;
+  const memberShownSkip = memberSkip(page);
+  // 2026-11-14 (user): name, DOB and member ID each carry their own confidence (Final);
+  // rows written before that show the page's one member confidence on all three.
+  const memberConfOf = (key: string) =>
+    fmtConfidence(memberFieldConfidence(page, key,
+      key === "member_name" ? page.memberName : key === "member_dob" ? page.memberDob : page.memberId),
+    sections.member, memberShownSkip);
+  // Scored against the manifest: a name or DOB that is not the member's counts as none
+  // (2026-10-27, user). The values shown stay as read.
+  const scoredPage = asManifestMember(page, manifest);
+  const bits = pageBits(scoredPage, sections);
+  // A value read is followed by whether it is the manifest member's: "Carl Rogers (Yes)",
+  // "Trelegy Ellipta (No)" (2026-10-27, user). Nothing is added to Not Found / Skipped.
+  const withMemberMatch = (shown: string, read: string | null | undefined, member: string | null | undefined) =>
+    (read ?? "").trim() && (manifest?.member || manifest?.dob) && valueFound(shown)
+      ? `${shown} (${(member ?? "").trim() ? "Yes" : "No"})`
+      : shown;
+  // Yes / No / Not Found against the page as read (2026-10-28, user).
+  const memberMark = (member: string | null | undefined, read: string | null | undefined) =>
+    (truth: string): "match" | "mismatch" | null => {
+      const side = memberTruth(truth);
+      if (!side) return null;
+      return side === memberPipeline(read, Boolean((member ?? "").trim()), Boolean(memberShownSkip)) ? "match" : "mismatch";
+    };
+  const encounterKnown =
+    Boolean(sections.encounter) ||
+    (page.encounterType != null && String(page.encounterType).trim() !== "");
+  const pageTypeKnown = Boolean(sections.junk || sections.codeable);
+  const pageParts = splitPageType(page.pageType);
+  const typeOut = pageTypeOut(page);
+  // 2026-11-16 (user): only a duplicate (Yes, not Partial) shows its Page Type and Subtype as
+  // Not Found on the pipeline side; a Blank / Junk page shows its type (Letter/Fax, Others ...).
+  const pipelineDup = page.isDuplicate === true && pageTypeKnown;
+  // Final: the document's first-page type; a page outside any document keeps its own.
+  const finalParts = splitPageType(page.finalPageType || page.pageType);
+  const codeableKnown =
+    Boolean(sections.codeable) ||
+    (page.isCodeable != null && String(page.isCodeable).trim() !== "");
+  const qualityKnown = sections.quality ?? sections.hw;
+  const stagedMemberIds = stagedField(extraction, "member_id")?.value;
+  // No staged list: the member stage's own ID, still marked against the manifest's
+  // (2026-11-19, user: a matching Member ID showed no "(Yes)").
+  const memberIdShown = stagedMemberIds
+    ? memberIdList(stagedMemberIds, manifest?.memberId, page.memberId)
+    : text(page.memberId) && idKey(manifest?.memberId ?? "")
+      ? `${text(page.memberId)} (${sameIdKey(idKey(text(page.memberId) ?? ""), idKey(manifest?.memberId ?? "")) ? "Yes" : "No"})`
+      : page.memberId;
+  // Member and provider rows show the stages' own results (member_extraction_results /
+  // the member CSV; imaging_final / provider_signature.csv), never the key/value
+  // extractor's raw pick in staging — that stays in the extraction pane.
+  const providerCredentials = text(page.providerCredentials) || "";
+  // Several signers: one per line, "1. Name" / "2. Name", credentials in the same order;
+  // one signer: as before.
+  const signers = (page.providerSigners ?? []).filter((signer) => text(signer.name));
+  const numbered = (values: string[]) => values.map((value, index) => `${index + 1}. ${value}`).join("\n");
+  const providerNameShown =
+    signers.length > 1
+      ? numbered(signers.map((signer) => properName(signer.name || "")))
+      : properName(page.providerName || "") || NOT_FOUND;
+  const credentialsShown =
+    signers.length > 1
+      ? numbered(signers.map((signer) => text(signer.credentials) || NOT_FOUND))
+      : providerCredentials || NOT_FOUND;
+  const truthStored = storedGroundTruth(page.groundTruth);
+  const stored: Record<string, string> = qaMode
+    ? Object.fromEntries(Object.entries(QA_FIELD).map(([id, column]) => [id, String(qaPage?.[column] ?? "").trim()]))
+    : truthStored;
+  // Pipeline values the untouched cells offer (filled as the cells render).
+  const offered = useRef<Record<string, string>>({});
+  const values = { ...stored, ...edits };
+  // The ground truth's Duplicate as entered (saved or not): Yes shows Page Type / Subtype as
+  // Not Found.
+  const gtDup = duplicateSide((qaMode ? truthStored.duplicate : values.duplicate) ?? page.groundTruth?.isDuplicate) === "yes";
+  // 2026-11-06 (user): nothing is checked across fields; Save never waits.
+  const problems: Record<string, string> = {};
+  const dirty =
+    Object.entries(edits).some(([id, value]) => value !== (stored[id] ?? "")) ||
+    (editingId != null && draft != null && draft !== (values[editingId] ?? ""));
+
+  function finishReview() {
+    setEditingId(null);
+    setDraft(null);
+  }
+
+  function discardReview() {
+    setEdits({});
+    setVerdicts({});
+    setSaveError(null);
+    finishReview();
+  }
+
+  async function acceptAll(): Promise<boolean> {
+    if (qaMode) return saveQa();
+
+    // Every field with no ground truth that the reviewer did not touch takes its Final value
+    // (2026-11-04 / 11-05, user), as if each had been accepted.
+    // (storedGroundTruth lists every field, "" when empty: an empty one must not hide the
+    // Final value, so the Final values fill in after the merge, not under it.)
+    const merged = { ...stored, ...edits };
+    // Only the page's first save (no ground truth yet) copies the Final values; after it the
+    // page is edited field by field like an uploaded one (2026-11-05, user).
+    if (!withTruth) {
+      for (const [id, value] of Object.entries(offered.current)) {
+        if (edits[id] === undefined && !(merged[id] ?? "").trim()) merged[id] = value;
+      }
+    }
+    if (editingId && draft != null) {
+      merged[editingId] = normalizeEntry(editingId, draft) ?? draft.trim();
+    }
+    // 2026-11-06 (user): a Page Subtype that does not belong to the Page Type is cleared.
+    if (!subtypeFitsType(merged.page_type, merged.page_subtype)) merged.page_subtype = "";
+    const persistedChanged = [...PERSISTED_GT].some(
+      (id) => (merged[id] ?? "") !== (stored[id] ?? ""),
+    );
+    if (!persistedChanged) {
+      if (editingId && draft != null && !PERSISTED_GT.has(editingId)) {
+        setEdits((current) => ({ ...current, [editingId]: draft }));
+      }
+      finishReview();
+      return true;
+    }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const saved = await savePageGroundTruth(folderId, groundTruthBody(page, merged));
+      onSaved(saved);
+      setEdits((current) => {
+        const next = { ...current };
+        if (editingId && draft != null) next[editingId] = draft;
+        for (const id of PERSISTED_GT) delete next[id];
+        return next;
+      });
+      finishReview();
+      return true;
+    } catch (err) {
+      setSaveError(saveErrorMessage(err));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (groundTruthLeave) {
+    groundTruthLeave.current = {
+      dirty,
+      accept: acceptAll,
+      discard: discardReview,
+    };
+  }
+  useEffect(() => {
+    return () => {
+      if (groundTruthLeave) groundTruthLeave.current = null;
+    };
+  }, [groundTruthLeave]);
+
+  // A page nobody has labelled offers the pipeline's values; read only (a chart marked
+  // Reviewed), the compact pane shows Field / Final only.
+  const gtWithTruth = Object.entries(page.groundTruth ?? {}).some(
+    ([key, value]) =>
+      key !== "pageNumber" &&
+      key !== "sourcePageId" &&
+      key !== "reviewedBy" &&
+      key !== "reviewedAt" &&
+      value != null &&
+      String(value).trim() !== "",
+  );
+  // QA mode: "labelled" means the page has any QA value (else the pipeline's values are offered).
+  const withTruth = qaMode ? Object.values(stored).some((value) => value.trim() !== "") : gtWithTruth;
+
+  /** QA mode's Save (2026-11-25, user): the QA fields changed -- and, on a page with no QA yet,
+   * the untouched ones' offered pipeline values, as Ground Truth's first save does -- to
+   * qa_ground_truth. */
+  async function saveQa(): Promise<boolean> {
+    const merged: Record<string, string> = { ...stored, ...edits };
+    if (!withTruth) {
+      for (const [id, value] of Object.entries(offered.current)) {
+        if (QA_FIELD[id] && edits[id] === undefined && !(merged[id] ?? "").trim()) merged[id] = value;
+      }
+    }
+    if (editingId && draft != null) merged[editingId] = normalizeEntry(editingId, draft) ?? draft.trim();
+    if (!subtypeFitsType(merged.page_type, merged.page_subtype)) merged.page_subtype = "";
+    const changed: Record<string, string> = {};
+    for (const [id, column] of Object.entries(QA_FIELD)) {
+      if ((merged[id] ?? "") !== (stored[id] ?? "")) changed[column] = merged[id] ?? "";
+    }
+    if (!Object.keys(changed).length) {
+      finishReview();
+      return true;
+    }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const saved = await saveQaGroundTruth(folderId, page.pageNumber, changed);
+      keepQaPage(String(page.pageNumber), saved.page ?? {});
+      setEdits({});
+      setVerdicts({});
+      finishReview();
+      return true;
+    } catch (err) {
+      setSaveError(saveErrorMessage(err));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+  /** Set a field. 2026-11-06 (user): a Page Type change clears the Page Subtype, and the
+   * reviewer is not asked for one. The cleared subtype is marked entered: an empty cell with no
+   * mark would offer the Final subtype again (and take it on Save). */
+  function setField(id: string, next: string, how: "accept" | "enter") {
+    const clearSubtype = id === "page_type" && next !== shownPageType();
+    const typed = typeFor(id, next);
+    setVerdicts((current) => ({
+      ...current,
+      [id]: how,
+      ...(clearSubtype || typed ? { page_subtype: "enter" as const } : {}),
+      ...(typed ? { page_type: "enter" as const } : {}),
+    }));
+    setEdits((current) => ({
+      ...current,
+      [id]: next,
+      ...(clearSubtype ? { page_subtype: "" } : {}),
+      ...(typed ? { page_type: typed.type, page_subtype: typed.subtype } : {}),
+    }));
+  }
+  /** 2026-11-16 (user): picking Blank / Junk or Duplicate sets the Page Type and Subtype to
+   * match, still editable: Yes (Blank) -> Blank, Yes (Junk) -> Others (the pipeline's junk
+   * default; change it to Letter/Fax, Cover Page ...), Duplicate Yes -> none (shown Not
+   * Found). Back to No clears a type that was set this way. null: leave them alone. */
+  function typeFor(id: string, next: string): { type: string; subtype: string } | null {
+    const value = next.trim().toLowerCase();
+    const current = shownPageType().trim().toLowerCase();
+    if (id === "blank_junk") {
+      if (value.startsWith("yes (blank")) return { type: "Blank", subtype: "" };
+      // A junk type already there (Letter/Fax, Cover Page ...) is kept.
+      if (value.startsWith("yes (junk")) return JUNK_PAGE_TYPES.has(current) ? null : { type: "Others", subtype: "" };
+      if (value === "no" && (current === "blank" || current === "others")) return { type: "", subtype: "" };
+      return null;
+    }
+    if (id === "duplicate" && value === "yes") return { type: "", subtype: "" };
+    return null;
+  }
+  // The Page Type the reviewer sees: the ground truth, else the Final value offered.
+  const shownPageType = () => (values.page_type ?? "").trim() || (offered.current.page_type ?? "");
+  // 2026-11-19 (user): a page both the ground truth and the pipeline call Blank / Junk is not
+  // compared: no tick or cross on any row but Is Blank or Junk and Codability.
+  const bothBlankJunk =
+    page.isDuplicate !== true &&
+    (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes") &&
+    (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "").toLowerCase().startsWith("yes") : false);
+  const sectionProps = {
+    marksOff: bothBlankJunk,
+    compact,
+    withTruth,
+    offered,
+    problems,
+    // QA mode: QA stays editable on a Reviewed chart (the freeze is the client's ground truth).
+    readOnly: qaMode ? false : Boolean(frozen),
+    qaMode,
+    truthValues: truthStored,
+    values,
+    editingId,
+    saving,
+    verdicts,
+    onAccept: (id: string, next: string) => {
+      setEditingId(null);
+      setDraft(null);
+      setSaveError(null);
+      setField(id, next, "accept");
+    },
+    onCommit: (id: string, next: string) => {
+      setEditingId(null);
+      setDraft(null);
+      setSaveError(null);
+      setField(id, next, "enter");
+    },
+    onCancel: () => {
+      setEditingId(null);
+      setDraft(null);
+      setSaveError(null);
+    },
+    onDraft: (value: string) => {
+      setDraft(value);
+      setSaveError(null);
+    },
+    onStartEdit: (id: string) => {
+      setEditingId(id);
+      setDraft(values[id] ?? "");
+    },
+  };
+  // Save / Discard show once something was changed; saving then stores the untouched fields'
+  // offered Final values too (2026-11-04, user). (An always-shown Save was dropped 2026-11-05.)
+  const saveBar = dirty ? (
+    <span className="imaging-gt-savebar">
+      <button
+        type="button"
+        className="imaging-gt-save"
+        aria-label="Save"
+        title="Save"
+        disabled={saving}
+        onClick={() => void acceptAll()}
+      >
+        <Save size={15} aria-hidden="true" />
+        Save
+      </button>
+      <button
+        type="button"
+        className="imaging-gt-discard"
+        aria-label="Discard"
+        title="Discard"
+        disabled={saving}
+        onClick={discardReview}
+      >
+        <CircleMinus size={15} aria-hidden="true" />
+        Discard
+      </button>
+    </span>
+  ) : null;
+
+  return (
+    <QaTruthContext.Provider value={qaPage}>
+    <div className="imaging-page-details">
+      {saveError ? <p className="imaging-gt-error">{saveError}</p> : null}
+      <CompareSection
+        {...sectionProps}
+        title="Member Extraction"
+        toolbar={saveBar}
+        rows={[
+          sameValue(withMemberMatch(fmt(page.memberName && memberDisplayName(page.memberName), sections.member, memberShownSkip), page.memberName, scoredPage.memberName), memberConfOf("member_name"), {
+            id: "name",
+            label: "Member Name",
+            truth: bits.memberName,
+            presence: true,
+            key: true,
+            compare: memberMark(scoredPage.memberName, page.memberName),
+          }),
+          sameValue(withMemberMatch(displayIsoDates(fmt(page.memberDob, sections.member, memberShownSkip)), page.memberDob, scoredPage.memberDob), memberConfOf("member_dob"), {
+            id: "dob",
+            label: "Member DOB",
+            truth: bits.memberDob,
+            presence: true,
+            key: true,
+            compare: memberMark(scoredPage.memberDob, page.memberDob),
+          }),
+          // 2026-11-01 (user): every accepted, selected Member ID scored above 0.9 in
+          // extraction.json, "Key: Value" one per line; else the member stage's own.
+          sameValue(fmt(memberIdShown, sections.member, memberShownSkip), memberConfOf("member_id"), {
+            id: "member_id",
+            label: "Member ID",
+            presence: true,
+          }),
+        ]}
+      />
+      <CompareSection
+        {...sectionProps}
+        title="Page Quality & Orientation"
+        rows={[
+          sameValue(fmtHandwriting(pageTypeOf(page), sections.hw), fmtConfidence(page.handwrittenOrPrintedConfidence ?? null, sections.hw), {
+            id: "handwriting",
+            label: "Type (Printed/HW)",
+            choices: TYPE_CHOICES,
+          }),
+          sameValue(fmtHandwrittenArea(page.handwrittenAreaPct, sections.hw), fmtConfidence(page.measuredConfidences?.handwritten_area, sections.hw), {
+            id: "handwritten_area",
+            label: "Handwritten %",
+            choices: HW_AREA_CHOICES,
+          }),
+          sameValue(fmtVisibility(page.isVisible, sections.hw), fmtConfidence(page.measuredConfidences?.visibility, sections.hw), {
+            id: "visibility",
+            label: "Visibility",
+            choices: VISIBILITY_CHOICES,
+          }),
+          sameValue(fmtQualityTag(page.pageQualityTag, qualityKnown), fmtMeasurement(page.pageQualityConfidence, qualityKnown), {
+            id: "quality",
+            label: "Quality",
+            choices: QUALITY_CHOICES,
+            // A placeholder grade today (CLAUDE.md section 3): labelled, not scored.
+            noMark: true,
+          }),
+          sameValue(fmtDegrees(page.orientationAngle, sections.rotation), fmtConfidence(page.measuredConfidences?.orientation, sections.rotation), {
+            id: "orientation",
+            label: "Text Orientation",
+            truth: bits.rotation,
+            // Shown solid like DOS / Member Name (2026-11-16, user).
+            key: true,
+          }),
+          sameValue(fmtDegrees(page.tiltAngle, sections.rotation), fmtConfidence(page.measuredConfidences?.tilt, sections.rotation), {
+            id: "tilt",
+            label: "Tilt (Text)",
+            noMark: true,
+          }),
+          sameValue(fmt(page.mirrored, sections.rotation), fmtConfidence(page.measuredConfidences?.mirrored, sections.rotation), {
+            id: "mirrored",
+            label: "Mirrored (Text)",
+            choices: YES_NO_CHOICES,
+          }),
+        ]}
+      />
+      <CompareSection
+        {...sectionProps}
+        title="Encounter Info"
+        rows={[
+          sameValue(fmt(page.encounterType, encounterKnown, skip), fmtConfidence(finalOr(page, "encounter_type", page.encounterConfidence), Boolean(sections.encounter), skip), {
+            id: "encounter",
+            label: "Encounter Type",
+            choices: ENCOUNTER_TYPE_CHOICES,
+          }),
+          dosCompareRow(page, "from", sections.dos, skipped, bits.dosFrom),
+          dosCompareRow(page, "to", sections.dos, skipped, bits.dosTo),
+        ]}
+      />
+      <CompareSection
+        {...sectionProps}
+        title="Page Classification"
+        rows={[
+          (() => {
+            const stored = fmtBlankOrJunk(page.blankOrJunk, sections.junk);
+            const row = sameValue(fmtBlankOrJunk(page.blankOrJunk, sections.junk, page), fmtConfidence(finalOr(page, "blank_junk", page.blankJunkConfidence), sections.junk), {
+              id: "blank_junk",
+              label: "Is Blank or Junk?",
+              truth: bits.blankJunk,
+              choices: BLANK_JUNK_CHOICES,
+              key: true,
+            });
+            // Scored on the stored verdict, as the accuracy report does. A duplicate is not part of
+            // Blank / Junk (2026-11-15, user): it is scored on the Is Duplicate row only.
+            return { ...row, compare: blankJunkCompare(stored, stored) };
+          })(),
+          sameValue(fmtDuplicate(page.isDuplicate, page.pageTypeConfidence, sections.junk, page.duplicateOf, page.isPartialDuplicate, page.isDuplicateContent), fmtConfidence(duplicateDisplayConfidence(page.isDuplicate, page.pageTypeConfidence, page.isPartialDuplicate, page.duplicateConfidence, page.isDuplicateContent), sections.junk), {
+            id: "duplicate",
+            label: "Is Duplicate",
+            choices: DUPLICATE_CHOICES,
+            shown: duplicateShown,
+            // 2026-11-16 (user): only Yes is a duplicate, as in the accuracy report; Partial
+            // counts as No on both sides.
+            compare: (truth: string) => {
+              const expected = duplicateSide(truth);
+              const actual = duplicateSide(fmtDuplicate(page.isDuplicate, page.pageTypeConfidence, sections.junk, page.duplicateOf, page.isPartialDuplicate, page.isDuplicateContent));
+              if (!expected || !actual) return null;
+              return (expected === "yes") === (actual === "yes") ? "match" : "mismatch";
+            },
+          }),
+          {
+            ...sameValue(pipelineDup ? NOT_FOUND : fmtPageType(pageParts.family, pageTypeKnown), fmtConfidence(finalOr(page, "page_type", page.pageTypeConfidence), pageTypeKnown), {
+              id: "page_type",
+              label: "Page Type",
+              truth: bits.pageType,
+              choices: PAGE_L1_CHOICES,
+              key: true,
+            }),
+            processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.family, pageTypeKnown),
+            // A page Blank / Junk or Duplicate (Yes) on both sides is a Match whatever its type;
+            // on one side only, a No Match (pageTypeOut).
+            // Not Found only while empty: the reviewer can still type a type over it.
+            // Page Type / Subtype offer the Final value like every other row (2026-11-16, user);
+            // a duplicate (Yes) reads Not Found while empty.
+            truthShown: gtDup && !(values.page_type ?? "").trim() ? NOT_FOUND : undefined,
+            blankIsNone: gtDup && pageTypeKnown,
+            // Our L1 (an older client label still scores, gtPageTypeCanon.json), with
+            // the accuracy report's rules: the better of Final and Extracted. Page
+            // Subtype lists the L2s of the L1 picked, not saved yet; Specialty has no
+            // entry yet (2026-10-26, user).
+            compare: (truth: string) => {
+              if (typeOut.gt && pageTypeKnown) return typeOut.pipeline ? "match" : "mismatch";
+              if (!truth.trim() || !pageTypeKnown) return null;
+              if (typeOut.pipeline) return "mismatch";
+              const final = pageTypeVerdict(truth, finalParts.family, finalParts.subtype, page.pageTypeSemantic);
+              if (scoreFinalOnly()) return final === "match" || final === "partial" || final === "mismatch" ? final : null;
+              const own = pageTypeVerdict(truth, pageParts.family, pageParts.subtype, page.pageTypeSemantic);
+              if (final === "match" || own === "match") return "match";
+              if (final === "partial" || own === "partial") return "partial";
+              return final === "mismatch" || own === "mismatch" ? "mismatch" : null;
+            },
+          },
+          {
+            ...sameValue(pipelineDup ? NOT_FOUND : fmtPageType(pageParts.subtype, pageTypeKnown), fmtConfidence(page.subtypeConfidence, pageTypeKnown), {
+              id: "page_subtype",
+              label: "Page Subtype",
+              choices: PAGE_L2_ALL,
+              noMark: true,
+            }),
+            processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.subtype, pageTypeKnown),
+            truthShown: gtDup && !(values.page_subtype ?? "").trim() ? NOT_FOUND : undefined,
+            l2Of: "page_type",
+          },
+          {
+            ...sameValue(fmtSpecialty(page.specialty, pageParts.family, pageTypeKnown), fmtConfidence(finalOr(page, "specialty", page.specialtyConfidence), pageTypeKnown && SPECIALTY_FAMILIES.has((finalParts.family ?? "").trim().toLowerCase())), {
+              id: "specialty",
+              label: "Specialty",
+              choices: SPECIALTY_CHOICES,
+              noMark: true,
+            }),
+            processed: fmtSpecialty(page.finalSpecialty ?? page.specialty, finalParts.family, pageTypeKnown),
+          },
+          {
+            ...sameValue(fmtCodeable(page.isCodeable, page.pageType, codeableKnown), fmtConfidence(finalOr(page, "codability", null), Boolean(sections.codeable)), {
+              id: "codeable",
+              label: "Is Codable Or Non-Codable",
+              truth: bits.codeable,
+              choices: CODEABLE_CHOICES,
+              key: true,
+            }),
+            ...(page.finalCodeable ? { processed: displayCodeable(page.finalCodeable) } : {}),
+          },
+        ]}
+      />
+      {/* On every page (2026-11-13, user; was hidden on blank / junk pages since 2026-11-06):
+          a page the pipeline calls junk can still carry a provider the reviewer labels. */}
+      {<CompareSection
+        {...sectionProps}
+        title="Provider Extraction"
+        rows={[
+          sameValue(
+            providerNameShown,
+            fmtConfidence(page.providerSignatureConfidence, Boolean(page.providerName)),
+            { id: "provider_name", label: "Provider Name" },
+          ),
+          {
+            // The credentials on the provider the signature rows name.
+            ...sameValue(
+              credentialsShown,
+              fmtConfidence(page.providerSignatureConfidence, Boolean(providerCredentials)),
+              { id: "provider_credentials", label: "Provider Credentials", key: true, choices: CREDENTIAL_CHOICES },
+            ),
+            // Scored as the accuracy report scores it: any one credential shared
+            // ('MD | NP' against 'MD, PhD') is a match.
+            compare: (truth: string) => {
+              // The ground truth may show as "1. MD" / "2. NP": compared as "MD, NP".
+              const verdict = credentialsVerdict(signerList(truth) || truth, providerCredentials || undefined);
+              return verdict == null ? null : verdict === "no" ? "mismatch" : "match";
+            },
+          },
+          sameValue(
+            yesNo(page.providerSignature) === "yes" ? "Yes" : yesNo(page.providerSignature) === "no" ? "No" : NOT_FOUND,
+            fmtConfidence(page.providerSignatureConfidence, yesNo(page.providerSignature) != null),
+            {
+              id: "electronic_signature",
+              label: "Provider Signature",
+              presence: true,
+              key: true,
+            },
+          ),
+        ]}
+      />}
+    </div>
+    </QaTruthContext.Provider>
+  );
+}
+
+/** Page numbers as "1, 2, 5-7". */
+function pageList(numbers: number[]): string {
+  const sorted = [...new Set(numbers)].sort((x, y) => x - y);
+  const parts: string[] = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j += 1;
+    parts.push(j > i + 1 ? `${sorted[i]}-${sorted[j]}` : j === i + 1 ? `${sorted[i]}, ${sorted[j]}` : `${sorted[i]}`);
+    i = j;
+  }
+  return parts.join(", ");
+}
+
+/** Member verification as the rejection rule reads it (2026-10-27, user): the manifest
+ * member -- the pages its name was found on and the pages that verified (name with DOB or
+ * Member ID) -- then every other name the pages carry, and the chart's verdict: Reject at
+ * 2 x min(5, 10% of the pages) wrong-member pages, at most 10. */
+/** Member Verification (its own tab, 2026-10-27, user), with the manifest matching of the
+ * accuracy and Page Details' (Yes) / (No) (memberMatch.ts) on the values the member stage
+ * extracted: one row per name -- the manifest member, then every other name -- with its
+ * pages, the pages whose name, DOB and Member ID match the manifest, and the pages that
+ * match overall (the member's name with the DOB or the Member ID). Then the decision:
+ * Reject at 2 x min(5, 10% of the pages) pages naming someone else, at most 10. */
+/** The reviewer's Accept / Reject for the member, saved as chart ground truth
+ * (chart_ground_truth, 2026-10-28, user). Like the other ground-truth cells: pick Accept or
+ * Reject, it reads "Accept ✓", then Save (floppy) or Discard; a tick when the saved answer
+ * agrees with the decision. Once saved it is read only until the pen opens it again. */
+function MemberDecisionGroundTruth({ folderId, decision }: { folderId: string; decision: string }) {
+  const frozen = useChartFrozen();
+  const [saved, setSaved] = useState<ChartGroundTruth | null>(null);
+  const [draft, setDraft] = useState<"accept" | "reject" | null | undefined>(undefined);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    getChartGroundTruth(folderId)
+      .then((gt) => !cancelled && setSaved(gt))
+      .catch(() => !cancelled && setSaved({}));
+    return () => {
+      cancelled = true;
+    };
+  }, [folderId]);
+  const stored = saved?.memberDecision ?? null;
+  const shown = draft === undefined ? stored : draft;
+  const dirty = draft !== undefined && draft !== stored;
+  // A saved answer shows alone, with the pen; none saved yet: both choices.
+  const choosing = !stored || editing;
+  async function save() {
+    if (!dirty) return;
+    setSaving(true);
+    setError(null);
+    try {
+      setSaved(await saveChartGroundTruth(folderId, { memberDecision: draft ?? null }));
+      setDraft(undefined);
+      setEditing(false);
+    } catch (err) {
+      setError(saveErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+  const agrees = stored && !dirty ? (stored === "accept") === (decision === "Accept") : null;
+  const label = (value: "accept" | "reject") => (value === "accept" ? "Accept" : "Reject");
+  return (
+    <div className="member-decision-gt">
+      <span className="member-decision-label">Ground truth:</span>
+      {choosing ? null : (
+        <>
+          <span className={`imaging-gt-discard member-decision-btn is-${stored} is-active is-static`}>
+            {label(stored as "accept" | "reject")}
+            <Check size={13} strokeWidth={2.6} aria-hidden="true" />
+          </span>
+          <button
+            type="button"
+            className="imaging-gt-pen"
+            aria-label="Edit the member decision"
+            title={frozen ? frozenNote(frozen) : "Edit"}
+            disabled={Boolean(frozen)}
+            onClick={() => setEditing(true)}
+          >
+            <Pencil size={11} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+        </>
+      )}
+      {!choosing ? null : (["accept", "reject"] as const).map((option) => (
+        <button
+          key={option}
+          type="button"
+          className={`imaging-gt-discard member-decision-btn is-${option}${shown === option ? " is-active" : ""}`}
+          aria-pressed={shown === option}
+          disabled={saving || saved == null || Boolean(frozen)}
+          onClick={() => setDraft(shown === option ? null : option)}
+          title={frozen ? frozenNote(frozen) : shown === option ? "Click again to clear" : `Mark the member ${label(option)}`}
+        >
+          {label(option)}
+          {shown === option ? <Check size={13} strokeWidth={2.6} aria-hidden="true" /> : null}
+        </button>
+      ))}
+      {dirty ? (
+        <span className="imaging-gt-savebar">
+          <button type="button" className="imaging-gt-save" aria-label="Save" title="Save" disabled={saving} onClick={() => void save()}>
+            <Save size={15} aria-hidden="true" />
+            {saving ? "Saving…" : "Save"}
+          </button>
+          <button
+            type="button"
+            className="imaging-gt-discard"
+            aria-label="Discard"
+            title="Discard"
+            disabled={saving}
+            onClick={() => {
+              setDraft(undefined);
+              setEditing(false);
+              setError(null);
+            }}
+          >
+            <CircleMinus size={15} aria-hidden="true" />
+            Discard
+          </button>
+        </span>
+      ) : editing ? (
+        <button
+          type="button"
+          className="imaging-gt-discard"
+          onClick={() => {
+            setEditing(false);
+            setError(null);
+          }}
+        >
+          <X size={14} aria-hidden="true" />
+          Cancel
+        </button>
+      ) : null}
+      {agrees == null ? null : (
+        <span className={agrees ? "cmp-match" : "cmp-mismatch"}>
+          {agrees ? "✓ matches the decision" : "✕ differs from the decision"}
+        </span>
+      )}
+      {error ? <span className="imaging-gt-hint">{error}</span> : null}
+    </div>
+  );
+}
+
+type RejectionTab = "member" | "quality" | "service";
+
+/** Rejection Rules (2026-11-01, user): Member Verification, Image Quality, Service Date. */
+function RejectionRules({
+  member,
+  pages,
+  manifest,
+  sections,
+}: {
+  member: ReactNode;
+  pages: ImagingPageResult[];
+  manifest?: ImagingManifestDetails | null;
+  sections: ImagingSectionsProcessed;
+}) {
+  const [tab, setTab] = useState<RejectionTab>("member");
+  const quality = imageQualityRows(pages);
+  const service = serviceDateReview(pages, manifest);
+  const tabs: [RejectionTab, string][] = [
+    ["member", "Member Verification"],
+    ["quality", `Image Quality (${quality.length})`],
+    ["service", `Service Date${service.verdict === "in" || service.verdict === "no_window" ? "" : " ⚠"}`],
+  ];
+  return (
+    <div className="rejection-rules">
+      <div className="rejection-subtabs" role="tablist">
+        {tabs.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id}
+            className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "member" ? member : null}
+      {tab === "quality" ? <ImageQualityTable rows={quality} processed={Boolean(sections.quality ?? sections.hw)} /> : null}
+      {tab === "service" ? <ServiceDateTable review={service} processed={Boolean(sections.dos)} /> : null}
+    </div>
+  );
+}
+
+/** The quality grade the algorithm measured (score >= 0.70 High, >= 0.40 Medium, else
+ * Low), before any downgrade (handwritten High -> Medium, OCR overlap). */
+export function algorithmQuality(score: number | null | undefined): string | null {
+  if (score == null || Number.isNaN(score)) return null;
+  const s = score > 1 ? score / 100 : score;
+  return s >= 0.7 ? "High" : s >= 0.4 ? "Medium" : "Low";
+}
+
+type QualityRow = { page: ImagingPageResult; quality: string | null; reasons: string[] };
+
+/** A Low page is listed when its final OCR match rate is under this (2026-11-19, user; 50% since 2026-11-21, was 20%). */
+export const REJECT_MATCH_BELOW = 0.5;
+
+/** Pages the page-tag model calls not visible, or Low quality with an OCR match rate under 50%
+ * (2026-11-19, user; 2026-11-21: 50%, was 20%: the three engines' rate when Doc Intel read the page, else Docling vs
+ * Tesseract). A page routed before the match rate was stored: the algorithm's Low, as before. */
+export function imageQualityRows(pages: ImagingPageResult[]): QualityRow[] {
+  const out: QualityRow[] = [];
+  for (const page of pages) {
+    const quality = algorithmQuality(page.pageQualityConfidence);
+    const reasons: string[] = [];
+    if (page.isVisible === false) reasons.push("Not visible");
+    const rate = page.ocrMatchRate;
+    const finalLow = (page.pageQualityTag ?? "").trim().toLowerCase() === "low";
+    if (rate != null) {
+      if (finalLow && rate < REJECT_MATCH_BELOW) reasons.push(`Low quality, match rate ${Math.round(rate * 100)}%`);
+    } else if (quality === "Low") reasons.push("Low quality");
+    if (reasons.length) out.push({ page, quality, reasons });
+  }
+  return out;
+}
+
+function ImageQualityTable({ rows, processed }: { rows: QualityRow[]; processed: boolean }) {
+  if (!processed) return <div className="ocr-empty">{YET_TO_PROCESS}</div>;
+  if (rows.length === 0) {
+    return <div className="ocr-empty">No page is not visible or low quality.</div>;
+  }
+  return (
+    <div className="member-rejection">
+      <p className="rejection-note">
+        Pages the page-tag model calls not visible, or Low quality with an OCR match rate under 50% (three
+        engines when Doc Intel read the page, else Docling vs Tesseract):{" "}
+        <strong>{rows.length}</strong> ({pageList(rows.map((r) => r.page.pageNumber))}).
+      </p>
+      <table className="imaging-summary-table imaging-rejection-table">
+        <thead>
+          <tr>
+            <th scope="col">Page</th>
+            <th scope="col">Printed / HW</th>
+            <th scope="col">Quality</th>
+            <th scope="col">Visible</th>
+            <th scope="col">Match rate</th>
+            <th scope="col">Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ page, quality, reasons }) => (
+            <tr key={`${page.pageNumber}-${page.fileName}`}>
+              <td>{page.pageNumber}</td>
+              <td>{pageTypeOf(page) || NOT_FOUND}</td>
+              {/* The Final Quality (after routing), the algorithm's score beside it. */}
+              <td>{(() => {
+                const tag = (page.pageQualityTag ?? "").trim();
+                const shown = tag ? tag.charAt(0).toUpperCase() + tag.slice(1).toLowerCase() : quality;
+                return shown ? `${shown} (${fmtMeasurement(page.pageQualityConfidence)})` : NOT_FOUND;
+              })()}</td>
+              <td>{page.isVisible == null ? NOT_FOUND : page.isVisible ? "Yes" : "No"}</td>
+              <td>{page.ocrMatchRate == null ? NOT_FOUND : `${Math.round(page.ocrMatchRate * 100)}%`}</td>
+              <td>{reasons.join(", ")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** A pipeline date as YYYY-MM-DD ("" for none or a 2222 placeholder). */
+function isoOf(value: string | null | undefined): string {
+  const t = String(value ?? "").trim();
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  const iso = m ? `${m[1]}-${m[2]}-${m[3]}` : (m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/.exec(t))
+    ? `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` : "";
+  return iso.startsWith("2222") ? "" : iso;
+}
+
+/** One encounter (continuity document) of Main pages: its pages and its date of service. */
+type ServiceEncounter = {
+  encounter: number | null;
+  startPage: number;
+  endPage: number;
+  from: string;
+  to: string;
+  status: "in" | "out" | "none";
+};
+type ServiceReview = {
+  from: string | null;
+  to: string | null;
+  words: string | null;
+  measure: string | null;
+  rows: ServiceEncounter[];
+  verdict: "in" | "out_of_time_frame" | "requested_dos_missing" | "no_window";
+};
+
+/** Service Date (2026-11-01, user; per encounter 2026-11-03): each encounter of Main pages
+ * (its continuity document; a Main page in none stands alone) against the requested window
+ * the service note gives. The encounter's DOS is its Final DOS, else its first dated page's
+ * (Final, then Extracted). Out of Time Frame: encounters are dated but none is inside;
+ * Requested DOS Missing: no encounter has a date; no window: Not Available, every encounter
+ * passes. */
+export function serviceDateReview(pages: ImagingPageResult[], manifest?: ImagingManifestDetails | null): ServiceReview {
+  const from = manifest?.serviceFrom ?? null;
+  const to = manifest?.serviceTo ?? null;
+  const groups: { encounter: number | null; pages: ImagingPageResult[] }[] = [];
+  const byDocument = new Map<number, ImagingPageResult[]>();
+  for (const page of [...pages].sort((a, b) => a.pageNumber - b.pageNumber)) {
+    if (isBlankJunkPage(page) || page.isDuplicate === true) continue;
+    if (page.documentSeq == null) {
+      groups.push({ encounter: null, pages: [page] });
+      continue;
+    }
+    let members = byDocument.get(page.documentSeq);
+    if (!members) {
+      members = [];
+      byDocument.set(page.documentSeq, members);
+      groups.push({ encounter: page.documentSeq, pages: members });
+    }
+    members.push(page);
+  }
+  const rows: ServiceEncounter[] = groups.map(({ encounter, pages: members }) => {
+    const dated = members.find((page) => isoOf(page.finalDosFrom) || isoOf(page.dosFrom));
+    const start = dated ? isoOf(dated.finalDosFrom) || isoOf(dated.dosFrom) : "";
+    const end = dated ? isoOf(dated.finalDosTo) || isoOf(dated.dosTo) || start : "";
+    const startPage = members[0].pageNumber;
+    const endPage = members[members.length - 1].pageNumber;
+    if (!start) return { encounter, startPage, endPage, from: "", to: "", status: "none" };
+    // No requested window (2026-11-01, user): Not Available, every encounter passes.
+    const inside = !from || !to || (end >= from && start <= to);
+    return { encounter, startPage, endPage, from: start, to: end, status: inside ? "in" : "out" };
+  });
+  const dated = rows.filter((r) => r.status !== "none");
+  const verdict: ServiceReview["verdict"] = !from || !to ? "no_window"
+    : dated.length === 0 ? "requested_dos_missing"
+    : dated.some((r) => r.status === "in") ? "in" : "out_of_time_frame";
+  return { from, to, words: manifest?.serviceWindowText ?? null, measure: manifest?.measure ?? null, rows, verdict };
+}
+
+const SERVICE_VERDICT: Record<ServiceReview["verdict"], string> = {
+  in: "In time frame",
+  out_of_time_frame: "Reject: Missing Service Note/DOS — Out of Time Frame",
+  requested_dos_missing: "Reject: Missing Service Note/DOS — Requested DOS Missing",
+  no_window: "Service date range: Not Available — every encounter passes",
+};
+
+function ServiceDateTable({ review, processed }: { review: ServiceReview; processed: boolean }) {
+  if (!processed) return <div className="ocr-empty">{YET_TO_PROCESS}</div>;
+  const outside = review.rows.filter((r) => r.status === "out");
+  const inside = review.rows.filter((r) => r.status === "in");
+  return (
+    <div className="member-rejection">
+      <p className="rejection-note">
+        Requested DOS{review.measure ? ` (${review.measure})` : ""}:{" "}
+        <strong>{review.from && review.to ? `${displayIsoDates(review.from)} – ${displayIsoDates(review.to)}` : "Not Available"}</strong>
+        {review.words ? <span className="member-rejection-role"> from “{review.words}”</span> : null}
+      </p>
+      <p className={`member-rejection-verdict${review.verdict === "in" || review.verdict === "no_window" ? "" : " reject"}`}>
+        <strong>{SERVICE_VERDICT[review.verdict]}</strong>
+        {review.verdict !== "no_window" ? ` — ${inside.length} encounter(s) inside, ${outside.length} outside, ${review.rows.length - inside.length - outside.length} without a date.` : ""}
+      </p>
+      <table className="imaging-summary-table imaging-rejection-table">
+        <thead>
+          <tr>
+            <th scope="col">Encounter</th>
+            <th scope="col">Page start</th>
+            <th scope="col">Page end</th>
+            <th scope="col">DOS from</th>
+            <th scope="col">DOS to</th>
+            <th scope="col">Service window</th>
+          </tr>
+        </thead>
+        <tbody>
+          {review.rows.map(({ encounter, startPage, endPage, from, to, status }) => (
+            <tr key={`${encounter ?? "p"}-${startPage}`} className={status === "out" ? "row-reject" : undefined}>
+              <td>{encounter ?? "—"}</td>
+              <td>{startPage}</td>
+              <td>{endPage}</td>
+              <td>{from ? displayIsoDates(from) : NOT_FOUND}</td>
+              <td>{to ? displayIsoDates(to) : NOT_FOUND}</td>
+              <td>{review.verdict === "no_window" ? "Pass (no range)" : status === "in" ? "In Time Frame" : status === "out" ? "Out of Time Frame" : "No DOS"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function MemberVerificationTable({
+  rows,
+  pages,
+  manifest,
+  verificationProcessed,
+  folderId,
+}: {
+  rows: ImagingVerificationDetails[];
+  pages: ImagingPageResult[];
+  manifest?: ImagingManifestDetails | null;
+  verificationProcessed: boolean;
+  folderId: string;
+}) {
+  if (rows.length === 0) {
+    return (
+      <div className="ocr-empty">
+        {verificationProcessed ? "No member verification summary for this chart." : YET_TO_PROCESS}
+      </div>
+    );
+  }
+  const summary = rows[0];
+  const memberName = manifest?.member || summary.matchedName || "";
+  const folded = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+  const read = (value: string | null | undefined) => {
+    const text = (value ?? "").trim();
+    return text && text.toUpperCase() !== "N/A" ? text : "";
+  };
+  // Pages the member stage read (it skips blank / junk / duplicate pages).
+  const checked = pages.filter((p) => p.memberPageStatus || read(p.memberName));
+  const isMember = (name: string) => Boolean(name) && nameMatchesManifest(name, memberName);
+  const dobMatch = (p: ImagingPageResult) => dobMatchesManifest(p.memberDob, manifest?.dob);
+  const idMatch = (p: ImagingPageResult) =>
+    Boolean(read(p.memberId)) && Boolean(manifest?.memberId) && folded(read(p.memberId)) === folded(manifest?.memberId ?? "");
+  const nameMatch = (p: ImagingPageResult) => isMember(read(p.memberName));
+  const overall = (p: ImagingPageResult) => nameMatch(p) && (dobMatch(p) || idMatch(p));
+
+  type NameRow = { name: string; member: boolean; pages: ImagingPageResult[] };
+  const member: NameRow = { name: memberName, member: true, pages: checked.filter(nameMatch) };
+  // Every name is the one Page Details shows for the page (its final Member Name), nothing
+  // else (2026-10-27, user): a page showing someone else is that name's, and a wrong-member
+  // page.
+  const others = new Map<string, NameRow>();
+  for (const page of checked) {
+    const shown = read(page.memberName);
+    const key = folded(shown);
+    if (!key || nameMatch(page)) continue;
+    const row = others.get(key) ?? { name: memberDisplayName(shown) || shown, member: false, pages: [] };
+    row.pages.push(page);
+    others.set(key, row);
+  }
+  const nameRows = [member, ...[...others.values()].sort((x, y) => y.pages.length - x.pages.length)];
+  const wrongPages = new Set([...others.values()].flatMap((row) => row.pages.map((p) => p.pageNumber)));
+  const matched = checked.filter(overall);
+  // As the member stage (what_if_rules, 2026-10-28, user): 2x min(5, 10% of the pages), at most 10.
+  const threshold = Math.min(10, 2 * Math.max(1, Math.min(5, Math.ceil(pages.length * 0.1))));
+  const decision = checked.length === 0 ? "Skipped" : wrongPages.size >= threshold ? "Reject" : "Accept";
+  const stored = (summary.finalStatus ?? "").toLowerCase();
+  const storedDecision = stored === "failed" ? "Reject" : stored === "verified" ? "Accept" : null;
+  const cell = (list: ImagingPageResult[]) =>
+    list.length ? (
+      <>
+        <strong>{list.length}</strong> <span className="member-rejection-role">({pageList(list.map((p) => p.pageNumber))})</span>
+      </>
+    ) : (
+      "0"
+    );
+
+  return (
+    <div className="member-rejection">
+      <table className="imaging-summary-table imaging-rejection-table">
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Pages</th>
+            <th scope="col">Name Match</th>
+            <th scope="col">DOB Match</th>
+            <th scope="col">Member ID Match</th>
+            <th scope="col">Overall Match</th>
+          </tr>
+        </thead>
+        <tbody>
+          {nameRows.map((row) => (
+            <tr key={`${row.member ? "m" : "o"}-${row.name}`}>
+              <td>
+                {row.member ? <strong>{fmt(memberDisplayName(row.name), verificationProcessed)}</strong> : row.name}
+                <span className="member-rejection-role"> {row.member ? "(manifest)" : "(other name)"}</span>
+              </td>
+              <td className="imaging-decision-reason">{cell(row.pages)}</td>
+              {/* An other name: only the pages it is on (2026-10-27, user). The member's DOB and
+                  Member ID: every page carrying them, with or without the name. */}
+              <td>{row.member ? cell(row.pages) : null}</td>
+              <td className="imaging-decision-reason">{row.member ? cell(checked.filter(dobMatch)) : null}</td>
+              <td className="imaging-decision-reason">
+                {!row.member ? null : manifest?.memberId ? (
+                  cell(checked.filter(idMatch))
+                ) : (
+                  <span className="member-rejection-role">no ID in manifest</span>
+                )}
+              </td>
+              <td className="imaging-decision-reason">{row.member ? cell(row.pages.filter(overall)) : null}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="member-rejection-verdict">
+        Final decision:{" "}
+        <strong className={decision === "Reject" ? "cmp-mismatch" : decision === "Accept" ? "cmp-match" : undefined}>
+          {decision}
+        </strong>{" "}
+        · {matched.length} of {checked.length} pages matched · {wrongPages.size} wrong-member{" "}
+        {wrongPages.size === 1 ? "page" : "pages"} (Reject at {threshold} or more of {pages.length})
+        {storedDecision && storedDecision !== decision ? ` · pipeline run said ${storedDecision} (re-run the member stage)` : ""}
+      </p>
+      <MemberDecisionGroundTruth folderId={folderId} decision={decision} />
+    </div>
+  );
+}
+
+type DocumentRow = {
+  seq: number;
+  startPage: number;
+  endPage: number;
+  pageType: string | null;
+  encounterType: string | null;
+  dosFrom: string | null;
+  dosTo: string | null;
+  /** Every page is junk: a junk group (shares the document numbering), no visit. */
+  junk: boolean;
+};
+
+/** One row per document (continuity stage), in page order. Its type and DOS are the
+ * document's Final values. Its encounter type is the staged encounter's
+ * (continuity.json → encounters) when the chart has them, else the first one its
+ * pages carry. */
+function documentRows(pages: ImagingPageResult[], encounters: StagedEncounter[] = []): DocumentRow[] {
+  const staged = new Map<number, StagedEncounter>();
+  for (const encounter of encounters) {
+    if (encounter.document != null && !staged.has(encounter.document)) staged.set(encounter.document, encounter);
+  }
+  const byDocument = new Map<number, ImagingPageResult[]>();
+  for (const page of pages) {
+    if (page.documentSeq == null) continue;
+    const members = byDocument.get(page.documentSeq) ?? [];
+    members.push(page);
+    byDocument.set(page.documentSeq, members);
+  }
+  const rows: DocumentRow[] = [];
+  for (const [seq, members] of byDocument) {
+    members.sort((a, b) => a.pageNumber - b.pageNumber);
+    const first = members[0];
+    const text = (value: string | null | undefined) => (value ?? "").trim() || null;
+    rows.push({
+      seq,
+      startPage: first.pageNumber,
+      endPage: members[members.length - 1].pageNumber,
+      // The main type only, no "(Subtype)" (2026-10-27, user).
+      pageType: text(splitPageType(text(first.finalPageType) ?? text(first.pageType)).family),
+      encounterType:
+        text(staged.get(seq)?.encounter_label)
+        ?? members.map((page) => text(page.encounterType)).find(Boolean)
+        ?? null,
+      dosFrom: text(first.finalDosFrom),
+      dosTo: text(first.finalDosTo),
+      junk: members.every((page) => (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes (junk)")),
+    });
+  }
+  return rows.sort((a, b) => a.startPage - b.startPage);
+}
+
+/** An encounter's DOS From / DOS To: a one-day visit has To = From. */
+function fmtDocumentDos(from: string | null, to: string | null, side: "from" | "to"): string {
+  const value = side === "from" ? from ?? to : to ?? from;
+  return value ? displayIsoDates(value) : NOT_FOUND;
+}
+
+function DocumentsTable({
+  pages,
+  sections,
+  encounters,
+}: {
+  pages: ImagingPageResult[];
+  sections: ImagingSectionsProcessed;
+  encounters: StagedEncounter[];
+}) {
+  const rows = useMemo(() => documentRows(pages, encounters), [pages, encounters]);
+  if (rows.length === 0) {
+    return (
+      <div className="ocr-empty">
+        {pages.some((page) => page.documentPosition != null)
+          ? "No encounters in this chart: every page is blank, junk or a duplicate."
+          : "Encounters appear once the continuity stage has run on this chart."}
+      </div>
+    );
+  }
+  const typeKnown = Boolean(sections.junk || sections.codeable);
+  const encounterKnown = Boolean(sections.encounter) || rows.some((row) => row.encounterType);
+  return (
+    <table className="imaging-summary-table imaging-documents-table">
+      <thead>
+        <tr>
+          <th scope="col">Encounter #</th>
+          <th scope="col">Start Page</th>
+          <th scope="col">End Page</th>
+          <th scope="col">Page Type</th>
+          <th scope="col">Encounter Type</th>
+          <th scope="col">DOS From</th>
+          <th scope="col">DOS To</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.seq}>
+            <td>{row.junk ? `Junk ${row.seq}` : row.seq}</td>
+            <td>{row.startPage}</td>
+            <td>{row.endPage}</td>
+            <td>{row.junk ? "Junk" : fmtPageType(row.pageType, typeKnown)}</td>
+            {/* A junk group is no visit: no encounter type and no DOS to find. */}
+            <td>{row.junk ? SKIPPED : fmt(row.encounterType, encounterKnown)}</td>
+            {(["from", "to"] as const).map((side) => (
+              <td key={side}>
+                {row.junk ? SKIPPED : sections.dos ? fmtDocumentDos(row.dosFrom, row.dosTo, side) : YET_TO_PROCESS}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Encounter tab: the Algorithm encounters and the ground truth, one subtab each. The ground
+ * truth stays mounted while hidden so an unsaved edit survives a switch. */
+function EncounterIdentification({
+  folderId,
+  pages,
+  sections,
+  encounters,
+}: {
+  folderId: string;
+  pages: ImagingPageResult[];
+  sections: ImagingSectionsProcessed;
+  encounters: StagedEncounter[];
+}) {
+  const [view, setView] = useState<"algo" | "truth">("algo");
+  const seed = useMemo(() => encounterSeed(pages, encounters), [pages, encounters]);
+  const pageCount = Math.max(0, ...pages.map((page) => page.pageNumber));
+  return (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">Encounter Identification</div>
+      <div className="output-tabs imaging-doc-tabs" role="tablist" aria-label="Encounter view">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "algo"}
+          className={view === "algo" ? "active" : ""}
+          onClick={() => setView("algo")}
+        >
+          Algorithm
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "truth"}
+          className={view === "truth" ? "active" : ""}
+          onClick={() => setView("truth")}
+        >
+          Ground Truth
+        </button>
+      </div>
+      <div hidden={view !== "algo"}>
+        <DocumentsTable pages={pages} sections={sections} encounters={encounters} />
+      </div>
+      <div hidden={view !== "truth"}>
+        <EncounterReviewEditor folderId={folderId} seed={seed} pageCount={pageCount} />
+      </div>
+    </div>
+  );
+}
+
+/** The pipeline's encounters as the reviewer's starting rows. */
+function encounterSeed(pages: ImagingPageResult[], encounters: StagedEncounter[]): EncounterSeed[] {
+  return documentRows(pages, encounters).map((row) => ({
+    startPage: row.startPage,
+    endPage: row.endPage,
+    pageType: row.junk ? "Junk" : row.pageType,
+    encounterType: row.junk ? null : row.encounterType,
+    dosFrom: row.junk ? null : row.dosFrom,
+    dosTo: row.junk ? null : (row.dosTo ?? row.dosFrom),
+  }));
+}
+
+function DocSummary({
+  pages,
+  sections,
+}: {
+  pages: ImagingPageResult[];
+  sections: ImagingSectionsProcessed;
+}) {
+  // Each page's own DOS, else the default 2222-02-02; never the previous page's.
+  const rows = useMemo(() => withPageDos(pages, sections.dos), [pages, sections.dos]);
+
+  return (
+    <div className="imaging-doc-summary">
+      {/* Member verification has its own tab (2026-10-27, user). */}
+      <table className="imaging-summary-table imaging-doc-table">
+        <thead>
+          <tr>
+            <th scope="col">Page #</th>
+            <th scope="col">Page</th>
+            <th scope="col">Extracted Name</th>
+            <th scope="col">Extracted DOB</th>
+            <th scope="col">Member ID</th>
+            <th scope="col">Type (Printed/HW)</th>
+            <th scope="col">Handwritten %</th>
+            <th scope="col">Visibility</th>
+            <th scope="col">Quality</th>
+            <th scope="col" title="How far the text sits rotated counter-clockwise from upright, as scanned">Orient.</th>
+            <th scope="col">Tilt</th>
+            <th scope="col">Mirrored</th>
+            <th scope="col">DOS From</th>
+            <th scope="col">DOS To</th>
+            <th scope="col">Is Blank or Junk?</th>
+            <th scope="col">Duplicate</th>
+            <th scope="col">Page Type</th>
+            <th scope="col">Page Subtype</th>
+            <th scope="col">Codable / Non-Codable</th>
+            <th scope="col">Current Sequence</th>
+            <th scope="col">Actual Sequence</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => {
+            const skip = isBlankJunkPage(p) ? { skipped: true } : undefined;
+            const mskip = memberSkip(p);
+            const bits = pageBits(p, sections);
+            const pageParts = splitPageType(p.pageType);
+            const typeKnown = Boolean(sections.junk || sections.codeable);
+            // A duplicate: Page Type / Subtype read Not Found (display only).
+            const typeOutShown = typeKnown && p.isDuplicate === true;
+            return (
+            <tr key={`${p.pageNumber}-${p.fileName}`} id={pageRowId(p.fileName)}>
+              <td>{p.pageNumber}</td>
+              <td className="imaging-mono">{p.fileName}</td>
+              <td>
+                <GtCell text={fmt(p.memberName && memberDisplayName(p.memberName), sections.member, mskip)} bits={bits.memberName} />
+                <ConfLine value={fmtConfidence(memberFieldConfidence(p, "member_name", p.memberName), sections.member, mskip)} />
+              </td>
+              <td>
+                <GtCell text={displayIsoDates(fmt(p.memberDob, sections.member, mskip))} bits={bits.memberDob} />
+              </td>
+              <td>{fmt(p.memberId, sections.member, mskip)}</td>
+              <td>{fmtHandwriting(pageTypeOf(p), sections.hw)}</td>
+              <td>{fmtHandwrittenArea(p.handwrittenAreaPct, sections.hw)}</td>
+              <td>{fmtVisibility(p.isVisible, sections.hw)}</td>
+              <td>
+                {fmtQualityTag(
+                  p.pageQualityTag,
+                  sections.quality ?? sections.hw,
+                )}
+                <ConfLine value={fmtMeasurement(p.pageQualityConfidence, sections.hw || sections.rotation)} label="Score" />
+              </td>
+              <td>
+                <GtCell
+                  text={fmtDegrees(p.orientationAngle, sections.rotation)}
+                  bits={bits.rotation}
+                />
+              </td>
+              <td>{fmtDegrees(p.tiltAngle, sections.rotation)}</td>
+              <td>{fmt(p.mirrored, sections.rotation)}</td>
+              <td>
+                <GtCell text={displayIsoDates(fmt(p.dosFrom, sections.dos, skip))} bits={bits.dosFrom} />
+                <ConfLine value={fmtConfidence(p.dosConfidence, sections.dos, skip)} />
+              </td>
+              <td>
+                <GtCell text={displayIsoDates(fmt(p.dosTo, sections.dos, skip))} bits={bits.dosTo} />
+              </td>
+              <td>
+                <GtCell
+                  text={fmtBlankOrJunk(p.blankOrJunk, sections.junk, p)}
+                  bits={bits.blankJunk}
+                />
+              </td>
+              <td>
+                <DuplicateLink
+                  label={duplicateShown(fmtDuplicate(p.isDuplicate, p.pageTypeConfidence, sections.junk, p.duplicateOf, p.isPartialDuplicate, p.isDuplicateContent))}
+                />
+              </td>
+              <td>
+                <GtCell
+                  text={typeOutShown ? NOT_FOUND : fmtPageType(pageParts.family, typeKnown)}
+                  bits={bits.pageType}
+                />
+                <ConfLine
+                  value={fmtConfidence(
+                    p.isDuplicate
+                      ? duplicateDisplayConfidence(p.isDuplicate, p.pageTypeConfidence, p.isPartialDuplicate, p.duplicateConfidence, p.isDuplicateContent)
+                      : p.pageTypeConfidence,
+                    sections.junk,
+                  )}
+                />
+              </td>
+              <td>
+                <GtCell
+                  text={typeOutShown ? NOT_FOUND : fmtPageType(pageParts.subtype, typeKnown)}
+                  bits={bits.pageType}
+                />
+              </td>
+              <td>
+                <GtCell
+                  text={fmtCodeable(
+                    p.isCodeable,
+                    p.pageType,
+                    Boolean(sections.codeable) ||
+                      (p.isCodeable != null && String(p.isCodeable).trim() !== ""),
+                  )}
+                  bits={bits.codeable}
+                />
+              </td>
+              <td>{fmt(p.currentSequence ?? p.pageNumber, true)}</td>
+              <td>
+                <GtCell
+                  text={fmt(p.actualSequence, Boolean(sections.sequencing), skip)}
+                  bits={bits.pageSequence}
+                />
+              </td>
+            </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Page Confidence (2026-11-19, user): the page's level from its fields' High / Medium / Low
+ * (confidenceLevel.ts), at the top of Page Details. High pages can skip review. */
+function PageConfidenceStrip({ page }: { page: ImagingPageResult }) {
+  // 2026-11-19 (user): a small strip like the member bar above it; no "check" hint.
+  const finalOnly = useContext(ClientViewContext);
+  const pc = pageConfidence(page);
+  if (!pc.level) return null;
+  const detail = pc.fields.map((f) => `${f.label}: ${Math.round(f.value * 100)}% (${levelLabel(f.level)})`).join("\n");
+  return (
+    <div className={`confidence-strip level-${pc.level}${finalOnly ? " is-final-only" : ""}`} title={detail}>
+      <span>
+        <strong>Page Confidence:</strong> {levelLabel(pc.level)}
+        {pc.value != null ? ` (${Math.round(pc.value * 100)}%)` : ""}
+      </span>
+      {pc.score != null ? (
+        <span>
+          <strong>Page Score:</strong> {Math.round(pc.score * 100)}%
+        </span>
+      ) : null}
+      <span>
+        <strong>Fields:</strong> High {pc.counts.high} · Medium {pc.counts.medium} · Low {pc.counts.low}
+      </span>
+    </div>
+  );
+}
+
+export default function ImagingPanel({
+  tab,
+  loading,
+  error,
+  document,
+  shellManifest = null,
+  currentPage,
+  currentFileName,
+  sectionHeadersSkipped = false,
+  sectionHeadersLoading = false,
+  extraction = null,
+  headerHighlight = null,
+  onHeaderHighlight,
+  onGroundTruthSaved,
+  groundTruthLeave,
+  compact = false,
+}: Props) {
+  if (tab === "additional") {
+    return (
+      <div className="imaging-panel-stack">
+        <ExtractedList
+          extraction={extraction}
+          page={currentPage}
+          skipped={sectionHeadersSkipped}
+          loading={sectionHeadersLoading}
+          headerHighlight={headerHighlight}
+          onHeaderHighlight={onHeaderHighlight}
+        />
+      </div>
+    );
+  }
+
+  const emptyManifest: ImagingManifestDetails = {
+    member: null,
+    dob: null,
+    memberId: null,
+  };
+  const shell = shellManifest ?? emptyManifest;
+
+  if (loading) {
+    return (
+      <div className="imaging-panel-stack" aria-busy="true">
+        <ManifestDetails manifest={shell} />
+        <div className="ocr-loading imaging-loading">
+          <span className="imaging-loading-spinner" aria-hidden="true" />
+          Loading imaging results…
+        </div>
+        {tab === "page" ? (
+          <div className="imaging-page-details imaging-page-details-skeleton" aria-hidden="true">
+            {Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="imaging-skeleton-row">
+                <span className="imaging-skeleton-label" />
+                <span className="imaging-skeleton-value" />
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="imaging-panel-stack">
+        <ManifestDetails manifest={shell} />
+        <div className="ocr-empty">{error}</div>
+      </div>
+    );
+  }
+  if (!document || document.pages.length === 0) {
+    return (
+      <div className="imaging-panel-stack">
+        <ManifestDetails manifest={shell} />
+        <div className="ocr-empty">No imaging results for this chart.</div>
+      </div>
+    );
+  }
+
+  const manifest = document.manifest ?? shell;
+  const sections = document.sectionsProcessed ?? DEFAULT_SECTIONS;
+  const verifications =
+    document.verifications && document.verifications.length > 0
+      ? document.verifications
+      : document.verification
+        ? [document.verification]
+        : [];
+
+  if (tab === "sequencing") {
+    const seqRows = [...document.pages].sort((a, b) => a.pageNumber - b.pageNumber);
+    return (
+      <div className="imaging-panel-stack">
+        <GroundTruthBanner folderId={document.folder_id} tab="sequencing" />
+        <ManifestDetails manifest={manifest} />
+        <SequencingTable
+          folderId={document.folder_id}
+          pages={seqRows}
+          sections={sections}
+          onSaved={(page, groundTruth) =>
+            onGroundTruthSaved?.(page.pageNumber, page.fileName, groundTruth)
+          }
+        />
+      </div>
+    );
+  }
+
+  if (tab === "encounter") {
+    // One row per encounter (continuity document); staged encounters first. The
+    // reviewer's encounters below, starting from a copy of these.
+    return (
+      <div className="imaging-panel-stack">
+        <GroundTruthBanner folderId={document.folder_id} tab="encounter" />
+        <ManifestDetails manifest={manifest} />
+        <EncounterIdentification
+          key={document.folder_id}
+          folderId={document.folder_id}
+          pages={document.pages}
+          sections={sections}
+          encounters={document.encounters ?? []}
+        />
+      </div>
+    );
+  }
+
+  if (tab === "member") {
+    return (
+      <div className="imaging-panel-stack">
+        <GroundTruthBanner folderId={document.folder_id} tab="member" />
+        <ManifestDetails manifest={manifest} />
+        <RejectionRules
+          member={
+            <>
+              <MemberVerificationTable
+                rows={verifications}
+                pages={document.pages}
+                manifest={manifest}
+                verificationProcessed={sections.verification}
+                folderId={document.folder_id}
+              />
+            </>
+          }
+          pages={document.pages}
+          manifest={manifest}
+          sections={sections}
+        />
+      </div>
+    );
+  }
+
+  if (tab === "doc") {
+    return (
+      <div className="imaging-panel-stack">
+        <ManifestDetails manifest={manifest} />
+        <DocSummary pages={document.pages} sections={sections} />
+      </div>
+    );
+  }
+
+  if (!currentPage) {
+    return (
+      <div className="imaging-panel-stack">
+        <GroundTruthBanner folderId={document.folder_id} tab="page" />
+        <ManifestDetails manifest={manifest} />
+        <div className="ocr-empty">
+          {currentFileName
+            ? `No imaging row for ${currentFileName}.`
+            : "Select a page to view imaging details."}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="imaging-panel-stack">
+      {/* 2026-11-16 (user): Last Updated above the manifest row; the full-screen Results
+          drawer (compact) shows the manifest too. */}
+      <GroundTruthBanner folderId={document.folder_id} tab="page" update={pageUpdate(currentPage.groundTruth)} />
+      <ManifestDetails manifest={manifest} />
+      <PageConfidenceStrip page={currentPage} />
+      <PageDetails
+        folderId={document.folder_id}
+        page={currentPage}
+        manifest={manifest}
+        extraction={extraction}
+        sections={sections}
+        compact={compact}
+        groundTruthLeave={groundTruthLeave}
+        onSaved={(groundTruth) =>
+          onGroundTruthSaved?.(currentPage.pageNumber, currentPage.fileName, groundTruth)
+        }
+      />
+    </div>
+  );
+}
+
+const SECTION_SKIP_MESSAGE = "Skipped for Junk/Blank";
+
+/** Whole-number sequence of a Main page, or null ("J3" and anything else: null). */
+function sequenceNumber(value: string | number | null | undefined): number | null {
+  const text = normalizeSequence(value);
+  return /^[1-9]\d*$/.test(text) ? Number(text) : null;
+}
+
+/** A sequence as it is compared and saved: "3", "3.0" and "03" are "3"; "j 2" is "J2".
+ * Anything else is returned trimmed, so a bad value shows up. */
+function normalizeSequence(value: string | number | null | undefined): string {
+  const text = String(value ?? "").trim();
+  const junk = /^j\s*0*([1-9]\d*)$/i.exec(text);
+  if (junk) return `J${junk[1]}`;
+  if (/^\d+(\.0+)?$/.test(text) && Number(text) >= 1) return String(Math.trunc(Number(text)));
+  return text;
+}
+
+/** Two series: Main pages 1, 2, 3 …; blank / junk pages J1, J2, J3 …. */
+const SEQUENCE_VALUE = /^J?[1-9]\d*$/;
+
+/** A page in the J series: blank, junk, or a complete duplicate (≥ 98%; 2026-10-25,
+ * user: duplicates are junk for sequencing too). */
+function isJunkSequencePage(page: ImagingPageResult): boolean {
+  return isBlankJunkPage(page) || isCompleteDuplicate(page.isDuplicate, page.pageTypeConfidence);
+}
+
+/** The Algo. Sequence of every page, in page order: Main pages (partial duplicates
+ * included) keep the sequencing stage's number; blank / junk pages and complete
+ * duplicates are J1, J2 … in page order. */
+function algoSequences(
+  pages: ImagingPageResult[],
+  processed: boolean,
+): Map<number, string> {
+  const out = new Map<number, string>();
+  let junk = 0;
+  for (const page of [...pages].sort((a, b) => a.pageNumber - b.pageNumber)) {
+    if (isJunkSequencePage(page)) out.set(page.pageNumber, `J${(junk += 1)}`);
+    else out.set(page.pageNumber, fmt(page.actualSequence, processed));
+  }
+  return out;
+}
+
+/** Original order as ground truth: Main pages renumbered 1, 2, 3 … and blank / junk
+ * pages and complete duplicates J1, J2 … in page order. */
+function originalSequences(pages: ImagingPageResult[]): Map<number, string> {
+  const out = new Map<number, string>();
+  let main = 0;
+  let junk = 0;
+  const ordered = [...pages].sort(
+    (a, b) => (a.currentSequence ?? a.pageNumber) - (b.currentSequence ?? b.pageNumber),
+  );
+  for (const page of ordered) {
+    if (isJunkSequencePage(page)) out.set(page.pageNumber, `J${(junk += 1)}`);
+    else out.set(page.pageNumber, String((main += 1)));
+  }
+  return out;
+}
+
+/** The ground-truth sequence as shown, edited and compared. The client's sheet numbers
+ * every page 1, 2, 3 …, junk included, so a page whose ground truth is blank, junk or an
+ * invoice (blank_page / junk_page / is_invoice) becomes J1, J2 … and the Main pages are renumbered 1, 2, 3 …,
+ * each in stored order. A chart already in that form comes back unchanged. */
+function groundTruthSequences(pages: ImagingPageResult[]): Map<number, string> {
+  const out = new Map<number, string>();
+  const main: [number, number][] = [];
+  const junk: [number, number][] = [];
+  for (const page of pages) {
+    const value = normalizeSequence(page.groundTruth?.pageSequence);
+    const j = /^J([1-9]\d*)$/.exec(value);
+    const n = j ? Number(j[1]) : sequenceNumber(value);
+    if (n == null) {
+      out.set(page.pageNumber, value);
+      continue;
+    }
+    const gt = page.groundTruth;
+    const isJunk =
+      Boolean(j) ||
+      yesNo(gt?.blankPage) === "yes" ||
+      yesNo(gt?.junkPage) === "yes" ||
+      yesNo(gt?.isInvoice) === "yes";
+    (isJunk ? junk : main).push([n, page.pageNumber]);
+  }
+  for (const [list, prefix] of [[main, ""], [junk, "J"]] as const) {
+    [...list]
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+      .forEach(([, pageNumber], i) => out.set(pageNumber, `${prefix}${i + 1}`));
+  }
+  return out;
+}
+
+/** The ground-truth sequences after one page's entry, renumbered (2026-10-26, user):
+ * entering 2 puts the page 2nd in its series (Main 1, 2, 3 … or J1, J2 …) and the
+ * pages from 2 on move down one; clearing a page closes the gap (the rest move up one);
+ * moving a page between Main and J renumbers both. A value that is not a sequence
+ * leaves every other page as it is. */
+function reflowSequences(
+  draft: Record<number, string>,
+  pageNumber: number,
+  entered: string,
+): Record<number, string> {
+  const value = normalizeSequence(entered);
+  if (value !== "" && !SEQUENCE_VALUE.test(value)) return { ...draft, [pageNumber]: entered };
+  const series: Record<"" | "J", [number, number][]> = { "": [], J: [] };
+  for (const [key, raw] of Object.entries(draft)) {
+    const page = Number(key);
+    const current = normalizeSequence(raw);
+    if (page === pageNumber || !SEQUENCE_VALUE.test(current)) continue;
+    const prefix = current.startsWith("J") ? "J" : "";
+    series[prefix].push([Number(current.slice(prefix.length)), page]);
+  }
+  const out: Record<number, string> = { ...draft, [pageNumber]: value };
+  for (const prefix of ["", "J"] as const) {
+    const ordered = series[prefix].sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, page]) => page);
+    if (value && (value.startsWith("J") ? "J" : "") === prefix) {
+      const at = Math.min(Number(value.slice(prefix.length)), ordered.length + 1) - 1;
+      ordered.splice(at, 0, pageNumber);
+    }
+    ordered.forEach((page, i) => {
+      out[page] = `${prefix}${i + 1}`;
+    });
+  }
+  return out;
+}
+
+/** What is wrong with one series of sequences: each must run 1, 2, 3 … with no gap or
+ * repeat. ``prefix`` is "" for Main pages, "J" for blank / junk. */
+function seriesProblem(values: string[], prefix: "" | "J"): string | null {
+  const numbers = values
+    .filter((value) => (prefix ? value.startsWith("J") : /^\d/.test(value)))
+    .map((value) => Number(value.slice(prefix.length)))
+    .sort((a, b) => a - b);
+  const repeated = numbers.find((n, i) => i > 0 && numbers[i - 1] === n);
+  if (repeated != null) return `Sequence ${prefix}${repeated} is used more than once.`;
+  const gap = numbers.findIndex((n, i) => n !== i + 1);
+  if (gap >= 0) {
+    return `The ${prefix ? "J" : "Main"} sequence must run ${prefix}1–${prefix}${numbers.length} with no gaps: ${prefix}${gap + 1} is missing.`;
+  }
+  return null;
+}
+
+/** Breaks in the Algo. Sequence against the ground truth, Main pages only. Pages with
+ * both numbers are put in Algo. order; a page breaks when it is not the next page in
+ * ground-truth order after the one before it (the first page: not the first in
+ * ground-truth order). */
+function sequenceBreaks(
+  pages: ImagingPageResult[],
+  truth: (page: ImagingPageResult) => number | null,
+): { breaks: Set<number>; compared: number } {
+  const both = pages.filter(
+    (p) => !isJunkSequencePage(p) && sequenceNumber(p.actualSequence) != null && truth(p) != null,
+  );
+  const rank = new Map(
+    [...both]
+      .sort((a, b) => truth(a)! - truth(b)! || a.pageNumber - b.pageNumber)
+      .map((p, i) => [p.pageNumber, i]),
+  );
+  const algo = [...both].sort(
+    (a, b) => sequenceNumber(a.actualSequence)! - sequenceNumber(b.actualSequence)! || a.pageNumber - b.pageNumber,
+  );
+  const breaks = new Set<number>();
+  algo.forEach((p, i) => {
+    const expected = i === 0 ? 0 : rank.get(algo[i - 1].pageNumber)! + 1;
+    if (rank.get(p.pageNumber) !== expected) breaks.add(p.pageNumber);
+  });
+  return { breaks, compared: both.length };
+}
+
+/** Page sequencing with its ground truth (page_ground_truth.page_sequence, text: "3" for
+ * a Main page, "J2" for a blank / junk one; see groundTruthSequences). Edit turns the
+ * ground-truth column into inputs; Save writes every page whose stored value differs.
+ * Outside editing, each ground truth is marked: a Main page by breaks against the Algo.
+ * Sequence, a J page as correct when the Algo. also has it blank / junk. */
+function SequencingTable({
+  folderId,
+  pages,
+  sections,
+  onSaved,
+}: {
+  folderId: string;
+  pages: ImagingPageResult[];
+  sections: ImagingSectionsProcessed;
+  onSaved: (page: ImagingPageResult, groundTruth: PageGroundTruth) => void;
+}) {
+  const sequencingProcessed = Boolean(sections.sequencing);
+  const frozen = useChartFrozen();
+  const stored = (p: ImagingPageResult) => normalizeSequence(p.groundTruth?.pageSequence);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<Record<number, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const algo = useMemo(() => algoSequences(pages, sequencingProcessed), [pages, sequencingProcessed]);
+  const truth = useMemo(() => groundTruthSequences(pages), [pages]);
+  const shown = (p: ImagingPageResult) => truth.get(p.pageNumber) ?? "";
+
+  const startEdit = () => {
+    setDraft(Object.fromEntries(pages.map((p) => [p.pageNumber, shown(p)])));
+    setError(null);
+    setEditing(true);
+  };
+  const drafted = (p: ImagingPageResult) => normalizeSequence(draft[p.pageNumber]);
+  const changed = editing ? pages.filter((p) => drafted(p) !== stored(p)) : [];
+  const invalid = changed.find((p) => drafted(p) !== "" && !SEQUENCE_VALUE.test(drafted(p)));
+  // A complete duplicate copies as blank; blank / junk pages as J1, J2 ….
+  const fill = (from: "algo" | "original") => {
+    const original = originalSequences(pages);
+    setDraft(
+      Object.fromEntries(
+        pages.map((p) => {
+          if (from === "original") return [p.pageNumber, original.get(p.pageNumber) ?? ""];
+          const value = algo.get(p.pageNumber) ?? "";
+          return [p.pageNumber, SEQUENCE_VALUE.test(value) ? value : (draft[p.pageNumber] ?? "")];
+        }),
+      ),
+    );
+  };
+  // Main pages must run 1, 2, 3 … and blank / junk pages J1, J2, J3 …, no gap or repeat.
+  const continuity = (() => {
+    if (!editing || invalid) return null;
+    const values = pages.map(drafted).filter(Boolean);
+    return seriesProblem(values, "") ?? seriesProblem(values, "J");
+  })();
+  const { breaks, compared } = sequenceBreaks(pages, (p) => sequenceNumber(shown(p)));
+  /** Exact match in order (2026-10-27, user): a Main page is a tick only when its Algo.
+   * sequence is the ground truth's number, so once the two part, every page after is a
+   * cross. A J page agrees when the Algo. also has it blank / junk. */
+  const verdict = (p: ImagingPageResult): "match" | "break" | "mismatch" | null => {
+    const value = shown(p);
+    if (editing || !SEQUENCE_VALUE.test(value)) return null;
+    const gtJunk = value.startsWith("J");
+    if (gtJunk !== isJunkSequencePage(p)) return "mismatch";
+    if (gtJunk) return "match";
+    const own = sequenceNumber(p.actualSequence);
+    if (own == null) return null;
+    return own === sequenceNumber(value) ? "match" : "break";
+  };
+  const marks = editing ? [] : pages.map(verdict).filter((mark) => mark != null);
+  // The chart (2026-10-27, user): in order only when every page matches; Break Rate =
+  // breaks / (Main pages − 1), the joins the Algo. got wrong; Accuracy = 1 − Break Rate.
+  const inOrder = marks.every((mark) => mark === "match");
+  const breakRate = compared > 1 ? Math.min(1, breaks.size / (compared - 1)) : breaks.size ? 1 : 0;
+
+  async function save() {
+    if (invalid || continuity || changed.length === 0) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await savePageSequences(
+        folderId,
+        changed.map((p) => ({
+          pageNumber: p.pageNumber,
+          sourcePageId: p.fileName,
+          pageSequence: drafted(p) || null,
+        })),
+      );
+      const byNumber = new Map(saved.map((gt) => [gt.pageNumber, gt]));
+      for (const page of changed) {
+        const gt = byNumber.get(page.pageNumber);
+        if (gt) onSaved(page, gt);
+      }
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the page sequence");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="section-coords-panel">
+      <div className="encounter-review-head">
+        <div className="section-coords-title">Page Sequencing</div>
+        <span className="encounter-review-bar">
+          {editing ? (
+            <>
+              <button type="button" className="imaging-gt-discard" onClick={() => fill("original")} disabled={saving}>
+                Copy Original
+              </button>
+              <button type="button" className="imaging-gt-discard" onClick={() => fill("algo")} disabled={saving}>
+                Copy Algo.
+              </button>
+              <button type="button" className="imaging-gt-discard" onClick={() => setEditing(false)} disabled={saving}>
+                <CircleMinus size={15} aria-hidden="true" />
+                Discard
+              </button>
+              <button
+                type="button"
+                className="imaging-gt-save"
+                onClick={() => void save()}
+                disabled={saving || changed.length === 0 || Boolean(invalid) || Boolean(continuity)}
+              >
+                <Save size={15} aria-hidden="true" />
+                {saving ? "Saving…" : `Save${changed.length ? ` (${changed.length})` : ""}`}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="imaging-gt-discard"
+              onClick={startEdit}
+              disabled={Boolean(frozen)}
+              title={frozen ? frozenNote(frozen) : "Edit the ground truth"}
+            >
+              <Pencil size={14} aria-hidden="true" />
+              Edit
+            </button>
+          )}
+        </span>
+      </div>
+      {!sequencingProcessed ? (
+        <p className="section-coords-empty">
+          Sequencing has not run for this chart yet — Algo. Sequence stays Yet
+          to Process until the page_sequencing stage writes results.
+        </p>
+      ) : null}
+      {marks.length > 0 ? (
+        <div className="sequence-break-summary">
+          <p>
+            Overall:{" "}
+            {inOrder ? <span className="cmp-match">In order ✓</span> : <span className="cmp-mismatch">Not in order ✗</span>}
+          </p>
+          <p>
+            Break Rate ={" "}
+            <span className={breaks.size ? "cmp-mismatch" : "cmp-match"}>{(100 * breakRate).toFixed(1)}%</span>{" "}
+            ({breaks.size} {breaks.size === 1 ? "break" : "breaks"} / {Math.max(compared - 1, 0)})
+          </p>
+          <p>
+            Accuracy ={" "}
+            <span className={breaks.size ? "cmp-mismatch" : "cmp-match"}>{(100 * (1 - breakRate)).toFixed(1)}%</span>
+          </p>
+        </div>
+      ) : null}
+      {invalid ? (
+        <div className="encounter-review-problem">
+          Page {invalid.pageNumber}: a sequence is a whole number from 1 (Main) or J1, J2 … (blank / junk).
+        </div>
+      ) : null}
+      {continuity ? <div className="encounter-review-problem">{continuity}</div> : null}
+      {error ? <div className="error-banner">{error}</div> : null}
+      <table className="imaging-summary-table imaging-sequencing-table">
+        <thead>
+          <tr>
+            <th scope="col">S.No</th>
+            <th scope="col">Page</th>
+            <th scope="col">Original Sequence</th>
+            <th scope="col">Algo. Sequence</th>
+            <th scope="col">Ground Truth</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pages.map((p, index) => {
+            const mark = verdict(p);
+            return (
+            <tr key={`seq-${p.pageNumber}-${p.fileName}`}>
+              <td>{index + 1}</td>
+              <td>{p.fileName}</td>
+              <td>{fmt(p.currentSequence ?? p.pageNumber, true)}</td>
+              <td>{algo.get(p.pageNumber)}</td>
+              <td>
+                {editing ? (
+                  <input
+                    className="encounter-review-input encounter-review-page"
+                    type="text"
+                    inputMode="text"
+                    value={draft[p.pageNumber] ?? ""}
+                    aria-label={`Ground-truth sequence of page ${p.pageNumber}`}
+                    onChange={(e) =>
+                      setDraft((values) => ({ ...values, [p.pageNumber]: e.target.value }))
+                    }
+                    // Enter renumbers the rest of the series around this entry.
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") return;
+                      e.preventDefault();
+                      const entered = e.currentTarget.value;
+                      setDraft((values) => reflowSequences(values, p.pageNumber, entered));
+                    }}
+                  />
+                ) : (
+                  <>
+                    {shown(p)}
+                    {mark === "match" ? <span className="cmp-match sequence-break-mark"> ✓</span> : null}
+                    {mark === "break" ? <span className="cmp-mismatch sequence-break-mark"> ✗</span> : null}
+                    {mark === "mismatch" ? (
+                      <span
+                        className="cmp-mismatch sequence-break-mark"
+                        title={isJunkSequencePage(p) ? "Blank / junk in the Algo., Main in the ground truth" : "Main in the Algo., blank / junk in the ground truth"}
+                      >
+                        {" "}✗ {isJunkSequencePage(p) ? "Junk in Algo." : "Main in Algo."}
+                      </span>
+                    ) : null}
+                  </>
+                )}
+              </td>
+            </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Extra classes for a header chip or box: a heading has none; a rejected candidate is
+ *  heading-like (a little lighter) or plain (lightest). */
+export function headerTier(header: OcrSectionHeader | undefined): string {
+  if (!header?.candidate) return "";
+  return header.heading_like ? " is-candidate is-heading-like" : " is-candidate";
+}
+
+/** Section headers shown under Additional: every Heron candidate, the ones not accepted
+ *  marked ``candidate`` (shown lighter). OCR "Show Headers" uses this list only. */
+export function additionalSectionHeaders(
+  extraction: ExtractionReviewResponse | null | undefined,
+): { names: string[]; boxes: OcrSectionHeader[] } {
+  const boxes = (extraction?.section_headers ?? []).filter(
+    (header) => header.text.trim() && header.width > 0 && header.height > 0,
+  );
+  if (boxes.length > 0) {
+    return { names: boxes.map((header) => header.text.trim()), boxes };
+  }
+  const names = (stagedField(extraction, "heading_heron")?.value ?? "")
+    .split("|")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return { names, boxes: [] };
+}
+
+function ExtractedList({
+  extraction,
+  page,
+  skipped,
+  loading,
+  headerHighlight,
+  onHeaderHighlight,
+}: {
+  extraction: ExtractionReviewResponse | null | undefined;
+  page: ImagingPageResult | null;
+  skipped: boolean;
+  loading: boolean;
+  headerHighlight: "all" | number | null;
+  onHeaderHighlight?: (next: "all" | number | null) => void;
+}) {
+  const pageNo = stagedField(extraction, "page_no");
+  const { names, boxes } = additionalSectionHeaders(extraction);
+  const canDraw = boxes.length > 0 && Boolean(onHeaderHighlight);
+
+  return (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">Extracted</div>
+      {loading ? (
+        <p className="section-coords-empty">Loading extracted fields…</p>
+      ) : (
+        <div className="section-coords-list">
+          <div className="section-coords-row">
+            <span className="section-coords-text">Page Numbers</span>
+            <span>{pageNo?.value || "Not Found"}</span>
+          </div>
+          <div className="section-coords-row">
+            <span className="section-coords-text">Continuation</span>
+            <span>{page ? fmtDocument(page) : "—"}</span>
+          </div>
+          <div className="section-coords-row section-headers-row">
+            <div className="section-headers-label">
+              <span className="section-coords-text">Section Headers</span>
+              {canDraw ? (
+                <label className="header-highlight-all">
+                  <input
+                    type="checkbox"
+                    checked={headerHighlight === "all"}
+                    onChange={() =>
+                      onHeaderHighlight?.(headerHighlight === "all" ? null : "all")
+                    }
+                  />
+                  Highlight all
+                </label>
+              ) : null}
+            </div>
+            {skipped ? (
+              <span>{SECTION_SKIP_MESSAGE}</span>
+            ) : names.length === 0 ? (
+              <span>Not Found</span>
+            ) : (
+              <span className="extracted-header-list">
+                {names.map((text, index) =>
+                  canDraw ? (
+                    <button
+                      key={`${text}-${index}`}
+                      type="button"
+                      className={`header-highlight-one${headerTier(boxes[index])}`}
+                      title={boxes[index]?.candidate ? "Candidate: not accepted as a heading" : undefined}
+                      aria-pressed={
+                        headerHighlight === "all" || headerHighlight === index
+                      }
+                      onClick={() =>
+                        onHeaderHighlight?.(headerHighlight === index ? null : index)
+                      }
+                    >
+                      {text}
+                    </button>
+                  ) : (
+                    <span key={`${text}-${index}`} className="header-highlight-one">
+                      {text}
+                    </span>
+                  ),
+                )}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export type { ImagingTab };
+
+/** The chart's QA ground truth by page number for the testing user, fetched once a minute per
+ * chart, and a setter for one saved page; null for anyone else (no QA column), or while loading. */
+const qaPagesCache = new Map<string, { at: number; request: Promise<Record<string, QaPage>> }>();
+const QA_CACHE_MS = 60_000; // a QA file loaded in Manual Review shows within a minute
+function useQaPages(folderId: string): [Record<string, QaPage> | null, (pageNumber: string, page: QaPage) => void] {
+  const [pages, setPages] = useState<Record<string, QaPage> | null>(null);
+  useEffect(() => {
+    setPages(null);
+    if (!isQaUser() || !folderId) return undefined;
+    let live = true;
+    const cached = qaPagesCache.get(folderId);
+    let request = cached && Date.now() - cached.at < QA_CACHE_MS ? cached.request : undefined;
+    if (!request) {
+      request = getFolderQaGroundTruth(folderId).then((body) => body.pages ?? {});
+      qaPagesCache.set(folderId, { at: Date.now(), request });
+      request.catch(() => qaPagesCache.delete(folderId));
+    }
+    request
+      .then((found) => live && setPages(found))
+      .catch(() => live && setPages({}));
+    return () => {
+      live = false;
+    };
+  }, [folderId]);
+  const keep = (pageNumber: string, page: QaPage) => {
+    setPages((current) => {
+      const next = { ...(current ?? {}), [pageNumber]: page };
+      qaPagesCache.set(folderId, { at: Date.now(), request: Promise.resolve(next) });
+      return next;
+    });
+  };
+  return [pages, keep];
+}
