@@ -16,14 +16,20 @@ COPY src ./src
 
 RUN npm run build
 
-FROM nginx:1.27-alpine
+# nginx-unprivileged: the same nginx, built to run as a non-root user (uid 101), so the pod can
+# use runAsNonRoot. It keeps its pid and temp files in /tmp.
+FROM nginxinc/nginx-unprivileged:1.27-alpine
 
 # Set per environment (see .env.development): the Review UI API's in-cluster URL.
 ENV BACKEND_URL=http://ai-poc-img-ui-api:3000
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
+USER 101:101
+
 EXPOSE 3001
 
-# Liveness / readiness: GET / (the built index.html) answers 200 once nginx is up.
+# Liveness / readiness: GET /healthz (200 from nginx itself, no backend call).
+# The nginx config is written from the template at start into /etc/nginx/conf.d: with
+# readOnlyRootFilesystem, mount emptyDirs at /etc/nginx/conf.d and /tmp.
 CMD ["nginx", "-g", "daemon off;"]

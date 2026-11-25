@@ -9,6 +9,7 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    HOME=/home/appuser \
     PIP_NO_CACHE_DIR=1
 
 # libgl1 / libglib2.0: OpenCV's runtime, imported (not used) through the stage registry.
@@ -36,11 +37,14 @@ ENV PYTHONPATH=/app/core-pipeline \
     API_HOST=0.0.0.0 \
     API_PORT=8001
 
-RUN useradd --create-home --uid 10001 appuser && chown -R appuser /app/core-pipeline
-USER 10001
+RUN groupadd --gid 10001 appuser && useradd --create-home --uid 10001 --gid 10001 appuser && chown -R appuser /app/core-pipeline
+USER 10001:10001
 
 EXPOSE 8001
 
 # Liveness: GET /health (always 200 while the process serves; lists what is configured).
 # Readiness: GET /ready (503 until the database / Cosmos answers and the stage registry is seeded).
-CMD ["python", "-m", "uvicorn", "apps.orchestrator_api.main:app", "--host", "0.0.0.0", "--port", "8001"]
+# Behind the ingress: --proxy-headers takes the client address / scheme from X-Forwarded-*.
+# Writes nothing to disk (logs to stdout), so readOnlyRootFilesystem is fine with /tmp as emptyDir.
+CMD ["python", "-m", "uvicorn", "apps.orchestrator_api.main:app", "--host", "0.0.0.0", "--port", "8001",
+     "--proxy-headers", "--forwarded-allow-ips", "*", "--timeout-graceful-shutdown", "30"]

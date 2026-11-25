@@ -139,8 +139,41 @@ Disk per pod:
 |---|---|---|
 | orc-api | liveness `GET /health`, readiness `GET /ready` | `/health`: always 200 while serving, lists which pieces are configured, calls nothing over the network. `/ready`: 200 once Cosmos answers, else 503. |
 | ui-api | `GET /api/health` | 200 `{"status":"ok"}`, with no database call |
-| frontend | `GET /` | nginx serves `index.html` |
+| frontend | `GET /healthz` | nginx answers 200 itself, with no backend call |
 | worker | none (no HTTP) | Liveness is the process itself. |
+
+## For the Helm chart
+
+There is no docker-compose, because each image is built on its own and the Helm chart runs it.
+
+**Builds.** The build context is each repo's root:
+
+```bash
+cd aipoc-imaging-frontend && docker build -t ai-poc-img-frontend .
+cd aipoc-imaging-service  && docker build -f Dockerfile.api    -t ai-poc-img-orc-api .
+cd aipoc-imaging-service  && docker build -f Dockerfile.ui-api -t ai-poc-img-ui-api .
+cd aipoc-imaging-service  && docker build -f Dockerfile.worker -t ai-poc-img-worker .   # worker and worker-large
+```
+
+**Images:**
+
+| Image | Port | Probes | Runs as | Writable at run time | Grace period |
+|---|---|---|---|---|---|
+| frontend | 3001 | `GET /healthz` | 101:101 | `/etc/nginx/conf.d`, `/tmp` | default |
+| orc-api | 8001 | liveness `GET /health`, readiness `GET /ready` | 10001:10001 | `/tmp` | default |
+| ui-api | 3000 | `GET /api/health` | 10001:10001 | `/tmp` | default |
+| worker, worker-large | none | none (the process) | 10001:10001 | `/app/core-pipeline/models` (~5 GB), `/scratch/charts` (20 Gi / 40 Gi), `/tmp` | about 1800 s |
+
+**Running them:**
+- **Non-root.** Every image sets a numeric `USER`, so `runAsNonRoot: true` works with no `runAsUser` override.
+- **Read-only root filesystem.** If `readOnlyRootFilesystem: true` is set, mount an `emptyDir` at each writable path above. Otherwise nothing needs mounting; worker disk then counts against ephemeral storage, so request it.
+- **Signals.** Each `CMD` is in exec form, so the process is PID 1 and gets SIGTERM directly.
+  - The APIs drain within 30 s.
+  - The worker finishes its current chart, hence the long grace period.
+- **Settings.** Every setting is an environment variable, from the service's `.env.development`. Non-secret lines go in a ConfigMap; `#{…}#` lines go in Secrets / Key Vault.
+- **Behind a proxy.** Both APIs start uvicorn with `--proxy-headers`, so the ingress or nginx `X-Forwarded-*` headers are honoured.
+- **Workload identity.** Pods that use Cosmos or Blob need the label `azure.workload.identity/use: "true"` and the service account bound to the identity (`AZURE_CLIENT_ID`): orc-api, ui-api and both workers.
+- **Memory sizing.** Set `MEMORY_PROFILE=true` on a worker and run a few real charts. Each stage then logs a line such as `memory <stage>: before … peak … spike …` to stdout, plus `memory chart:` for the whole chart. Use the peaks to set the memory request and limit, then set it back to `false`.
 
 ## Open items
 
