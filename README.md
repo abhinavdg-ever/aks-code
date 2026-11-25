@@ -173,7 +173,6 @@ cd aipoc-imaging-service  && docker build -f Dockerfile.worker -t ai-poc-img-wor
 - **Settings.** Every setting is an environment variable, from the service's `.env.development`. Non-secret lines go in a ConfigMap; `#{…}#` lines go in Secrets / Key Vault.
 - **Behind a proxy.** Both APIs start uvicorn with `--proxy-headers`, so the ingress or nginx `X-Forwarded-*` headers are honoured.
 - **Workload identity.** Pods that use Cosmos or Blob need the label `azure.workload.identity/use: "true"` and the service account bound to the identity (`AZURE_CLIENT_ID`): orc-api, ui-api and both workers.
-- **Memory sizing.** Set `MEMORY_PROFILE=true` on a worker and run a few real charts. Each stage then logs a line such as `memory <stage>: before … peak … spike …` to stdout, plus `memory chart:` for the whole chart. Use the peaks to set the memory request and limit, then set it back to `false`.
 
 ## Open items
 

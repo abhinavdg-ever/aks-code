@@ -72,8 +72,7 @@ ENV PYTHONPATH=/app/core-pipeline \
     SEQUENCING_MODEL_DIR=models/sequencing/pair_model \
     EXTRACTION_MODELS_ROOT=models \
     CONTINUITY_MODE=ml \
-    SEQUENCING_MODE=shadow \
-    MEMORY_PROFILE=false
+    SEQUENCING_MODE=shadow
 
 RUN groupadd --gid 10001 appuser && useradd --create-home --uid 10001 --gid 10001 appuser \
  && mkdir -p /app/core-pipeline/models /scratch/charts \
