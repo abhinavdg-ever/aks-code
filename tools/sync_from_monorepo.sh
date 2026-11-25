@@ -30,9 +30,13 @@ mirror() {
   if [ -f "$MONO/$src" ]; then
     cp "$MONO/$src" "$dest/"
   else
-    rsync -a --delete --files-from="$list" "$MONO/$src/" "$dest/"
+    # Excluded = never copied over and never deleted: the AKS files this folder owns.
+    rsync -a --delete --exclude=.env.development --exclude='Dockerfile.*' \
+      --files-from="$list" "$MONO/$src/" "$dest/"
     # --files-from does not delete: remove files no longer tracked upstream.
+    # ... except the AKS files this folder owns (an apps/<service>/.env.development lives here).
     (cd "$dest" && find . -type f | sed 's#^\./##' | sort) | comm -23 - <(sort "$list") | while read -r stale; do
+      case "$(basename "$stale")" in .env.development|Dockerfile.*) continue ;; esac
       rm -f "$dest/$stale"
     done
     find "$dest" -type d -empty -delete

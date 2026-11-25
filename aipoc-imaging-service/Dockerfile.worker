@@ -4,7 +4,7 @@
 # Full stack: tesseract (stages 1-2), OpenCV, Docling / RapidOCR, torch (CPU), GLiNER, BERT
 # classifiers, LightGBM, ONNX Runtime. Model weights are NOT baked in: at start the worker syncs
 # them from Azure Blob (container imaging-models, manifest + SHA-256 checked;
-# RESOURCES_FROM_BLOB=true) into MODELS_DIR, an emptyDir. Chart scratch goes to DATA_ROOT
+# RESOURCES_FROM_BLOB=true) into models/ (writable). Chart scratch goes to DATA_ROOT
 # (pod ephemeral storage). Logs go to stdout. Build context: this repo's root.
 FROM python:3.12-slim
 
@@ -49,7 +49,7 @@ from modules.continuity.engine import load_rules; load_rules(); \
 tax = json.load(open('resources/canon/page_taxonomy.json')); assert tax['label_space']['L1']; \
 print('worker packages + canons ok')"
 
-# Model paths are relative to /app/core-pipeline: models/ is the emptyDir the Blob sync fills.
+# Model paths are relative to /app/core-pipeline: models/ is the folder the Blob sync fills.
 # HF_HOME keeps any Hugging Face cache on that same writable volume, never in the image.
 ENV PYTHONPATH=/app/core-pipeline \
     RUN_MODE=queue \
