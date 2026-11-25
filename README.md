@@ -72,10 +72,9 @@ There is one per service:
 - `aipoc-imaging-service/apps/worker/.env.development`
 - `aipoc-imaging-service/apps/review_ui_api/.env.development`
 
-Values come in three forms:
-- **`#{Name}#`:** a secret. The pipeline's token replacement fills it in now, and Key Vault can later.
-- **`<name>`:** a Dev resource name that is not secret but still needs filling in, such as the Cosmos account, storage account or workload-identity client id.
-- **Anything else:** a final Dev value.
+The files hold no URLs, hostnames or resource names. Values come in two forms:
+- **`#{Name}#`:** set per environment by the release pipeline's token replacement. That covers every endpoint, account name, service URL and secret; secrets can move to Key Vault later.
+- **Anything else:** a setting that is the same in every environment (switches, queue names, worker counts).
 
 All services read OS environment variables only.
 
@@ -83,52 +82,14 @@ All services read OS environment variables only.
 
 ### (a) Environment variables per service
 
-The full lists are in the four `.env.development` files. The secrets are:
+The full lists are in the four `.env.development` files. Every `#{…}#` token:
 
-| Service | Secrets (`#{…}#`) |
-|---|---|
-| frontend | none: `BACKEND_URL` only |
-| orc-api | `ServiceBusConnectionString`, `OrchestratorApiKey` |
-| ui-api | `ReviewUiAuthSecret`, `ReviewUiLoginPassword`, `OrchestratorApiKey` |
-| worker | `ServiceBusConnectionString`, `DocumentIntelligenceKey`, `OpenAiKey` |
-
-Dev values still to fill in (not secret):
-- the Cosmos endpoint;
-- the storage account name;
-- the workload-identity client id;
-- the Document Intelligence endpoint;
-- the OpenAI endpoint and deployment (the LLM is off: `BLANK_JUNK_LLM=false`).
-
-### (b) Workers
-
-**Yes, two worker deployments of one image:**
-
-| Deployment | Queue | Behaviour | Starting replicas |
-|---|---|---|---|
-| `ai-poc-img-worker` | `chart-runs` | charts up to `LARGE_CHART_PAGES=100` pages | 3 |
-| `ai-poc-img-worker-large` | `chart-runs-large` | its own queue first; when none waits, small charts from `chart-runs` (`SERVICEBUS_QUEUE_SPARE`) | 1 |
-
-- Normal workers never take large charts.
-- Each pod runs one chart at a time.
-- On SIGTERM a pod finishes its current chart first, so give it a long termination grace period (about 30 minutes).
-
-Disk per pod:
-- **Models:** about 5 GB (synced from Blob at start).
-- **Scratch:** chart images, OCR JSON and staging, and it grows with page count.
-  - worker: about **20 Gi**
-  - worker-large: about **40 Gi**
-
-  These sizes are estimates; check them on the first real charts.
-- **Memory:** about 10-14 GB per worker pod, because the models are held in RAM.
-
-### (c) Health endpoints
-
-| Service | Liveness / readiness | Notes |
+| Service | Secrets | Per-environment values (not secret) |
 |---|---|---|
-| orc-api | liveness `GET /health`, readiness `GET /ready` | `/health`: always 200 while serving, lists which pieces are configured, calls nothing over the network. `/ready`: 200 once Cosmos answers, else 503. |
-| ui-api | `GET /api/health` | 200 `{"status":"ok"}`, with no database call |
-| frontend | `GET /healthz` | nginx answers 200 itself, with no backend call |
-| worker | none (no HTTP) | Liveness is the process itself. |
+| frontend | none | `BackendUrl`: the ui-api service URL, e.g. `http://ai-poc-img-ui-api:3000` |
+| orc-api | `ServiceBusConnectionString`, `OrchestratorApiKey` | `CosmosEndpoint`, `StorageAccountName`, `WorkloadIdentityClientId` |
+| ui-api | `ReviewUiAuthSecret`, `ReviewUiLoginPassword`, `OrchestratorApiKey` | `CosmosEndpoint`, `StorageAccountName`, `WorkloadIdentityClientId`, `UiOrigin` (the UI's https origin), `CorePipelineUrls` (`Dev=http://ai-poc-img-orc-api:8001`) |
+| worker | `ServiceBusConnectionString`, `DocumentIntelligenceKey`, `OpenAiKey` | `CosmosEndpoint`, `StorageAccountName`, `WorkloadIdentityClientId`, `DocumentIntelligenceEndpoint`, `OpenAiEndpoint`, `OpenAiDeployment` (the LLM is off: `BLANK_JUNK_LLM=false`) |
 
 ## Run locally
 
@@ -145,7 +106,7 @@ cp aipoc-imaging-service/apps/worker/.env.development           aipoc-imaging-se
 ```
 
 In each `.env.local`:
-- Replace every `#{…}#` and `<…>` with the Dev value.
+- Replace every `#{…}#` with its value (the table in 5(a) lists them).
 - A laptop has no workload identity, so switch to keys:
   - `COSMOS_AUTH=key` and add `COSMOS_KEY=…`;
   - `AZURE_STORAGE_AUTH=key` and add `AZURE_STORAGE_ACCOUNT_KEY=…`;
@@ -153,10 +114,10 @@ In each `.env.local`:
 - **Service Bus: use your own queues** (for example `SERVICEBUS_QUEUE=chart-runs-local`, plus `SERVICEBUS_QUEUE_LARGE` on the orc-api). On the Dev queues, a local worker would take Dev's charts.
 - **ui-api only:**
   - `ALLOWED_ORIGINS=http://localhost:3001`
-  - `CORE_PIPELINE_URLS=Local=http://ai-poc-img-orc-api:8001`
+  - `CORE_PIPELINE_URLS=Local=http://ai-poc-img-orc-api:8001` (the container name)
   - `LOGIN_USERNAME` / `LOGIN_PASSWORD`: a local sign-in.
 
-The frontend needs no file, because its default `BACKEND_URL` already names the ui-api container.
+The frontend needs no file: the image's default `BACKEND_URL` is the ui-api container name.
 
 **2. Build and start** (the worker image is large, so its first build takes a while):
 
@@ -184,7 +145,7 @@ docker run -d --name ai-poc-img-frontend --network aipoc -p 3001:3001 ai-poc-img
 
 Then open <http://localhost:3001>.
 
-**Worker models.** `RESOURCES_FROM_BLOB=true` downloads them into `./models` on the first start (about 5 GB), and later starts reuse them. To use model folders you already have instead, put them in `./models` and set `RESOURCES_FROM_BLOB=false`. On Linux, the container user (uid 10001) must be able to write to `./models`: `sudo chown -R 10001 models`.
+**Worker models.** Mounted at `./models`; see [Models](#models-worker-only). On Linux, the container user (uid 10001) must be able to write there: `sudo chown -R 10001 models`.
 
 **3. Check**
 
@@ -213,6 +174,83 @@ docker rm -f ai-poc-img-frontend ai-poc-img-ui-api ai-poc-img-orc-api ai-poc-img
 
 After a code change, rebuild that image and run its `docker run` line again. On stop, the worker
 finishes its current chart first (`--stop-timeout 1800`).
+
+## Models (worker only)
+
+The orc-api, ui-api and frontend load no models. The worker's weights are never in git or in the image. They live in `/app/core-pipeline/models/`, one folder per model, and come from Azure Blob.
+
+### What the worker needs
+
+| Folder in `models/` | Setting (default already set in `Dockerfile.worker`) | Used by | If it is missing |
+|---|---|---|---|
+| `hw/` | `HW_MODEL_PATH` | stage 1: handwriting / printed, rotation | fallback classifier, recorded as `hw_method=fallback` |
+| `rapidocr/` | `RAPID_MODELS_DIR` | stage 4: Final OCR 1 | Final OCR 1 does not run (logged) |
+| `docling/` | `DOCLING_ARTIFACTS_DIR` (default `models/docling`) | stage 4: Docling layout / tables | Final OCR 1 cannot run (`HF_HUB_OFFLINE=1`: nothing is fetched from Hugging Face) |
+| `semantic-model/` | `SECTION_HEADER_MINILM_PATH` | stage 6: section headers | runs without the semantic filter (logged) |
+| `layout_heron/` | `EXTRACTION_MODELS_ROOT` | stage 7: heading detector | runs without it (logged) |
+| `kv-extraction/` | `EXTRACTION_MODELS_ROOT` | stage 7: key / value ranker | runs without it (logged) |
+| `ner/gliner_medium-v2.1/` | `MEMBER_NER_MODELS_PATH`, `MEMBER_NER_MODEL_ID=gliner_medium` | stage 9: member names | rules only: no page can be wrong-member, so no chart is ever Rejected |
+| `blank-junk/` | `BLANK_JUNK_MODEL_DIR` | stages 3 and 8: blank / junk | keywords alone |
+| `page-family/page-leaf/` | `PAGE_LEAF_MODEL_DIR` | stage 10: page type | keywords alone |
+| `encounter/` | `ENCOUNTER_MODEL_DIR` | stage 13: encounter type | rules alone |
+| `continuity/clue_model/`, `continuity/text_model/` | `CONTINUITY_MODEL_DIR`, `TEXT_MODEL_DIR` | stage 12: document continuity | rules alone |
+| `sequencing/pair_model/` | `SEQUENCING_MODEL_DIR` | stage 14: page sequencing | rules alone |
+
+In total that is about 3-5 GB. A missing model never fails a chart: the stage falls back, and the run records which path it took.
+
+### How the worker gets them
+
+With `RESOURCES_FROM_BLOB=true` (already set in `apps/worker/.env.development`), at every start and before taking its first chart, the worker:
+1. reads `manifest.json` from the Blob container `RESOURCES_CONTAINER` (`imaging-models`), in the same storage account as the charts (`AZURE_STORAGE_*`);
+2. downloads every file that is missing locally or differs, into `models/<name>/`;
+3. checks each file's SHA-256 and size against the manifest before moving it into place. A mismatch is refused and the old file kept.
+
+Files that have not changed are not downloaded again (the hashes are cached in `models/.resources-state.json`).
+- If Blob cannot be reached, the worker starts with whatever is on disk.
+- `RESOURCES_MODELS=hw,ner,...` limits a pod to some models (default: all).
+- A newly published version takes effect when the pod restarts.
+
+The container's layout:
+
+```
+imaging-models/
+  manifest.json                      live version of each model, with SHA-256 + size of every file
+  models/<name>/<version>/...        e.g. models/ner/v1/gliner_medium-v2.1/...
+  canon/<version>/*.json             keyword canon (only read with RESOURCES_CANON_FROM_BLOB=true; else the copy in the image)
+```
+
+### On AKS
+
+- **Access:** the worker's workload identity needs **Storage Blob Data Reader** on `imaging-models`, as well as its access to the chart container.
+- **Where they land:** mount `/app/core-pipeline/models` as an `emptyDir` of about 10 Gi. Each new pod then downloads the set once (a few minutes) before taking a chart.
+- **To skip the download on every start:** mount a persistent volume per pod instead. Later starts then only check hashes and fetch what changed.
+
+### Publishing a model (once, by whoever trains it, not by DevOps)
+
+The publish tool is in the monorepo, not in this repo. Run it from a machine with the model folder and write access to the storage account:
+
+```bash
+cd advantmed-imaging-pipeline/core-pipeline && source .venv/bin/activate
+python ../utilities/publish_resources.py --list                                     # what is live
+python ../utilities/publish_resources.py --model ner --version v1 --dry-run         # list only
+python ../utilities/publish_resources.py --model ner --version v1                   # models/ner -> Blob
+python ../utilities/publish_resources.py --model page-family --version v4 --from /data/page-family
+```
+
+Do this for each folder in the table: `hw`, `rapidocr`, `docling`, `semantic-model`, `layout_heron`, `kv-extraction`, `ner`, `blank-junk`, `page-family`, `encounter`, `continuity`, `sequencing`.
+- The manifest always points at the version published last.
+- To roll back, publish the old folder again.
+- Two people publishing at once never overwrite each other's manifest.
+
+### Check what a worker would get, or run without Blob
+
+```bash
+# into a scratch folder, with the worker image and your .env.local
+docker run --rm --env-file apps/worker/.env.local ai-poc-img-worker \
+  python -m common.resources sync --dest /tmp/check
+```
+
+To run without Blob (for example locally), put the folders above into the mounted `./models` and set `RESOURCES_FROM_BLOB=false`.
 
 ## For the Helm chart
 
@@ -248,7 +286,7 @@ cd aipoc-imaging-service  && docker build -f Dockerfile.worker -t ai-poc-img-wor
 
 ## Open items
 
-1. **Every model folder must be in Blob (`imaging-models`) before the workers start.** Publish with the monorepo's `utilities/publish_resources.py --model <name> --version <v>`. The folders are `hw`, `blank-junk`, `rapidocr`, `docling`, `semantic-model`, `ner`, `page-family`, `encounter`, `continuity`, `sequencing`, `kv-extraction` and `layout_heron`. With `HF_HUB_OFFLINE=1`, a missing folder is not downloaded, so the stage that needs it falls back or runs without its model.
+1. **Every model folder must be in Blob (`imaging-models`) before the workers start** (see [Models](#models-worker-only)). Publish with the monorepo's `utilities/publish_resources.py --model <name> --version <v>`. The folders are `hw`, `blank-junk`, `rapidocr`, `docling`, `semantic-model`, `ner`, `page-family`, `encounter`, `continuity`, `sequencing`, `kv-extraction` and `layout_heron`. With `HF_HUB_OFFLINE=1`, a missing folder is not downloaded, so the stage that needs it falls back or runs without its model.
 2. **Optional: a lighter `Dockerfile.api`.** Making `apps/worker/runner.py` import its stage modules lazily, and moving `STAGE_NAMES` / `resolve_stage` to a light module, would remove opencv, pytesseract, Pillow, numpy and pandas from the API image.
 3. **`CLIENT_VIEW=true` on the UI API** shows the client's copy: Final values only. Set it to `false` for the full review view.
 
