@@ -1,8 +1,8 @@
 # Advantmed Imaging: E2.0 AKS code
 
-The two E2.0 repositories, built from the monorepo `advantmed-imaging-pipeline` (synced on
-2026-11-25; the commit is in `SYNCED_FROM.txt`). The application code is the same as the monorepo's.
-This folder adds only what AKS needs: Dockerfiles, `.env.development` templates and this guide.
+The two E2.0 repositories. The application code is taken unchanged from the monorepo
+`advantmed-imaging-pipeline` (as of 2026-11-25). This repo adds only what AKS needs: Dockerfiles,
+`.env.development` templates and this guide.
 
 | Service | Repo | Type | DNS | Source path | Azure services |
 |---|---|---|---|---|---|
@@ -23,21 +23,9 @@ aipoc-imaging-service/               every backend API and the worker
   requirements-api.txt               slim: orchestrator API
   requirements-basic.txt  requirements-models.txt   full: worker
   Dockerfile.api  Dockerfile.ui-api  Dockerfile.worker
-tools/sync_from_monorepo.sh          refresh the code from the monorepo
 ```
 
 **Database: Cosmos DB only.** Every service sets `DB_BACKEND=cosmos`, and nothing sets `DATABASE_URL`.
-
-## Keeping the code current
-
-```bash
-tools/sync_from_monorepo.sh            # default source: ../advantmed-imaging-pipeline
-```
-
-- The script copies only files that git tracks in the monorepo: application code, canons and requirements. No weights, logs, scratch files or `.env` come across.
-- Each synced folder is mirrored, so a file deleted upstream is deleted here too.
-- It never touches the files this folder owns: `Dockerfile.*`, `.env.development`, `requirements-api.txt` and the READMEs.
-- Code changes are made in the monorepo, then synced. Nothing here is edited by hand except the AKS files.
 
 ## The suggestions, one by one
 
@@ -141,6 +129,90 @@ Disk per pod:
 | ui-api | `GET /api/health` | 200 `{"status":"ok"}`, with no database call |
 | frontend | `GET /healthz` | nginx answers 200 itself, with no backend call |
 | worker | none (no HTTP) | Liveness is the process itself. |
+
+## Run locally
+
+Each image runs as a plain container on a shared Docker network, with no compose. Docker Desktop
+(Mac or Windows) or Docker on Linux is enough. The container names match the AKS service names,
+so the in-cluster URLs in `.env.development` work unchanged.
+
+**1. Settings: one `.env.local` per service** (git-ignored, never committed):
+
+```bash
+cp aipoc-imaging-service/apps/orchestrator_api/.env.development aipoc-imaging-service/apps/orchestrator_api/.env.local
+cp aipoc-imaging-service/apps/review_ui_api/.env.development    aipoc-imaging-service/apps/review_ui_api/.env.local
+cp aipoc-imaging-service/apps/worker/.env.development           aipoc-imaging-service/apps/worker/.env.local
+```
+
+In each `.env.local`:
+- Replace every `#{…}#` and `<…>` with the Dev value.
+- A laptop has no workload identity, so switch to keys:
+  - `COSMOS_AUTH=key` and add `COSMOS_KEY=…`;
+  - `AZURE_STORAGE_AUTH=key` and add `AZURE_STORAGE_ACCOUNT_KEY=…`;
+  - delete the `AZURE_CLIENT_ID` line.
+- **Service Bus: use your own queues** (for example `SERVICEBUS_QUEUE=chart-runs-local`, plus `SERVICEBUS_QUEUE_LARGE` on the orc-api). On the Dev queues, a local worker would take Dev's charts.
+- **ui-api only:**
+  - `ALLOWED_ORIGINS=http://localhost:3001`
+  - `CORE_PIPELINE_URLS=Local=http://ai-poc-img-orc-api:8001`
+  - `LOGIN_USERNAME` / `LOGIN_PASSWORD`: a local sign-in.
+
+The frontend needs no file, because its default `BACKEND_URL` already names the ui-api container.
+
+**2. Build and start** (the worker image is large, so its first build takes a while):
+
+```bash
+docker network create aipoc
+
+cd aipoc-imaging-service
+docker build -f Dockerfile.api    -t ai-poc-img-orc-api .
+docker build -f Dockerfile.ui-api -t ai-poc-img-ui-api .
+docker build -f Dockerfile.worker -t ai-poc-img-worker .
+
+docker run -d --name ai-poc-img-orc-api --network aipoc -p 8001:8001 \
+  --env-file apps/orchestrator_api/.env.local ai-poc-img-orc-api
+docker run -d --name ai-poc-img-ui-api  --network aipoc -p 3000:3000 \
+  --env-file apps/review_ui_api/.env.local ai-poc-img-ui-api
+mkdir -p models
+docker run -d --name ai-poc-img-worker  --network aipoc --stop-timeout 1800 \
+  -v "$PWD/models:/app/core-pipeline/models" \
+  --env-file apps/worker/.env.local ai-poc-img-worker
+
+cd ../aipoc-imaging-frontend
+docker build -t ai-poc-img-frontend .
+docker run -d --name ai-poc-img-frontend --network aipoc -p 3001:3001 ai-poc-img-frontend
+```
+
+Then open <http://localhost:3001>.
+
+**Worker models.** `RESOURCES_FROM_BLOB=true` downloads them into `./models` on the first start (about 5 GB), and later starts reuse them. To use model folders you already have instead, put them in `./models` and set `RESOURCES_FROM_BLOB=false`. On Linux, the container user (uid 10001) must be able to write to `./models`: `sudo chown -R 10001 models`.
+
+**3. Check**
+
+```bash
+curl -fsS localhost:8001/health        # orc-api: what is configured
+curl -fsS localhost:8001/ready         # orc-api: 200 once Cosmos answers
+curl -fsS localhost:3000/api/health    # ui-api
+curl -fsS localhost:3001/healthz       # frontend
+docker logs -f ai-poc-img-worker       # the worker (stdout only)
+```
+
+**Run a chart.** Send it to the local orc-api, with `X-API-Key` set to its `ORCHESTRATOR_API_KEY`:
+
+```bash
+curl -X POST localhost:8001/api/charts/run -H 'Content-Type: application/json' -H "X-API-Key: $KEY" \
+  -d '{"input_type":"blob","container_name":"imaging-pipeline","input_path":"<blob folder>","chart_name":"<chart>"}'
+```
+
+The local worker takes it from your queue and writes the results to the Cosmos database in `.env.local`. To start one from the UI instead, use the Playground (admin).
+
+**Stop / rebuild**
+
+```bash
+docker rm -f ai-poc-img-frontend ai-poc-img-ui-api ai-poc-img-orc-api ai-poc-img-worker
+```
+
+After a code change, rebuild that image and run its `docker run` line again. On stop, the worker
+finishes its current chart first (`--stop-timeout 1800`).
 
 ## For the Helm chart
 
