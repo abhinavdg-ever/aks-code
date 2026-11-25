@@ -21,7 +21,7 @@ aipoc-imaging-service/               every backend API and the worker
   apps/review_ui_api/app/            Review UI API (FastAPI)     (+ requirements.txt, .env.development)
   common/ modules/ resources/        pipeline code and canons, shared by the orchestrator API and the worker
   requirements-api.txt               slim: orchestrator API
-  requirements-basic.txt  requirements-models.txt   full: worker
+  requirements-torch-cpu.txt  requirements-basic.txt  requirements-models.txt   full: worker
   Dockerfile.api  Dockerfile.ui-api  Dockerfile.worker
 ```
 
@@ -34,7 +34,7 @@ aipoc-imaging-service/               every backend API and the worker
 - **Status: done.**
 - `aipoc-imaging-frontend` holds only the UI.
 - The Review UI backend now lives at `aipoc-imaging-service/apps/review_ui_api`, with its own `requirements.txt` and `Dockerfile.ui-api`.
-- It is an internal AKS service. The frontend's nginx proxies `/api/*` to it through `BACKEND_URL`, set to `http://ai-poc-img-ui-api:3000`.
+- It is an internal AKS service. The frontend's nginx proxies `/api/*` to it through `BACKEND_URL` (required; in the cluster `http://ai-poc-img-ui-api:3000`). No URL is baked into any image: every one comes from the environment.
 
 ### 2. Dockerfiles and image size
 
@@ -117,7 +117,12 @@ In each `.env.local`:
   - `CORE_PIPELINE_URLS=Local=http://ai-poc-img-orc-api:8001` (the container name)
   - `LOGIN_USERNAME` / `LOGIN_PASSWORD`: a local sign-in.
 
-The frontend needs no file: the image's default `BACKEND_URL` is the ui-api container name.
+The frontend needs one setting:
+
+```bash
+cp aipoc-imaging-frontend/.env.development aipoc-imaging-frontend/.env.local
+# in it: BACKEND_URL=http://ai-poc-img-ui-api:3000   (the ui-api container name)
+```
 
 **2. Build and start** (the worker image is large, so its first build takes a while):
 
@@ -140,7 +145,8 @@ docker run -d --name ai-poc-img-worker  --network aipoc --stop-timeout 1800 \
 
 cd ../aipoc-imaging-frontend
 docker build -t ai-poc-img-frontend .
-docker run -d --name ai-poc-img-frontend --network aipoc -p 3001:3001 ai-poc-img-frontend
+docker run -d --name ai-poc-img-frontend --network aipoc -p 3001:3001 \
+  --env-file .env.local ai-poc-img-frontend
 ```
 
 Then open <http://localhost:3001>.

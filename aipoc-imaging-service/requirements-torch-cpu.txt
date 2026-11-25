@@ -1,0 +1,5 @@
+# torch for the worker image, CPU-only build: no GPU in the pods, and the default wheel adds about
+# 4-5 GB of CUDA libraries. Installed before requirements-models.txt, whose torch pins it then meets.
+--index-url https://download.pytorch.org/whl/cpu
+torch==2.14.0
+torchvision==0.29.0

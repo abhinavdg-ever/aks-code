@@ -20,8 +20,8 @@ RUN npm run build
 # use runAsNonRoot. It keeps its pid and temp files in /tmp.
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 
-# Set per environment (see .env.development): the Review UI API's in-cluster URL.
-ENV BACKEND_URL=http://ai-poc-img-ui-api:3000
+# BACKEND_URL (required, from the environment: .env.development) is the Review UI API's URL;
+# nginx fills it into this template when the container starts.
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 

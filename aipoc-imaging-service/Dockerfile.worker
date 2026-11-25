@@ -21,10 +21,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app/core-pipeline
-COPY requirements-basic.txt requirements-models.txt ./
-# torch from PyTorch's CPU index first: no GPU in the pods, and the default wheel adds ~4-5 GB of
-# CUDA libraries. The torch==2.14.0 pin in requirements-models.txt is then already met.
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.14.0 torchvision==0.29.0 \
+COPY requirements-torch-cpu.txt requirements-basic.txt requirements-models.txt ./
+# CPU-only torch first (requirements-torch-cpu.txt); requirements-models.txt's torch pins are then met.
+RUN pip install --no-cache-dir -r requirements-torch-cpu.txt \
  && pip install --no-cache-dir -r requirements-basic.txt \
  && pip install --no-cache-dir -r requirements-models.txt
 
