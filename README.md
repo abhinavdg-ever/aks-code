@@ -1,7 +1,8 @@
 # Advantmed Imaging: E2.0 AKS code
 
 The two E2.0 repositories. The application code is taken unchanged from the monorepo
-`advantmed-imaging-pipeline` (as of 2026-11-25). This repo adds only what AKS needs: Dockerfiles,
+`advantmed-imaging-pipeline` (as of 2026-11-25). The one difference is that the
+requirements files leave out the Postgres driver. This repo adds only what AKS needs: Dockerfiles,
 `.env.development` templates and this guide.
 
 | Service | Repo | Type | DNS | Source path | Azure services |
@@ -25,7 +26,16 @@ aipoc-imaging-service/               every backend API and the worker
   Dockerfile.api  Dockerfile.ui-api  Dockerfile.worker
 ```
 
-**Database: Cosmos DB only.** Every service sets `DB_BACKEND=cosmos`, and nothing sets `DATABASE_URL`.
+**Database: Cosmos DB only.** Every service sets `DB_BACKEND=cosmos`, nothing sets `DATABASE_URL`, and no image installs a Postgres driver (`psycopg`). On Cosmos the code never imports it; the monorepo has a test for that.
+
+**Nothing is kept on local disk.** Every image sets `LOCAL_FILES=false`:
+- There are no log, stats or cache files: logs go to stdout, run statistics to Cosmos (`run_usage`).
+- The worker deletes a chart's working folder as soon as that chart finishes, even when it failed.
+- Results live only in Cosmos DB and Blob.
+
+Only two things touch the pod's disk:
+- **While a chart runs**, its page images and the OCR JSON the stages pass along.
+- **The model files** the worker downloads at start.
 
 ## The suggestions, one by one
 
@@ -54,7 +64,7 @@ aipoc-imaging-service/               every backend API and the worker
   - Loaded from Azure Blob at worker start. The container is `imaging-models`, with a `manifest.json` that carries each file's SHA-256 (code in `common/resources.py`). The worker sets `RESOURCES_FROM_BLOB=true`.
   - They are copied into `models/` (about 5 GB; it must be writable), and `HF_HUB_OFFLINE=1` stops any download from Hugging Face.
   - Every model folder has to be published first (open item 1).
-- **Scratch:** set by `DATA_ROOT=/scratch/charts`, on the pod's ephemeral storage.
+- **Scratch:** set by `DATA_ROOT=/scratch/charts`, on the pod's ephemeral storage, and holding only the chart being run (it is deleted when the chart ends).
 - **Logs:** go to stdout only (`LOG_TO_FILE=false`).
 - **No VM addresses:** no `172.20.4.170`, `host.docker.internal` or bind mounts.
   - The Playground calls the orchestrator API at `http://ai-poc-img-orc-api:8001`.
@@ -90,6 +100,37 @@ The full lists are in the four `.env.development` files. Every `#{…}#` token:
 | orc-api | `ServiceBusConnectionString`, `OrchestratorApiKey` | `CosmosEndpoint`, `StorageAccountName`, `WorkloadIdentityClientId` |
 | ui-api | `ReviewUiAuthSecret`, `ReviewUiLoginPassword`, `OrchestratorApiKey` | `CosmosEndpoint`, `StorageAccountName`, `WorkloadIdentityClientId`, `UiOrigin` (the UI's https origin), `CorePipelineUrls` (`Dev=http://ai-poc-img-orc-api:8001`) |
 | worker | `ServiceBusConnectionString`, `DocumentIntelligenceKey`, `OpenAiKey` | `CosmosEndpoint`, `StorageAccountName`, `WorkloadIdentityClientId`, `DocumentIntelligenceEndpoint`, `OpenAiEndpoint`, `OpenAiDeployment` (the LLM is off: `BLANK_JUNK_LLM=false`) |
+
+### (b) Workers
+
+**Yes, two worker deployments of one image:**
+
+| Deployment | Queue | Behaviour | Starting replicas |
+|---|---|---|---|
+| `ai-poc-img-worker` | `chart-runs` | charts up to `LARGE_CHART_PAGES=100` pages | 3 |
+| `ai-poc-img-worker-large` | `chart-runs-large` | its own queue first; when none waits, small charts from `chart-runs` (`SERVICEBUS_QUEUE_SPARE`) | 1 |
+
+- Normal workers never take large charts.
+- Each pod runs one chart at a time.
+- On SIGTERM a pod finishes its current chart first, so give it a long termination grace period (about 30 minutes).
+
+Disk per pod:
+- **Models:** about 5 GB (synced from Blob at start).
+- **Scratch** (`/scratch/charts`): the chart being run (page images, OCR JSON, staging). It grows with page count and is deleted when the chart ends (`LOCAL_FILES=false`), so it only ever holds one chart.
+  - worker: about **20 Gi**
+  - worker-large: about **40 Gi**
+
+  These sizes are estimates; check them on the first real charts.
+- **Memory:** about 10-14 GB per worker pod, because the models are held in RAM.
+
+### (c) Health endpoints
+
+| Service | Liveness / readiness | Notes |
+|---|---|---|
+| orc-api | liveness `GET /health`, readiness `GET /ready` | `/health`: always 200 while serving, lists which pieces are configured, calls nothing over the network. `/ready`: 200 once Cosmos answers, else 503. |
+| ui-api | `GET /api/health` | 200 `{"status":"ok"}`, with no database call |
+| frontend | `GET /healthz` | nginx answers 200 itself, with no backend call |
+| worker | none (no HTTP) | Liveness is the process itself. |
 
 ## Run locally
 
@@ -283,6 +324,7 @@ cd aipoc-imaging-service  && docker build -f Dockerfile.worker -t ai-poc-img-wor
 **Running them:**
 - **Non-root.** Every image sets a numeric `USER`, so `runAsNonRoot: true` works with no `runAsUser` override.
 - **Read-only root filesystem.** If `readOnlyRootFilesystem: true` is set, mount an `emptyDir` at each writable path above. Otherwise nothing needs mounting; worker disk then counts against ephemeral storage, so request it.
+- **Nothing on the node's disk at all.** An `emptyDir` with `medium: Memory` at `/scratch/charts` keeps even the running chart's files in RAM, which costs that much more pod memory. The models folder can be mounted the same way, but that is another 3-5 GB of RAM.
 - **Signals.** Each `CMD` is in exec form, so the process is PID 1 and gets SIGTERM directly.
   - The APIs drain within 30 s.
   - The worker finishes its current chart, hence the long grace period.

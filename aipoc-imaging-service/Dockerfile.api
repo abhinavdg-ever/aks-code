@@ -34,6 +34,7 @@ RUN RUN_MODE=queue LOG_TO_FILE=false python -c "import apps.orchestrator_api.mai
 ENV PYTHONPATH=/app/core-pipeline \
     RUN_MODE=queue \
     LOG_TO_FILE=false \
+    LOCAL_FILES=false \
     API_HOST=0.0.0.0 \
     API_PORT=8001
 
