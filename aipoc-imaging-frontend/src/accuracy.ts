@@ -46,13 +46,13 @@ export const METRICS: {
     id: "member",
     label: "Member Verification",
     binary: true,
-    rule: "Name and DOB: the ground truth (Yes / No / Not Found; blank = Not Found) vs what the pipeline found. Match = both agree, Not Found = Not Found included. Not scored on a page either side calls Blank / Junk or a duplicate (the same pages as DOS and Provider). Member ID is not scored.",
+    rule: "Name and DOB: the ground truth (Yes / No / Not Found; blank = Not Found) vs what the pipeline found. Match = both agree, Not Found = Not Found included. Not scored on a page the ground truth and the pipeline both call Blank / Junk (as Provider). Member ID is not scored.",
   },
   {
     id: "dos",
     label: "DOS",
     binary: true,
-    rule: "Labelled From / To equal the Final or Extracted DOS = Match. Not Found = Not Found is a Match (no label and no pipeline date). Not scored on a page either side calls Blank / Junk or a duplicate (the same pages as Member and Provider).",
+    rule: "Labelled From / To equal the Final or Extracted DOS = Match. Not Found = Not Found is a Match (no label and no pipeline date). Not scored on a page either side calls Blank / Junk or a duplicate.",
   },
   {
     id: "blankJunk",
@@ -63,7 +63,7 @@ export const METRICS: {
   {
     id: "pageType",
     label: "Page Type",
-    rule: "The client label mapped to our L1 > L2 > L3. Match = our Final or Extracted path starts with it; Partial (0.5) = same L1 or a listed neighbour. A page Blank / Junk or Duplicate = Yes (not Partial) on both sides is a Match whatever its type; on one side only, No Match.",
+    rule: "The client label mapped to our L1 > L2 > L3. Match = our Final or Extracted path starts with it; Partial (0.5) = same L1 or a listed neighbour. A page Blank / Junk or Duplicate = Yes (not Partial) on both sides is a Match whatever its type; Blank / Junk on one side only, No Match. A pipeline duplicate carries its original page's type and is scored on it.",
   },
   {
     id: "codeable",
@@ -76,7 +76,7 @@ export const METRICS: {
     id: "signature",
     label: "Provider Signature",
     binary: true,
-    rule: "Provider Signature Yes / No (blank = No) equals whether the pipeline found a signature. Cred. M: of the pages whose ground truth has credentials, those sharing at least one with the pipeline. Not scored on a page either side calls Blank / Junk or a duplicate (the same pages as Member and DOS).",
+    rule: "Provider Signature Yes / No (blank = No) equals whether the pipeline found a signature. Cred. M: of the pages whose ground truth has credentials, those sharing at least one with the pipeline. Not scored on a page the ground truth and the pipeline both call Blank / Junk (as Member).",
   },
   {
     id: "orientation",
@@ -198,9 +198,19 @@ function emptyExtra(): ExtraCounts {
 }
 
 /** A ground-truth Is Duplicate as yes / partial / no. */
-/** 2026-11-14 (user): Member, Provider Signature / Credentials and DOS are scored on the same
- * pages: not on a page either side calls Blank / Junk, or a duplicate (Yes or Partial). */
+/** 2026-11-29 (user): Member and Provider Signature / Credentials are not scored only on a page
+ * the ground truth and the pipeline BOTH call Blank / Junk; a page one side calls Blank / Junk, and
+ * a duplicate, is scored (2026-11-14: either side, or a duplicate). */
 export function notScoredForPeople(page: ImagingPageResult): boolean {
+  const gt = page.groundTruth;
+  const pipelineBlankJunk = page.isDuplicate !== true && (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
+  const gtBlankJunk = gt ? (blankJunkTruth(gt) ?? "").toLowerCase().startsWith("yes") : false;
+  return pipelineBlankJunk && gtBlankJunk;
+}
+
+/** DOS (2026-11-14, user, unchanged): not scored on a page either side calls Blank / Junk, or a
+ * duplicate (Yes or Partial). */
+export function notScoredForDos(page: ImagingPageResult): boolean {
   const gt = page.groundTruth;
   const pipelineBlankJunk = page.isDuplicate !== true && (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
   const gtBlankJunk = gt ? (blankJunkTruth(gt) ?? "").toLowerCase().startsWith("yes") : false;
@@ -211,14 +221,19 @@ export function notScoredForPeople(page: ImagingPageResult): boolean {
 
 /** Page Type (2026-11-16, user): a page Blank / Junk = Yes or Duplicate = Yes (not Partial) on
  * both sides is a Match whatever type each gives (a Blank / Junk page keeps its type, e.g.
- * Letter/Fax; a duplicate shows Not Found); on one side only, a No Match. */
+ * Letter/Fax); on one side only, a No Match. Since 2026-11-29 the pipeline's duplicate shows its
+ * original's type and is scored on it unless the ground truth calls it a duplicate too. */
 export function pageTypeOut(page: ImagingPageResult): { gt: boolean; pipeline: boolean } {
   const gt = page.groundTruth;
   const gtBlankJunk = gt ? (blankJunkTruth(gt) ?? "").toLowerCase().startsWith("yes") : false;
   const pipelineBlankJunk = (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
+  const gtOut = gtBlankJunk || gtDuplicate(gt?.isDuplicate) === "yes";
+  // 2026-11-29 (user): the pipeline's duplicate carries its original's Page Type (Extracted and
+  // Final) and is scored on it against a typed ground-truth page; it is "out" only where the
+  // ground truth leaves the page out too (Blank / Junk or Duplicate: a Match whatever the type).
   return {
-    gt: gtBlankJunk || gtDuplicate(gt?.isDuplicate) === "yes",
-    pipeline: pipelineBlankJunk || page.isDuplicate === true,
+    gt: gtOut,
+    pipeline: pipelineBlankJunk || (page.isDuplicate === true && gtOut),
   };
 }
 
@@ -549,7 +564,7 @@ function memberCall(
     return t === "skipped" || t === null ? "not_found" : t;
   };
   const truth = [side(gt?.memberName), side(gt?.memberDob)];
-  // 2026-11-14 (user): not scored on a page both call Blank / Junk, or a duplicate.
+  // 2026-11-29 (user): not scored only on a page both sides call Blank / Junk.
   if (gt && notScoredForPeople(page)) {
     return { expected: [false, false], predicted: [false, false], verdict: null, excluded: true, cells: [] };
   }
@@ -782,8 +797,8 @@ function pageScores(
       { expected: false, predicted: extractedDated && pipelineDated, verdict: extractedDated && pipelineDated ? "no" : "yes" };
   // 2026-11-14 (user): DOS is not scored on a Blank / Junk page (either side), as the page
   // view shows no mark there.
-  // The same pages as Member and Provider (notScoredForPeople).
-  const dosSkipped = Boolean(page.groundTruth) && notScoredForPeople(page);
+  // Either side Blank / Junk, or a duplicate (notScoredForDos; Member / Provider: both sides only).
+  const dosSkipped = Boolean(page.groundTruth) && notScoredForDos(page);
   const dos = dosSkipped ? null : dosCall.verdict;
   // Duplicate (2026-11-14, user): Yes and Partial are both a duplicate.
   const dupTruth = gtDuplicate(page.groundTruth?.isDuplicate);
