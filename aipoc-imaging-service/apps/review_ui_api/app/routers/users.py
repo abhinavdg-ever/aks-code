@@ -70,7 +70,7 @@ def list_users(
 ) -> list[dict]:
     """Admins only: every user (no password hashes)."""
     _admin_with_db(user, settings)
-    return _user_call(user_admin.list_users, settings.database_url, settings.db_schema)
+    return _user_call(user_admin.list_users)
 
 
 @router.post("/users", status_code=201)
@@ -82,7 +82,7 @@ def create_user(
     """Admins only: a new user. 409 when the username is already taken."""
     admin = _admin_with_db(user, settings)
     created = _user_call(
-        user_admin.create_user, settings.database_url, settings.db_schema,
+        user_admin.create_user, 
         username=body.username, name=body.name, password=body.password, role=body.role,
     )
     logger.info("user %s (%s) created by %s", created["username"], created["role"], admin.username)
@@ -98,7 +98,7 @@ def reset_user_password(
     """Admins only: a new password for an existing user. 404 when there is none."""
     admin = _admin_with_db(user, settings)
     changed = _user_call(
-        user_admin.reset_password, settings.database_url, settings.db_schema,
+        user_admin.reset_password, 
         username=body.username, password=body.password,
     )
     logger.info("password of %s reset by %s", changed["username"], admin.username)

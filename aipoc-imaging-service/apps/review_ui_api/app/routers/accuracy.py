@@ -5,7 +5,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.core.config import Settings, get_settings
 from app.core.schemas import AccuracyReportResponse
 from app.services.backend import NotOnCosmos, store_usable
-from app.services.chart_run_batch import database_url_usable
 from app.services.accuracy_cache import load_report
 from app.services.ground_truth import GroundTruthSource
 from app.routers.deps import _admin_with_db, current_user
@@ -26,7 +25,7 @@ def get_accuracy(
 ) -> AccuracyReportResponse:
     """Saved scores. A chart whose results changed comes back unscored, with a slim document.
     Reused for up to a minute (see accuracy_cache.REPORT_TTL_SEC) unless ``refresh``."""
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         raise HTTPException(status_code=503, detail="Database is not configured")
     try:
         report = load_report(settings, ground_truth, fresh=refresh)
@@ -41,14 +40,14 @@ def get_accuracy(
 
 
 def _calibration(settings: Settings, fresh: bool = False) -> dict:
-    """The Page Type / Codability confidence curves; {} without a store (raw values). Postgres, or
-    Cosmos on DB_BACKEND=cosmos (2026-11-25)."""
+    """The Page Type / Codability confidence curves; {} without a store (raw values). From
+    Cosmos (2026-11-25)."""
     from app.services import confidence_calibration
     from app.services.backend import store_usable
 
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         return {}
-    return confidence_calibration.load(settings.database_url, settings.db_schema, fresh=fresh)
+    return confidence_calibration.load(fresh=fresh)
 
 
 @router.get("/accuracy/calibration")
@@ -75,8 +74,7 @@ def put_calibration(body: CalibrationRequest, user=Depends(current_user),
 
     admin = _admin_with_db(user, settings, "calibrate confidence", "Calibration is kept")
     try:
-        table = confidence_calibration.save(settings.database_url, settings.db_schema,
-                                            {k: v.model_dump() for k, v in body.features.items()}, admin.id)
+        table = confidence_calibration.save({k: v.model_dump() for k, v in body.features.items()}, admin.id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     clear_report_cache()
@@ -136,7 +134,7 @@ def build_xlsx(sheets: list[XlsxSheet]) -> bytes:
             longest = max([len(str(title))] + [len(str(r[i - 1])) for r in sheet.rows[:500] if len(r) >= i])
             ws.column_dimensions[get_column_letter(i)].width = min(60, max(8, longest + 2))
     out = io.BytesIO()
-    book.save(out)
+    book.save()
     return out.getvalue()
 
 

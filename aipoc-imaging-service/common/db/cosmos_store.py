@@ -1,4 +1,4 @@
-"""Cosmos DB (NoSQL) backend for the storage layer (2026-11-07, user: Postgres -> Cosmos).
+"""Cosmos DB (NoSQL) backend for the storage layer (2026-11-07, user).
 
 ``CosmosStore`` is ``MemoryStore`` with persistence: the same 69 methods and the same
 behaviour (the tests cover MemoryStore), plus
@@ -32,7 +32,6 @@ import logging
 import os
 import threading
 import uuid
-from pathlib import Path
 from typing import Any, Callable, Optional
 
 from common.db.memory_store import MemoryStore
@@ -59,7 +58,7 @@ PAGE_FIELDS = {
 TUPLE_FIELDS = {"ocr": "ocr", "blank_junk": "blank_junk", "page_stages": "stages"}
 
 # 2026-11-14 (user): a page doc's imaging_final uses the ground truth's field names where they
-# mean the same thing (Postgres keeps its own). review-ui app/store/cosmos/final_names.py has the
+# mean the same thing (the schema keeps its own). review-ui app/store/cosmos/final_names.py has the
 # same table; tests/test_cosmos_sync.py keeps them equal. Page type / encounter type keep theirs.
 FINAL_TO_COSMOS = {
     "handwritten_area_pct": "handwritten_pct",
@@ -82,7 +81,7 @@ def final_to_cosmos(row: Any) -> Any:
 
 
 def final_from_cosmos(row: Any) -> Any:
-    """Back to Postgres names; a document written before the rename passes through."""
+    """Back to the schema's column names; a document written before the rename passes through."""
     if not isinstance(row, dict):
         return row
     return {COSMOS_TO_FINAL.get(k, k) if k not in FINAL_TO_COSMOS else k: v for k, v in row.items()}
@@ -452,152 +451,6 @@ def get_cosmos_store() -> CosmosStore:
             _STORE = CosmosStore(_containers())
             logger.info("storage: Cosmos database %s", os.environ.get("COSMOS_DATABASE") or "imaging")
         return _STORE
-
-
-# ---------------------------------------------------------------------------
-# DB_BACKEND=both: Postgres is the source of truth, every write is copied to Cosmos
-# ---------------------------------------------------------------------------
-
-class MirrorStore(CosmosStore):
-    """A CosmosStore that takes its ids from Postgres. ``mirror()`` is called after each
-    Postgres write with that write's result; a chart Cosmos has not seen is first copied
-    from Postgres (chart row and page rows)."""
-
-    name = "cosmos-mirror"
-
-    def _adopt_chart(self, row: dict[str, Any]) -> None:
-        with self._lock:
-            cid = int(row["id"])
-            self.charts[cid] = _json(row)
-            self.charts_by_name[row["chart_name"]] = cid
-            self._name_by_id[cid] = row["chart_name"]
-            self._loaded.add(row["chart_name"])
-
-    def _adopt_pages(self, rows: list[dict[str, Any]]) -> None:
-        with self._lock:
-            for row in rows:
-                pid, cid = int(row["id"]), int(row["chart_id"])
-                self.pages[pid] = _json(row)
-                ids = self.pages_by_chart.setdefault(cid, [])
-                if pid not in ids:
-                    ids.append(pid)
-
-    def seed_from_postgres(self, conn: Any, chart_id: Optional[int]) -> Optional[str]:
-        """Make sure Cosmos has this chart: from the cache, from Cosmos, else from Postgres."""
-        if chart_id is None:
-            return None
-        name = self._chart_name_for_id(chart_id)
-        if name:
-            self.load_chart(name)
-            if int(chart_id) in self.charts:
-                return name
-        from common.db import get_chart, list_pages
-
-        row = get_chart(conn, int(chart_id))
-        if row is None:
-            return None
-        self._adopt_chart(row)
-        self._adopt_pages(list_pages(conn, int(chart_id)))
-        self.flush_chart(row["chart_name"])
-        return row["chart_name"]
-
-    def mirror(self, name: str, conn: Any, args: tuple, kwargs: dict, result: Any) -> None:
-        if name == "upsert_chart" and isinstance(result, dict):
-            self.load_chart(result["chart_name"])
-            self._adopt_chart(result)
-            self.flush_chart(result["chart_name"])
-            return
-        chart_id = kwargs.get("chart_id", args[0] if args and isinstance(args[0], int) else None)
-        chart_name = self.seed_from_postgres(conn, chart_id) if chart_id is not None else None
-        if name == "upsert_pages" and isinstance(result, list):
-            self._adopt_pages(result)
-            if chart_name:
-                self.flush_chart(chart_name)
-            return
-        if name == "create_job" and result is not None:
-            with self._lock:
-                fields = {k: v for k, v in kwargs.items()}
-                self.jobs[int(result)] = _json({"id": int(result), **fields, "status": kwargs.get("status", "queued")})
-            self._flush_job(int(result))
-            return
-        method = getattr(self, name, None)
-        if method is None:
-            return
-        method(*args, **kwargs)
-
-
-_MIRROR: Optional[MirrorStore] = None
-_MIRROR_FAILURES = 0
-
-
-def mirror_write(name: str, conn: Any, args: tuple, kwargs: dict, result: Any) -> None:
-    """Copy one Postgres write to Cosmos. Never raises: a failure is logged and counted."""
-    global _MIRROR, _MIRROR_FAILURES
-    if not name.startswith(WRITE_PREFIXES):
-        return
-    try:
-        with _STORE_LOCK:
-            if _MIRROR is None:
-                _MIRROR = MirrorStore(_containers())
-        _MIRROR.mirror(name, conn, args, kwargs, result)
-    except Exception as exc:  # noqa: BLE001 - the Postgres run must not fail on the copy
-        _MIRROR_FAILURES += 1
-        logger.warning("DB_BACKEND=both: Cosmos copy of %s failed (%d so far): %s",
-                       name, _MIRROR_FAILURES, str(exc).splitlines()[0][:200])
-        record_mirror_failure(name, conn, args, kwargs)
-
-
-def mirror_failures() -> int:
-    return _MIRROR_FAILURES
-
-
-# 2026-11-14 (user): a failed copy is remembered, so the next incremental sync
-# (utilities/migrate_postgres_to_cosmos.py --since-last) copies that chart again. One line per
-# failure in the log folder: "<UTC time>\t<chart name, or ?>\t<write>". The log purge keeps it.
-MIRROR_FAILED_FILE = "cosmos_mirror_failed.tsv"
-_FAILED_LOCK = threading.Lock()
-
-
-def mirror_failed_path() -> "Path":
-    from common.logging_setup import resolve_log_dir
-
-    return resolve_log_dir() / MIRROR_FAILED_FILE
-
-
-def _failed_chart_name(conn: Any, args: tuple, kwargs: dict) -> str:
-    """The chart a failed write belonged to, from its arguments; '?' when unknown."""
-    if kwargs.get("chart_name"):
-        return str(kwargs["chart_name"])
-    lookups = []
-    chart_id = kwargs.get("chart_id", args[0] if args and isinstance(args[0], int) and not isinstance(args[0], bool) else None)
-    if chart_id is not None:
-        lookups.append(("SELECT chart_name FROM chart_list WHERE id = %s", chart_id))
-    page_id = kwargs.get("page_id") or next(iter(kwargs.get("page_ids") or []), None)
-    if page_id is not None:
-        lookups.append(("SELECT c.chart_name FROM page_list p JOIN chart_list c ON c.id = p.chart_id WHERE p.id = %s", page_id))
-    for sql, value in lookups:
-        try:
-            row = conn.execute(sql, (value,)).fetchone()
-        except Exception:  # noqa: BLE001
-            return "?"
-        if row:
-            return str(row["chart_name"] if isinstance(row, dict) else row[0])
-    return "?"
-
-
-def record_mirror_failure(name: str, conn: Any, args: tuple, kwargs: dict) -> None:
-    """Append one failed copy to the failed list. Never raises."""
-    from datetime import datetime, timezone
-
-    try:
-        chart = _failed_chart_name(conn, args, kwargs)
-        path = mirror_failed_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        line = f"{datetime.now(timezone.utc).isoformat(timespec='seconds')}\t{chart}\t{name}\n"
-        with _FAILED_LOCK, open(path, "a", encoding="utf-8") as fh:
-            fh.write(line)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("DB_BACKEND=both: could not record the failed copy of %s: %s", name, exc)
 
 
 def _containers() -> dict[str, Any]:

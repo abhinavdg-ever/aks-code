@@ -15,8 +15,6 @@ from pathlib import Path
 from typing import Optional
 
 from app.services import backend
-from app.services.chart_run_batch import db_lookup_enabled
-from app.services.db import connection
 from app.services.metadata_csv import _index_metadata
 
 logger = logging.getLogger("review_ui.chart_metadata")
@@ -36,48 +34,14 @@ def _key(header: str) -> str:
     return re.sub(r"[\s_\-]", "", header or "").casefold()
 
 
-def fetch_db_chart_metadata(database_url: str, *, db_schema: str = "public") -> dict[str, ChartMetadata]:
+def fetch_db_chart_metadata() -> dict[str, ChartMetadata]:
     """record_id -> fields from manifest_member_list; {} when the columns are not there yet."""
-    if backend.reads_cosmos():
-        return cosmos_chart_metadata()
-    if not db_lookup_enabled(database_url, db_schema):
-        return {}
-    try:
-        with connection(database_url, db_schema) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT DISTINCT ON (record_id) record_id, j ->> 'source_name',
-                           j ->> 'measure', j ->> 'rr_method', j ->> 'project_scope'
-                      FROM (SELECT id, record_id, to_jsonb(m) AS j FROM manifest_member_list m) rows
-                     -- Read through to_jsonb so a database without a column (before
-                     -- schema/migrations/2026-10-19.sql, or project_scope before 2026-10-21)
-                     -- answers NULL for it instead of failing the whole lookup.
-                     WHERE COALESCE(j ->> 'source_name', j ->> 'measure', j ->> 'rr_method',
-                                    j ->> 'project_scope') IS NOT NULL
-                     ORDER BY record_id, id
-                    """
-                )
-                rows = cur.fetchall()
-    except Exception as exc:
-        # No manifest_member_list at all, or the database is unreachable.
-        logger.warning("manifest metadata lookup failed: %s", exc)
-        return {}
-    return {
-        str(rid): {
-            "source_name": _text(source),
-            "measure": _text(measure),
-            "rr_method": _text(method),
-            "project_scope": _text(scope),
-        }
-        for rid, source, measure, method, scope in rows
-        if rid
-    }
+    return cosmos_chart_metadata()
 
 
 def cosmos_chart_metadata() -> dict[str, ChartMetadata]:
     """record_id -> fields from the manifest documents: the record's lowest-id member with
-    any of them, as the Postgres DISTINCT ON (record_id) ... ORDER BY record_id, id. One
+    any of them, as a DISTINCT ON (record_id) ... ORDER BY record_id, id. One
     cross-partition query (four fields per manifest doc)."""
     try:
         rows = backend.cosmos().manifest_metadata()
@@ -114,19 +78,16 @@ def csv_chart_metadata(metadata_dir: Path | None) -> dict[str, ChartMetadata]:
 
 
 def chart_metadata_map(
-    database_url: str | None,
     *,
-    db_schema: str = "public",
     metadata_dir: Path | None = None,
 ) -> dict[str, ChartMetadata]:
     """The database wins per field; the CSVs fill gaps."""
     merged = csv_chart_metadata(metadata_dir)
-    if database_url or backend.reads_cosmos():
-        for rid, values in fetch_db_chart_metadata(database_url, db_schema=db_schema).items():
-            row = merged.setdefault(rid, {name: None for name in FIELDS})
-            for name, value in values.items():
-                if value:
-                    row[name] = value
+    for rid, values in fetch_db_chart_metadata().items():
+        row = merged.setdefault(rid, {name: None for name in FIELDS})
+        for name, value in values.items():
+            if value:
+                row[name] = value
     return merged
 
 
@@ -135,41 +96,14 @@ def _text(value: object) -> Optional[str]:
     return text or None
 
 
-_CHART_FACTS_SQL = """
-SELECT to_jsonb(c) ->> 'chart_cluster',
-       (SELECT to_jsonb(m) FROM manifest_member_list m
-         WHERE m.record_id = c.chart_name
-           AND COALESCE(to_jsonb(m) ->> 'source_name', to_jsonb(m) ->> 'measure',
-                        to_jsonb(m) ->> 'rr_method', to_jsonb(m) ->> 'project_scope') IS NOT NULL
-         ORDER BY m.id LIMIT 1)
-  FROM chart_list c
- WHERE c.chart_name = %s
-"""
-
-
-def chart_facts(database_url: str | None, chart: str, *, db_schema: str = "public",
+def chart_facts(chart: str, *, 
                 metadata_dir: Path | None = None) -> dict[str, Optional[str]]:
     """One chart's cluster (chart_list.chart_cluster) and Scope / Source / Measure / Retrieval
     (its first manifest_member_list row with any, the metadata CSVs filling gaps), for the
     chart's Analysis card (2026-11-19, user). Missing values are left out."""
     out: dict[str, Optional[str]] = {}
-    if backend.reads_cosmos():
-        # The cluster comes with the chart's own document (CosmosFolderRepository.get_folder).
-        out.update(cosmos_chart_metadata().get(chart) or {})
-    elif database_url and db_lookup_enabled(database_url, db_schema):
-        try:
-            with connection(database_url, db_schema) as conn, conn.cursor() as cur:
-                cur.execute(_CHART_FACTS_SQL, (chart,))
-                found = cur.fetchone()
-        except Exception as exc:
-            logger.warning("chart facts lookup failed for a chart: %s", type(exc).__name__)
-            found = None
-        if found:
-            cluster, manifest = found
-            out["chart_cluster"] = _text(cluster)
-            manifest = manifest or {}
-            for name in FIELDS:
-                out[name] = _text(manifest.get(name))
+    # The cluster comes with the chart's own document (CosmosFolderRepository.get_folder).
+    out.update(cosmos_chart_metadata().get(chart) or {})
     for name, value in (csv_chart_metadata(metadata_dir).get(chart) or {}).items():
         if value and not out.get(name):
             out[name] = value

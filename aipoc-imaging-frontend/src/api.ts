@@ -1,4 +1,3 @@
-import { dbChoiceHeader, type DbBackendInfo } from "./dbBackend";
 import { groundTruthQuery, readGroundTruthSource } from "./groundTruthSource";
 import { readSession, type Session } from "./session";
 import { setCalibration, type Calibration } from "./confidenceLevel";
@@ -197,6 +196,14 @@ export type ImagingPageResult = {
   pageQualityTag?: string | null;
   /** The OCR match rate the routing ended on, 0-1 (2026-11-19, user). */
   ocrMatchRate?: number | null;
+  /** Readability (2026-11-28, user; was Visibility): is_readable, and why not. */
+  isReadable?: boolean | null;
+  /** Readability v2 (2026-11-28): the rule (R0 = blank page, Not Applicable), score, confidence, review. */
+  readabilityRule?: string | null;
+  readabilityScore?: number | null;
+  readabilityConfidence?: number | null;
+  readabilityReview?: boolean | null;
+  readabilityWhy?: string | null;
   pageQualityConfidence: number | null;
   /** Encounter classification — logic TBD; UI shows Yet to Process when absent. */
   encounterType?: string | null;
@@ -437,11 +444,6 @@ export function formatBatchLabel(raw: string | null | undefined): string {
   return m ? `Batch ${m[1]}` : s;
 }
 
-/** The admin store switch: what this deployment can use and what it is on (dbBackend.ts). */
-export function fetchDbBackendInfo(): Promise<DbBackendInfo> {
-  return api("/api/db-backend");
-}
-
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   // Every request carries the signed-in user, so a ground-truth save records who made it.
   const token = readSession()?.token;
@@ -450,8 +452,6 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      // An admin's Postgres / Cosmos choice (ignored by the backend for anyone else).
-      ...dbChoiceHeader(),
       ...init?.headers,
     },
   });

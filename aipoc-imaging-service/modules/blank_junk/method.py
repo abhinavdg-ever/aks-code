@@ -63,10 +63,17 @@ weight continuity reads for junk runs, so no decision changes. Thresholds live i
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Optional
 
-from card_rules import detect as detect_card
+# card_rules / classify live beside this file and are imported by bare name (stage.py puts this
+# folder on sys.path); importing method first must work too.
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from card_rules import detect as detect_card  # noqa: E402
 from classify import (
     CODE_BLANK,
     CODE_CARDS,
@@ -79,6 +86,9 @@ from classify import (
     CODE_RECORD_REQUEST,
 )
 from apps.worker.stages._support import FINAL_JUNK, INVOICE_MARK, INVOICE_PAGE_SUBTYPE, INVOICE_PAGE_TYPE, is_invoice_page  # noqa: F401
+from apps.worker.stages._support import (  # noqa: F401
+    SIGNATURE_LOG_MARK, SIGNATURE_LOG_MIN_HW_PCT, SIGNATURE_LOG_PAGE_SUBTYPE, SIGNATURE_LOG_PAGE_TYPE,
+)
 from modules import confidence as conf
 from modules.canon_store import CANON_DIR, CanonFile
 
@@ -482,6 +492,12 @@ class PageInputs:
     document_type: str = ""  # page-tag model: printed / handwritten / form / visual / ...
     page_tags: bool = False  # the page-tag model wrote document_type
     hw_area_pct: Optional[float] = None
+    # Blank / Junk v2 (2026-11-28, user; docs/specials/BLANK_JUNK_V2_LOGIC.md): "v1" today's chain,
+    # "v2" the route + four-tier ladder. stage.py sets it from BLANK_JUNK_LOGIC (shadow runs both).
+    logic: str = "v1"
+    # Pass 1 (2026-11-28, user): the page image measured for EB -- {"top": text lines in the header
+    # band, "bottom": in the footer band, "body_ink": ink between them}; None when not measured.
+    edge_lines: Optional[dict[str, Any]] = None
     signed: bool = False  # Electronic Signature present (kv_extract, provider_signature.csv)
     # kv_extract found the member's name on the page (extraction.json "name"): the card rule's name.
     member_name_found: bool = False
@@ -710,6 +726,132 @@ def header_only(inputs: PageInputs) -> bool:
     return inputs.content_bottom <= float(canon().raw["zones"]["header_band"])
 
 
+EDGE_BLANK_MAX_TEXT_LINES = 4  # EB: Tesseract lines (a header may break in two); the image decides
+
+
+def edge_line_blank(inputs: "PageInputs", text: str) -> Optional[str]:
+    """EB (2026-11-28, user): the page image has at most one text line in the header band and at
+    most one in the footer band, at least one in all, no ink between them, the Tesseract text is a
+    few lines at most and names no credential. Returns a short description, else None."""
+    edge = inputs.edge_lines or {}
+    if not edge or edge.get("body_ink") is not False:
+        return None
+    top, bottom = int(edge.get("top") or 0), int(edge.get("bottom") or 0)
+    if top > 1 or bottom > 1 or top + bottom == 0:
+        return None
+    lines = [line for line in (text or "").splitlines() if line.strip()]
+    if len(lines) > EDGE_BLANK_MAX_TEXT_LINES or CREDENTIAL.search(text or ""):
+        return None
+    return f"{top} line at the top, {bottom} at the bottom, nothing between"
+
+
+SIGNATURE_LOG = re.compile(r"(?<![A-Za-z])signature\s*logs?(?![A-Za-z])", re.IGNORECASE)
+SIGNATURE_LOG_TOP_LINES = 8  # the header: the page's first non-empty lines
+
+
+def signature_log_header(text: str, headings: Any = ()) -> Optional[str]:
+    """The "Signature Log" header (a section header, or one of the page's first lines), else None."""
+    for heading in headings or ():
+        if SIGNATURE_LOG.search(str(heading or "")):
+            return str(heading).strip()
+    top = [line.strip() for line in (text or "").splitlines() if line.strip()][:SIGNATURE_LOG_TOP_LINES]
+    return next((line for line in top if SIGNATURE_LOG.search(line)), None)
+
+
+def signature_log_kept(inputs: "PageInputs") -> Optional[str]:
+    """2026-11-28 (user): why the page is a filled Signature Log -- its header says Signature Log
+    and its handwriting is Medium or High (>= SIGNATURE_LOG_MIN_HW_PCT) -- else None. An empty
+    log (Low / Negligible handwriting) is left to the other rules."""
+    if inputs.hw_area_pct is None or inputs.hw_area_pct < SIGNATURE_LOG_MIN_HW_PCT:
+        return None
+    header = signature_log_header(inputs.text, inputs.headings)
+    if header is None:
+        return None
+    return f"'{header[:60]}' header, {inputs.hw_area_pct:g}% handwritten >= {SIGNATURE_LOG_MIN_HW_PCT:g}%"
+
+
+def _line_snip(line: str, size: int = 80) -> str:
+    line = " ".join((line or "").split())
+    return line if len(line) <= size else line[: size - 1] + "…"
+
+
+def page_stats(inputs: PageInputs, text: str, words: int, chars: int, visual: bool) -> dict[str, Any]:
+    """The page's numbers for blank_junk.json (2026-11-28, user): ink, text, its first and last
+    lines, handwriting, page type, signature / provider."""
+    lines = [line for line in (text or "").splitlines() if line.strip()]
+    return {
+        "document_type": inputs.document_type or None,
+        "visual": visual,
+        "handwritten_area_pct": inputs.hw_area_pct,
+        "ink": {
+            "no_ink": inputs.no_ink,
+            "body_ink": inputs.body_ink,
+            "body_ink_fraction": inputs.body_ink_fraction,
+            "edge_lines": inputs.edge_lines,
+        },
+        "text": {
+            "characters": chars,
+            "words": words,
+            "lines": len(lines),
+            "text_area_pct": None if inputs.text_area is None else round(100 * float(inputs.text_area), 1),
+            "content_ends_at_pct": None if inputs.content_bottom is None else round(100 * float(inputs.content_bottom), 1),
+            "first_line": _line_snip(lines[0]) if lines else "",
+            "last_line": _line_snip(lines[-1]) if lines else "",
+            "headings": list(inputs.headings or ())[:10],
+        },
+        "signed": inputs.signed,
+        "neighbour_signed": inputs.neighbour_signed,
+        "provider": inputs.provider,
+        "member_name_found": inputs.member_name_found,
+        "ocr_match_rate": inputs.ocr_match_rate,
+    }
+
+
+# 2026-11-28 (user): the checks by ID, grouped and routed. Pass 1: R1 Blank, R2 Junk, R0. Pass 2:
+# Common (R1a-c, R1e-f / R2 again on handwritten / Low pages, R3 Signature Log, R4 hard junk), then ONE route --
+# Short (S1-S15), Visual (V1-V2) or General (G1-G8) -- and Others (O1-O4) where a route did not decide.
+CHECK_NAMES = {
+    "R1a": "no ink", "R1b": "stage-1 blank, no text", "R1c": "no text", "R1d": "one line at the top / bottom",
+    "R1e": "the word 'blank'", "R1f": "'intentionally left blank'",
+    "R2a": "cover mark", "R2b": "End of Report", "R2c": "tiny page",
+    "R0": "no pass-1 rule: pass 2 decides",
+    "R3": "Signature Log",
+    "R4a": "Financials heading", "R4b": "retrieval cover sheet", "R4c": "model p(blank) > 98%",
+    "R4d": "contents page", "R4e": "fax cover sheet",
+    "S": "short page: the Short route",
+    "S1": "document cover sheet", "S2": "End of Report", "S3": "next-page pointer",
+    "S4": "header / footer only, 1-2 lines (Blank)", "S5": "running header / footer only",
+    "S6": "every line on a neighbour", "S7": "carries the previous section", "S8": "carries a signature",
+    "S9": "note header + words", "S10": "fax routing", "S11": "signature / provider of its own",
+    "S12": "measurements / doses", "S13": "same words as a neighbour", "S14": "words of its own",
+    "S15": "5+ own words: to the model",
+    "V1": "card", "V2": "visual, under 20 words: keep",
+    "G1": "card (visual-typed page or strong evidence)", "G2": "handwriting > 30%", "G3": "signature",
+    "G4": "lab result", "G5": "medication list", "G6": "clinical content", "G7": "card", "G8": "fax header, unsigned",
+    "O1": "model classifier", "O2": "invoice kept (Page Type Invoice)", "O3": "model p(keep) >= 99% veto",
+    "O4": "LLM judge",
+}
+PASS1_CHECKS = ("R1a", "R1b", "R1c", "R1d", "R1e", "R1f", "R2a", "R2b", "R2c", "R0")
+PASS2_COMMON = ("R1a", "R1b", "R1c", "R1d", "R1e", "R1f", "R2a", "R2b", "R2c", "R3", "R4a", "R4b", "R4c", "R4d", "R4e")
+PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"),
+                "others": ("O1",)}
+PASS2_CHECKS = (PASS2_COMMON + PASS2_ROUTES["short"] + PASS2_ROUTES["visual"] + PASS2_ROUTES["general"]
+                + PASS2_ROUTES["others"])
+SHORT_CHECKS = tuple(f"S{i}" for i in range(1, 16))
+# Old tags (still passed to ``ruled`` for the strength) -> the ID shown when no step is open.
+RULE_IDS = {"KEEP99": "O3", "LLM": "O4", "INVOICE": "O2", "R5": "O1"}
+KEEP99_ID = "O3"
+INVOICE_ID = "O2"
+LLM_ID = "O4"
+# The short page's old names -> IDs (stage.short_verdict).
+SHORT_IDS = {"SC": "S1", "SE": "S2", "SN": "S3", "SB": "S4", "SH": "S5", "SR": "S6", "S1": "S7", "S1S": "S8",
+             "S2": "S9", "SF": "S10", "S3": "S11", "S4": "S12", "S5": "S13", "S6": "S14", "S7": "S15"}
+
+
+def check_label(check_id: str) -> str:
+    return f"{check_id} {CHECK_NAMES.get(check_id, '')}".strip()
+
+
 def decide(inputs: PageInputs) -> Verdict:
     """The page's verdict (2026-11-04, user: the simplified ladder; first rule that fires wins).
 
@@ -738,6 +880,7 @@ def decide(inputs: PageInputs) -> Verdict:
     p_keep = float(bert["p_keep"]) if bert else None
     p_blank = float(bert.get("p_blank") or 0.0) if bert else None
     service = (bert or {}).get("service")
+    v2 = inputs.logic == "v2"
     votes: dict[str, Any] = {
         "pass": inputs.pass_no,
         "bert": (
@@ -752,6 +895,16 @@ def decide(inputs: PageInputs) -> Verdict:
     }
     if inputs.document_type == "visual" and not visual:
         votes["visual"] = f"document_type visual, but {words} words >= {visual_max_words()}: not Visual"
+    # 2026-11-28 (user): every check in order -- "no", "fired: ..." -- and the page's numbers, for
+    # blank_junk.json (stage._write_votes); a check after the one that fired is not reached.
+    checks: list[dict[str, Any]] = []
+    votes["checks"] = checks
+
+    def step(name: str) -> None:
+        if checks and checks[-1]["result"] == "checking":
+            checks[-1]["result"] = "no"
+        checks.append({"check": name, "result": "checking"})
+
 
     def ruled(code: int, rule: str, reason: str, strength: Optional[float] = None,
               confidence: Optional[float] = None, margin: Optional[float] = None,
@@ -764,23 +917,35 @@ def decide(inputs: PageInputs) -> Verdict:
         # Junk / Cover Page only while DistilBERT's p(keep) is under KEEP_VETO_AT (99%): a page
         # the model is that sure of stays Main. Other junk rules, the no-text rules (R1, R2), the
         # short page's own rules and the classifier (R5) are not overruled.
+        # 2026-11-28 (user): the verdict carries the check's ID (R1a, R4b, S5, G2, O1 ...); the old
+        # tag (``rule``) still sets the strength, so the numbers are as before.
+        rule_id = checks[-1]["check"] if checks and checks[-1]["result"] == "checking" else RULE_IDS.get(rule, rule)
+        if rule_id == "S":  # the short route's own check decided (its ID, S1 ... S15)
+            rule_id = rule
+        if reason.startswith(SHORT_RULE):
+            reason_out = reason
+        else:
+            plain = reason[len(rule):].lstrip(" :") if reason.startswith(rule) else reason
+            reason_out = f"{rule_id}: {plain}"
+        if checks and checks[-1]["result"] == "checking":
+            checks[-1]["result"] = f"fired: {reason_out}"
         if (code in KEEP_VETO_CODES and rule not in NO_TEXT_RULES + ("R5",) and not inputs.short_verdict
                 and p_keep is not None and p_keep >= keep_veto_at()):
-            votes["keep_veto"] = f"{rule} -> {code}: p(keep) {p_keep:.2%} >= {keep_veto_at():.0%}"
-            votes["rule"] = "KEEP99"
+            votes["keep_veto"] = f"{rule_id} -> {code}: p(keep) {p_keep:.2%} >= {keep_veto_at():.0%}"
+            votes["rule"] = KEEP99_ID
             value = verdict_confidence(CODE_MAIN, p_keep, p_junk, p_blank)
-            return Verdict(CODE_MAIN, float(value), "KEEP99",
-                           f"KEEP99: {rule} would junk it, but p(keep) {p_keep:.1%} >= {keep_veto_at():.0%} -> Main",
+            return Verdict(CODE_MAIN, float(value), KEEP99_ID,
+                           f"{KEEP99_ID}: {rule_id} would junk it, but p(keep) {p_keep:.1%} >= {keep_veto_at():.0%} -> Main",
                            votes, strength=round(float(value), 4))
         # 2026-11-21 (user): a page of more than COVER_MAX_PAGE_WORDS words tagged Junk / Cover Page
         # is not a cover page: Junk / Others.
         # 2026-11-21 (user): the short page's own cover rules (SC cover sheet, SE End of Report) read
         # its own lines only; their header / footer words do not count.
-        if code == CODE_COVER_PAGE and words > COVER_MAX_PAGE_WORDS and rule not in ("SC", "SE"):
+        if code == CODE_COVER_PAGE and words > COVER_MAX_PAGE_WORDS and rule_id not in ("S1", "S2"):
             votes["cover_to_others"] = f"{words} words > {COVER_MAX_PAGE_WORDS}"
             code = _junk_code("Others")
-            reason = f"{reason}; {words} words, not a cover page -> Junk / Others"
-        votes["rule"] = rule
+            reason_out = f"{reason_out}; {words} words, not a cover page -> Junk / Others"
+        votes["rule"] = rule_id
         old = rule_strength(code, rule, p_keep, p_junk) if strength is None else strength
         # The classifier's own verdict (R5) is the model's p, never "a rule against the model".
         flips = confidence is None and rule != "R5" and rule_flips_model(code, p_keep, p_junk, p_blank)
@@ -793,13 +958,79 @@ def decide(inputs: PageInputs) -> Verdict:
 
             model_class = "keep" if code == CODE_MAIN else "blank" if code == CODE_BLANK else "junk"
             confidence, votes["confidence_parts"] = evidence.combine(
-                rule=rule, margin=margin, support=support, p_model=evidence.model_p(model_class, bert),
+                rule=rule_id, margin=margin, support=support, p_model=evidence.model_p(model_class, bert),
                 ocr_rate=inputs.ocr_match_rate)
         value = verdict_confidence(code, p_keep, p_junk, p_blank) if confidence is None else confidence
-        return Verdict(code, float(value), rule, reason, votes, strength=round(float(old), 4))
+        return Verdict(code, float(value), rule_id, reason_out, votes, strength=round(float(old), 4))
+
+    def model_verdict(card: Any, v2: bool = False) -> Verdict:
+        """The model's tier (O1): the service's flag, the protocol-keep overrule, the near-miss card,
+        the invoice step. ``v2`` (2026-11-28, Blank / Junk v2): a BLANK top label on a page with
+        text is set aside -- p(keep) against p(junk) decides, with review (Blank comes only from
+        measurement)."""
+        # 8. the classifier (the teammate's service), then the invoice post-processing.
+        step("O1")
+        votes["reached_classifier"] = True
+        votes["route_to_others"] = votes.get("route") or "general"
+        if service is None:
+            votes["review_required"] = True
+            return ruled(CODE_MAIN, "R5", "R5: page classifier unavailable -> Main (review)", conf.score(0.5, "degraded"),
+                         confidence=conf.backup())
+        why = _service_why(service)
+        if service.get("review_required"):
+            votes["review_required"] = True
+        # 2026-11-21 (user): the service's protocol keep ("protocol_retain_*": a signature line, record
+        # type words such as "Radiology reports") forces KEEP whatever the model says. Our own keeps
+        # (signature, lab, medications, clinical content) ran above and passed on this page; with the
+        # raw model at p(junk) >= signature_overruled_above (95%, the bar a signature already yields
+        # to), the protocol keep does not keep it: the model's junk call stands.
+        reason_tag = str(service.get("decision_reason") or "")
+        if (service["flag"] == "KEEP" and reason_tag.startswith("protocol_retain") and p_junk is not None
+                and p_junk >= t["signature_overruled_above"] and not (p_keep is not None and p_keep >= JUNK_UNLESS_KEEP_AT)):
+            subtype = MODEL_SUBTYPE.get(str((bert or {}).get("top_junk_label") or ""), "Others")
+            votes["protocol_keep_overruled"] = f"{reason_tag}, raw p(junk) {p_junk:.4f} >= {t['signature_overruled_above']}"
+            verdict = ruled(_junk_code(subtype), "R5", f"R5 service {why}, but raw p(junk) {p_junk:.3f} >= "
+                            f"{t['signature_overruled_above']}: the protocol keep is overruled -> Junk / {subtype}",
+                            conf.score(p_junk))
+            return _keep_invoice(verdict, inputs)
+        if service["flag"] == "JUNK":
+            if p_keep is not None and p_keep >= JUNK_UNLESS_KEEP_AT:
+                return ruled(CODE_MAIN, "R5", f"R5 service {why}, but raw p(keep) {p_keep:.3f} >= {JUNK_UNLESS_KEEP_AT} -> Main")
+            subtype = _service_subtype(service)
+            # 2026-11-07 (user): a card is Junk / Cards, never Invoice: the card rule's near miss or the
+            # service's insurance-ID tag says card. 2026-11-19 (user): a near miss only when nothing
+            # but the card's own guards stopped it -- never a form, letter or note page (an
+            # anesthesia note read as an invoice became Cards), never over the card length.
+            near_card = (subtype == "Invoice" and card is not None and bool(card.card_type)
+                         and not any(b.startswith(("form:", "letter / statement:", "too long")) for b in card.blocked_by)
+                         and not note_content(inputs))
+            if near_card and FACILITY_WORDS.search(text) and not CARD_WORD.search(text):
+                near_card = False
+                votes["card_not_kept"] = "care provider's page, no 'card' on it"
+            if near_card or "INSURANCE_ID" in str(service.get("audit_tag") or ""):
+                subtype = "Cards"
+            verdict = ruled(_junk_code(subtype), "R5", f"R5 service {why} -> Junk / {subtype}",
+                            conf.score(float(service["confidence"])))
+            return _keep_invoice(verdict, inputs)
+        if service["flag"] == "BLANK" and v2:
+            votes["review_required"] = True
+            votes["model_blank_on_text"] = f"top label BLANK, p(keep) {p_keep} vs p(junk) {p_junk}"
+            if p_keep is not None and p_junk is not None and p_junk > p_keep:
+                subtype = MODEL_SUBTYPE.get(str((bert or {}).get("top_junk_label") or ""), "Others")
+                return ruled(_junk_code(subtype), "R5", f"R5 service {why}: BLANK set aside, p(junk) > p(keep) -> "
+                             f"Junk / {subtype} (review)", conf.score(p_junk))
+            return ruled(CODE_MAIN, "R5", f"R5 service {why}: BLANK set aside, p(keep) >= p(junk) -> Main (review)")
+        if service["flag"] == "BLANK":
+            # 2026-11-05 (user): the classifier's Blank is Junk / Others (Blank comes from R1 / R2).
+            return ruled(_junk_code("Others"), "R5", f"R5 service {why} -> Junk / Others",
+                         conf.score(float(service["confidence"])),
+                         confidence=verdict_confidence(CODE_OTHERS, p_keep, p_junk, p_blank, model_class="blank"))
+        return ruled(CODE_MAIN, "R5", f"R5 service {why} -> Main", conf.score(float(service["confidence"])))
+
 
     # ---- measured blanks: every pass (nothing to read, nothing missed).
     chars = len(re.sub(r"\s", "", text))
+    votes["stats"] = page_stats(inputs, text, words, chars, visual)
     votes["empty"] = bool(inputs.no_ink or (not visual and chars == 0))
     votes["card_keywords"] = scores.hits.get(f"junk.{prof.raw['visual']['card_group']}", [])
     # 2026-11-20 (user): a page with a provider -- kv_extract accepted a provider name or
@@ -814,60 +1045,244 @@ def decide(inputs: PageInputs) -> Verdict:
     if dated and not provider:
         provider = f"date '{dated.group(0)}'"
         votes["not_blank_date"] = dated.group(0)
+    step("R1a")
     if inputs.no_ink and not provider:
         return ruled(CODE_BLANK, "R1", "R1 blank: no ink", confidence=conf.measured())
     # Stage 1's Blank only when the OCR agrees: a page with text on it is not blank (2026-11-15).
+    step("R1b")
     if inputs.document_type == "blank" and chars < MIN_TEXT_CHARS and not provider:
         return ruled(CODE_BLANK, "R1", "R1 blank: stage 1 page type blank", confidence=conf.measured())
     # 2026-11-20 (user): stage 1's Blank never blanks a page with text on it (the "header-only"
     # Blank of 2026-11-17 and the stage-1-Blank fallback are gone): the rules below decide.
     if inputs.document_type == "blank":
         votes["stage1_blank_overruled"] = f"{chars} characters of text"
+    step("R1c")
     if not visual and chars == 0 and not provider:
         return ruled(CODE_BLANK, "R1", "R1 blank: no text", confidence=conf.measured())
 
+    # ---- R1d (2026-11-28, user): a page with only one line at the top and / or one at the bottom
+    # (a running header, a page number) and nothing between -> Blank. Pass 1 (settled there) and
+    # pass 2 (the pages pass 2 judges). Two lines at an edge ("DME Orders / None recorded.") is not.
+    if True:
+        step("R1d")
+        edge = edge_line_blank(inputs, text)
+        if edge:
+            votes["edge_lines"] = inputs.edge_lines
+            return ruled(CODE_BLANK, "EB", f"EB blank: {edge} -> Blank", confidence=conf.measured())
+
     # ---- pass 1's text rules (2026-11-19, user: pass 2 does not redo pass 1): in pass 1, and in
     # pass 2 only on a page pass 1 never judged (handwritten, mixed, form, visual, printed Low).
-    if not pass2 or inputs.pass1_skipped:
+    # v2 guards on the text rules (B3, B5, J1, J2): not visual, handwriting under 5%, no provider,
+    # credential or Electronic Signature.
+    v2_guarded = v2 and (visual or (inputs.hw_area_pct or 0.0) >= V2_TEXT_RULE_MAX_HW or inputs.provider
+                         or inputs.signed or bool(CREDENTIAL.search(text)))
+    if (not pass2 or inputs.pass1_skipped) and not v2_guarded:
+        step("R1e")
         if not visual and chars < BLANK_WORD_MAX_CHARS and BLANK_WORD.search(text):
             return ruled(CODE_BLANK, "R1", f"R1 blank: the word 'blank' in < {BLANK_WORD_MAX_CHARS} characters",
                          confidence=conf.pass1_rule())
+        step("R1f")
         if scores.group("junk", "placeholder") > 0 and words <= PLACEHOLDER_MAX_WORDS:
             return ruled(CODE_BLANK, "R2", "R2 placeholder ('intentionally left blank') -> Blank",
                          confidence=conf.pass1_rule())
-        mark = _cover_mark(text)
+        step("R2a")
+        # v2: the cover mark (J2) is pass 1 only.
+        mark = _cover_mark(text) if not (v2 and pass2) else None
         if mark is not None:
             return ruled(_junk_code("Cover Page"), "R1",
                          f"R1 cover mark '{mark}' on a page of < {COVER_MAX_WORDS} words -> Junk / Cover Page",
                          confidence=conf.pass1_rule())
-        end = END_OF_REPORT.search(text) if _word_count(text) < COVER_MAX_WORDS else None
+        step("R2b")
+        end = END_OF_REPORT.search(text) if _word_count(text) < (V2_END_OF_REPORT_MAX_WORDS if v2 else COVER_MAX_WORDS) else None
         if end is not None:
             return ruled(_junk_code("Cover Page"), "R1E",
                          f"R1E '{end.group(0)}' on a page of < {COVER_MAX_WORDS} words -> Junk / Cover Page", 1.0,
                          confidence=conf.pass1_rule())
         # 2026-11-20 (user): not a page with a date or a provider on it -- pass 2 judges it.
-        if not visual and chars < MIN_TEXT_CHARS and not provider:
+        step("R2c")
+        # v2: the tiny page moves to pass 2's Short route (S16).
+        if not v2 and not visual and chars < MIN_TEXT_CHARS and not provider:
             return ruled(_junk_code("Others"), "R1", f"R1 tiny page: < {MIN_TEXT_CHARS} characters -> Junk / Others",
                          confidence=conf.pass1_rule())
+    step("R0")
     if not pass2:
         votes["deferred"] = True
         return ruled(CODE_MAIN, "P1", "pass 1: no rule fired -> Main for now, judged in pass 2 on the final OCR",
                      conf.score(0.5, "degraded"), confidence=conf.backup())
 
-    # ---- pass 2, first (2026-11-23, user): a page headed "Financials" / "Financial Summary" is
+    # ---- Blank / Junk v2, pass 2 (2026-11-28, user; docs/specials/BLANK_JUNK_V2_LOGIC.md): the route
+    # from the layout (Visual, Short, General), then one ladder -- tier 1 strong junk, tier 2 keeps,
+    # tier 3 weak junk, tier 4 the model -- with one veto (p(keep) >= 0.99 turns a tier 1 / 3 junk
+    # Main, review; not on short pages, not R4c), then the invoice evidence step.
+    if pass2 and v2:
+        votes["logic"] = "v2"
+
+        def veto(verdict: Verdict, tier: int) -> Verdict:
+            if verdict.rule == KEEP99_ID:  # ruled() already vetoed it (Letter/Fax, Cover Page)
+                votes["vetoed_by_model"] = votes.get("keep_veto")
+                votes["review_required"] = True
+                return verdict
+            if verdict.code in (CODE_MAIN, CODE_BLANK):
+                return verdict
+            if p_keep is not None and p_keep >= keep_veto_at():
+                votes["vetoed_by_model"] = verdict.rule
+                votes["review_required"] = True
+                votes["rule"] = KEEP99_ID
+                value = verdict_confidence(CODE_MAIN, p_keep, p_junk, p_blank)
+                return Verdict(CODE_MAIN, float(value), KEEP99_ID,
+                               f"{KEEP99_ID}: {verdict.rule} (tier {tier}) would junk it, but p(keep) {p_keep:.1%} >= "
+                               f"{keep_veto_at():.0%} -> Main (review)", votes, strength=round(float(value), 4))
+            return verdict
+
+        def tier4(card_found: Any) -> Verdict:
+            votes["tier"] = 4
+            return invoice_evidence(model_verdict(card_found, v2=True), inputs)
+
+        card = (detect_card(text, headings=tuple(inputs.header_canon or inputs.headings or ()), text_area=inputs.text_area,
+                            visual=inputs.document_type == "visual", name_found=inputs.member_name_found,
+                            barcode=inputs.barcode)
+                if inputs.document_type in CARD_DOCUMENT_TYPES and not inputs.short_verdict else None)
+        found = card if card is not None and card.is_card else None
+
+        def card_junk(kind: str) -> Verdict:
+            from modules.blank_junk import evidence
+
+            return ruled(CODE_CARDS, "R3", f"R3 card: {found.card_type} ({'; '.join(found.matched)}) -> Junk / Cards",
+                         0.95, margin=evidence.past_cut(len(found.matched), 1, 4))
+
+        # Visual route: a card, else a picture page (Main); the model is not asked.
+        if visual:
+            votes["route"] = "visual"
+            step("V1")
+            if found is not None:
+                votes["tier"] = 1
+                return veto(card_junk("visual"), 1)
+            step("V2")
+            votes["tier"] = 2
+            return ruled(CODE_MAIN, "R3V", f"R3V visual: under {visual_max_words()} words, not a card -> Main", 0.90)
+
+        # Short route: the short checks ran in v2's tiers (stage.short_verdict, logic v2); no veto.
+        short = inputs.short_verdict
+        if short:
+            votes["route"] = "short"
+            step("R4a")
+            heading = financial_heading(text, inputs.headings)
+            if heading:
+                votes["tier"] = 1
+                return ruled(_junk_code("Others"), "RF", f"RF '{heading}' heading -> Junk / Others", 1.0)
+            step("S")
+            votes["short_page"] = short["why"]
+            votes["short_page_checks"] = short.get("checks") or []
+            if short["code"] is not None:
+                ev = short.get("evidence") or {}
+                votes["tier"] = V2_SHORT_TIER.get(short["rule"], 3)
+                return ruled(short["code"], short["rule"], f"{SHORT_RULE}{short['rule']}: {short['why']}",
+                             margin=ev.get("margin"), support=ev.get("support") or {"short_rule": 1.0})
+            return tier4(None)
+
+        # General route.
+        votes["route"] = "general"
+        votes["tier"] = 1
+        step("R4a")
+        heading = financial_heading(text, inputs.headings)
+        if heading:
+            return veto(ruled(_junk_code("Others"), "RF", f"RF '{heading}' heading -> Junk / Others", 1.0), 1)
+        step("R4b")
+        cover = retrieval_cover(text)
+        if cover:
+            return veto(ruled(_junk_code("Cover Page"), "RC", f"RC retrieval cover sheet ({cover}) -> Junk / Cover Page",
+                              1.0, confidence=conf.pass1_rule()), 1)
+        step("R4c")
+        blank_at = float((canon().raw.get("low_content") or {}).get("model_blank_above", 0.98))
+        if p_blank is not None and p_blank > blank_at:
+            # Kept (2026-11-28, user: never undone), no veto.
+            return ruled(_junk_code("Others"), "RB", f"RB model p(blank) {p_blank:.1%} > {blank_at:.0%} -> Junk / Others",
+                         confidence=round(p_blank, 4))
+        step("R4d")
+        index = index_page(text, inputs.headings, inputs.lines)
+        if index is not None:
+            votes["index_page"] = index
+            measure = index_measure(text, inputs.headings, inputs.lines) or {}
+            return veto(ruled(_junk_code("Others"), "INDEX", f"INDEX: contents page ({index}) -> Junk / Others",
+                              margin=measure.get("margin")), 1)
+        step("R4e")
+        fax = fax_cover_sheet(text)
+        if fax is not None:
+            votes["fax_cover"] = fax
+            return veto(ruled(CODE_LETTER_FAX, "FAX", f"FAX: cover sheet ({fax}) -> Junk / Letter/Fax"), 1)
+        step("G1")
+        if found is not None and (inputs.document_type == "visual" or getattr(found, "strong", False)):
+            return veto(card_junk("strong"), 1)
+        # Tier 2: keeps.
+        votes["tier"] = 2
+        step("R3")
+        log = signature_log_kept(inputs)
+        if log:
+            votes["signature_log"] = log
+            return ruled(CODE_MAIN, "SIGLOG", f"SIGLOG: {log}; {SIGNATURE_LOG_MARK} -> Main (Page Type "
+                         f"{SIGNATURE_LOG_PAGE_TYPE} / {SIGNATURE_LOG_PAGE_SUBTYPE})", 1.0)
+        step("G2")
+        hw_limit = float(prof.raw["handwritten_veto"]["min_handwritten_area_pct"])
+        if inputs.hw_area_pct is not None and inputs.hw_area_pct > hw_limit and inputs.document_type != "visual":
+            return ruled(CODE_MAIN, "HW", f"HW: {inputs.hw_area_pct:g}% handwritten > {hw_limit:g}% -> Main", 0.90)
+        step("G3")
+        if signature_keeps(inputs.signed, p_junk, inputs.neighbour_signed):
+            return ruled(CODE_MAIN, "R4", "R4 signed (Electronic Signature, not repeated nearby) -> Main")
+        step("G4")
+        lab = lab_result_words(inputs)
+        if lab:
+            return ruled(CODE_MAIN, "LAB", f"LAB: lab result ({' / '.join(lab)}) -> Main")
+        step("G5")
+        meds = medication_doses(text)
+        if meds:
+            return ruled(CODE_MAIN, MEDS_RULE, f"{MEDS_RULE}: medication list ({meds}) -> Main")
+        step("G6")
+        clinical = clinical_content_signs(inputs)
+        if clinical:
+            return ruled(CODE_MAIN, CLINICAL_CONTENT_RULE, f"{CLINICAL_CONTENT_RULE}: {clinical} -> Main")
+        # Tier 3: weak junk.
+        votes["tier"] = 3
+        step("G7")
+        if found is not None:
+            return veto(card_junk("printed"), 3)
+        step("G8")
+        word = fax_unsigned(inputs)
+        if word is not None and not inputs.flanked_by_notes:
+            votes["fax_unsigned"] = word
+            return veto(ruled(CODE_LETTER_FAX, "FAX", f"FAX: '{word}' in the section headers and no signature -> "
+                              "Junk / Letter/Fax"), 3)
+        step("O1")
+        return tier4(card)
+
+    # ---- a filled Signature Log (2026-11-28, user): its header and Medium / High handwriting -> Main,
+    # Page Type Signature Page / Signature Log, on a visual page or any other, before every junk rule
+    # and the model. Pass 2 only (2026-11-28, user: not checked in pass 1).
+    log = None
+    if pass2:
+        step("R3")
+        log = signature_log_kept(inputs)
+    if log:
+        votes["signature_log"] = log
+        return ruled(CODE_MAIN, "SIGLOG", f"SIGLOG: {log}; {SIGNATURE_LOG_MARK} -> Main (Page Type "
+                     f"{SIGNATURE_LOG_PAGE_TYPE} / {SIGNATURE_LOG_PAGE_SUBTYPE})", 1.0)
+
+    # ---- pass 2 (2026-11-23, user): a page headed "Financials" / "Financial Summary" is
     # Junk / Others, whatever else is on it.
     if pass2:
+        step("R4a")
         heading = financial_heading(text, inputs.headings)
         if heading:
             return ruled(_junk_code("Others"), "RF", f"RF '{heading}' heading -> Junk / Others", 1.0)
         # RC (2026-11-24, user): a chart-retrieval cover sheet ("Retrieved by <vendor>", Patient name,
         # Date of birth, Measure / Dates of service, Provider) is Junk / Cover Page.
+        step("R4b")
         cover = retrieval_cover(text)
         if cover:
             return ruled(_junk_code("Cover Page"), "RC", f"RC retrieval cover sheet ({cover}) -> Junk / Cover Page", 1.0,
                          confidence=conf.pass1_rule())
         # RB (2026-11-23, user; 98% since 2026-11-24): the model over 98% sure the page is blank -- Junk / Others, never
         # overturned by a keep or a short-page rule.
+        step("R4c")
         blank_at = float((canon().raw.get("low_content") or {}).get("model_blank_above", 0.98))
         if p_blank is not None and p_blank > blank_at:
             return ruled(_junk_code("Others"), "RB", f"RB model p(blank) {p_blank:.1%} > {blank_at:.0%} -> Junk / Others",
@@ -876,6 +1291,7 @@ def decide(inputs: PageInputs) -> Verdict:
     # ---- pass 2 (2026-11-19, user): contents and fax cover sheets, then the short page, then
     # the other pages: keeps, card, fax letter, stage 1's Blank, the classifier.
     # 1. a contents / index page (before the keeps: its entries read like a medication list).
+    step("R4d")
     index = index_page(text, inputs.headings, inputs.lines)
     if index is not None:
         votes["index_page"] = index
@@ -883,15 +1299,19 @@ def decide(inputs: PageInputs) -> Verdict:
         return ruled(_junk_code("Others"), "INDEX", f"INDEX: contents page ({index}) -> Junk / Others",
                      margin=measure.get("margin"))
     # 2. a fax cover sheet (2026-11-15): Fax + 2 routing boxes, even when signed.
+    step("R4e")
     cover = fax_cover_sheet(text)
     if cover is not None:
         votes["fax_cover"] = cover
         return ruled(CODE_LETTER_FAX, "FAX", f"FAX: cover sheet ({cover}) -> Junk / Letter/Fax")
 
     # 3. the short page (stage._classify measured it against the previous / next page).
+    step("S")
     short = inputs.short_verdict
     if short:
+        votes["route"] = "short"
         votes["short_page"] = short["why"]
+        votes["short_page_checks"] = short.get("checks") or []
         if short["code"] is not None:
             # 2026-11-21 (user): a short page the short rules decided: its evidence (the rule's
             # margin, the page's uniqueness against its neighbours), the OCR match rate and the
@@ -928,18 +1348,24 @@ def decide(inputs: PageInputs) -> Verdict:
         # 4. a visual page (2026-11-21, user): the card first (whatever its word count), then the
         # under-20-words keep -- a licence or insurance card photo is decided as a card before any
         # keep (its signature, its words) reads it.
+        # 2026-11-28 (user): the route -- Visual (a visual page under 20 words) or General.
+        votes["route"] = "visual" if visual else "general"
+        step("V1" if visual else "G1")
         if found_card is not None and (inputs.document_type == "visual" or getattr(found_card, "strong", False)):
             # 2026-11-21 (user): strong card evidence (a licence, 3+ insurance groups, a card back, a
             # barcode) is decided before the keeps on any page -- a card scanned into an EHR print
             # with an "Electronically Signed and Reviewed by" margin stamp is still a card.
             return card_verdict()
         if visual:
+            step("V2")
             return ruled(CODE_MAIN, "R3V", f"R3V visual: under {visual_max_words()} words, not a card -> Main", 0.90)
         # keeps: handwriting, a signature, a lab result, medications, clinical content.
+        step("G2")
         hw_limit = float(prof.raw["handwritten_veto"]["min_handwritten_area_pct"])
         # 2026-11-21 (user): not on a visual page -- a card's photo and signature read as handwriting.
         if inputs.hw_area_pct is not None and inputs.hw_area_pct > hw_limit and inputs.document_type != "visual":
             return ruled(CODE_MAIN, "HW", f"HW: {inputs.hw_area_pct:g}% handwritten > {hw_limit:g}% -> Main", 0.90)
+        step("G3")
         if signature_keeps(inputs.signed, p_junk, inputs.neighbour_signed):
             return ruled(CODE_MAIN, "R4", "R4 signed (Electronic Signature, not repeated nearby, raw p(junk) "
                                           f"{'n/a' if p_junk is None else f'{p_junk:.3f}'}) -> Main")
@@ -947,17 +1373,21 @@ def decide(inputs: PageInputs) -> Verdict:
             votes["r4_not_alone"] = "Electronic Signature, but the previous or next page has the same signature in the same spot"
         elif inputs.signed:
             votes["r4_overruled"] = f"Electronic Signature, but raw p(junk) {p_junk:.3f} >= {t['signature_overruled_above']}"
+        step("G4")
         lab = lab_result_words(inputs)
         if lab:
             return ruled(CODE_MAIN, "LAB", f"LAB: lab result ({' / '.join(lab)}) -> Main")
+        step("G5")
         meds = medication_doses(text)
         if meds:
             return ruled(CODE_MAIN, MEDS_RULE, f"{MEDS_RULE}: medication list ({meds}) -> Main")
+        step("G6")
         clinical = clinical_content_signs(inputs)
         if clinical:
             return ruled(CODE_MAIN, CLINICAL_CONTENT_RULE, f"{CLINICAL_CONTENT_RULE}: {clinical} -> Main")
 
         # 5. card (printed / visual / uncertain): an ID, licence or insurance card.
+        step("G7")
         if found_card is not None:
             return card_verdict()
 
@@ -965,6 +1395,7 @@ def decide(inputs: PageInputs) -> Verdict:
         # Junk / Letter/Fax. A page that is not short with a Progress Note page on each side
         # ("To: ... Fax" inside a note) is left to the model. (The fax letter rule -- Fax, a
         # letter's closing, no signature -- was removed the same day.)
+        step("G8")
         word = fax_unsigned(inputs)
         if word is not None:
             if not inputs.short_verdict and inputs.flanked_by_notes:
@@ -973,54 +1404,44 @@ def decide(inputs: PageInputs) -> Verdict:
                 votes["fax_unsigned"] = word
                 return ruled(CODE_LETTER_FAX, "FAX", f"FAX: '{word}' in the section headers and no signature -> Junk / Letter/Fax")
 
-    # 8. the classifier (the teammate's service), then the invoice post-processing.
-    votes["reached_classifier"] = True
-    if service is None:
-        votes["review_required"] = True
-        return ruled(CODE_MAIN, "R5", "R5: page classifier unavailable -> Main (review)", conf.score(0.5, "degraded"),
-                     confidence=conf.backup())
-    why = _service_why(service)
-    if service.get("review_required"):
-        votes["review_required"] = True
-    # 2026-11-21 (user): the service's protocol keep ("protocol_retain_*": a signature line, record
-    # type words such as "Radiology reports") forces KEEP whatever the model says. Our own keeps
-    # (signature, lab, medications, clinical content) ran above and passed on this page; with the
-    # raw model at p(junk) >= signature_overruled_above (95%, the bar a signature already yields
-    # to), the protocol keep does not keep it: the model's junk call stands.
-    reason_tag = str(service.get("decision_reason") or "")
-    if (service["flag"] == "KEEP" and reason_tag.startswith("protocol_retain") and p_junk is not None
-            and p_junk >= t["signature_overruled_above"] and not (p_keep is not None and p_keep >= JUNK_UNLESS_KEEP_AT)):
-        subtype = MODEL_SUBTYPE.get(str((bert or {}).get("top_junk_label") or ""), "Others")
-        votes["protocol_keep_overruled"] = f"{reason_tag}, raw p(junk) {p_junk:.4f} >= {t['signature_overruled_above']}"
-        verdict = ruled(_junk_code(subtype), "R5", f"R5 service {why}, but raw p(junk) {p_junk:.3f} >= "
-                        f"{t['signature_overruled_above']}: the protocol keep is overruled -> Junk / {subtype}",
-                        conf.score(p_junk))
-        return _keep_invoice(verdict, inputs)
-    if service["flag"] == "JUNK":
-        if p_keep is not None and p_keep >= JUNK_UNLESS_KEEP_AT:
-            return ruled(CODE_MAIN, "R5", f"R5 service {why}, but raw p(keep) {p_keep:.3f} >= {JUNK_UNLESS_KEEP_AT} -> Main")
-        subtype = _service_subtype(service)
-        # 2026-11-07 (user): a card is Junk / Cards, never Invoice: the card rule's near miss or the
-        # service's insurance-ID tag says card. 2026-11-19 (user): a near miss only when nothing
-        # but the card's own guards stopped it -- never a form, letter or note page (an
-        # anesthesia note read as an invoice became Cards), never over the card length.
-        near_card = (subtype == "Invoice" and card is not None and bool(card.card_type)
-                     and not any(b.startswith(("form:", "letter / statement:", "too long")) for b in card.blocked_by)
-                     and not note_content(inputs))
-        if near_card and FACILITY_WORDS.search(text) and not CARD_WORD.search(text):
-            near_card = False
-            votes["card_not_kept"] = "care provider's page, no 'card' on it"
-        if near_card or "INSURANCE_ID" in str(service.get("audit_tag") or ""):
-            subtype = "Cards"
-        verdict = ruled(_junk_code(subtype), "R5", f"R5 service {why} -> Junk / {subtype}",
-                        conf.score(float(service["confidence"])))
-        return _keep_invoice(verdict, inputs)
-    if service["flag"] == "BLANK":
-        # 2026-11-05 (user): the classifier's Blank is Junk / Others (Blank comes from R1 / R2).
-        return ruled(_junk_code("Others"), "R5", f"R5 service {why} -> Junk / Others",
-                     conf.score(float(service["confidence"])),
-                     confidence=verdict_confidence(CODE_OTHERS, p_keep, p_junk, p_blank, model_class="blank"))
-    return ruled(CODE_MAIN, "R5", f"R5 service {why} -> Main", conf.score(float(service["confidence"])))
+    return model_verdict(card)
+
+# Blank / Junk v2 settings (2026-11-28, user; docs/specials/BLANK_JUNK_V2_LOGIC.md).
+V2_TEXT_RULE_MAX_HW = 5.0  # B3 / B5 / J1 / J2 guard: handwriting at or over this % skips them
+V2_END_OF_REPORT_MAX_WORDS = 25  # J1: "End of Report" alone on a page under this many words
+V2_SHORT_TIER = {"S4": 1, "S5": 1, "S6": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2, "S12": 2, "S7": 2, "S8": 2,
+                 "S9": 2, "S10": 3, "S13": 3, "S16": 3, "S14": 3}
+INVOICE_TITLE = re.compile(r"(?im)^\W*(?:invoice|itemi[sz]ed\s+statement|statement(?:\s+of\s+account)?|bill)\b")
+INVOICE_LINE = re.compile(
+    r"(?i)(?<![A-Za-z])(?:bill\s+to|remit\s+to|invoice\s+(?:number|no\.?|#|date)|due\s+date|amount\s+due|"
+    r"balance\s+due|sub\s*-?\s*total|total|tax\s+id|copy\s+fee|per\s+page|records?\s+fee)(?![A-Za-z])")
+
+
+def invoice_evidence(verdict: Verdict, inputs: PageInputs) -> Verdict:
+    """v2 P1 Invoicing on a tier-4 (model) verdict (2026-11-28, user): invoice pages found by
+    evidence, not only when the model says invoice. I1: a dollar table and an invoice title or
+    wording line; I3: a title and 2+ wording lines carrying dollar amounts -> Main, Page Type
+    Invoice / Invoice Page. A verdict the invoice step already made (O2) is left alone."""
+    if verdict.rule == INVOICE_ID or INVOICE_MARK in (verdict.reason or ""):
+        return verdict
+    text = inputs.text or ""
+    title = INVOICE_TITLE.search(text)
+    lines = [line for line in text.splitlines() if INVOICE_LINE.search(line)]
+    table = invoice_table(inputs)
+    priced = [line for line in lines if re.search(_DOLLAR, line)]
+    rule = ("I1" if table and (title or lines) else "I3" if title and len(priced) >= 2 else None)
+    if rule is None:
+        return verdict
+    if terms_page(inputs) and not table:
+        return verdict
+    verdict.votes["invoice_evidence"] = {"rule": rule, "table": table, "title": title.group(0).strip() if title else None,
+                                         "lines": len(lines)}
+    verdict.votes["rule"] = INVOICE_ID
+    p_keep, p_junk, p_blank = _model_probs(inputs)
+    return Verdict(CODE_MAIN, rule_confidence(CODE_INVOICE, INVOICE_RULE, p_keep, p_junk, p_blank), INVOICE_ID,
+                   f"{verdict.reason}; {INVOICE_ID} {rule}: invoice evidence; {INVOICE_MARK} -> Main (Page Type "
+                   f"{INVOICE_PAGE_TYPE} / {INVOICE_PAGE_SUBTYPE})", verdict.votes,
+                   strength=rule_strength(CODE_INVOICE, INVOICE_RULE, p_keep, p_junk))
 
 
 def _service_subtype(service: dict[str, Any]) -> str:
@@ -1514,12 +1935,12 @@ def _keep_invoice(verdict: Verdict, inputs: PageInputs) -> Verdict:
     if table is not None:
         verdict.votes["invoice_table"] = table
     verdict.votes["invoice_kept"] = verdict.reason
-    verdict.votes["rule"] = INVOICE_RULE
+    verdict.votes["rule"] = INVOICE_ID
     p_keep, p_junk, p_blank = _model_probs(inputs)
     why = f"table with {table}; " if table is not None else ""
     # Scored as the invoice call it is (p(junk)), not as a keep the model disagrees with.
-    return Verdict(CODE_MAIN, rule_confidence(CODE_INVOICE, INVOICE_RULE, p_keep, p_junk, p_blank), INVOICE_RULE,
-                   f"{verdict.reason}; {why}{INVOICE_MARK} -> Main (Page Type {INVOICE_PAGE_TYPE} / "
+    return Verdict(CODE_MAIN, rule_confidence(CODE_INVOICE, INVOICE_RULE, p_keep, p_junk, p_blank), INVOICE_ID,
+                   f"{verdict.reason}; {INVOICE_ID}: {why}{INVOICE_MARK} -> Main (Page Type {INVOICE_PAGE_TYPE} / "
                    f"{INVOICE_PAGE_SUBTYPE})", verdict.votes,
                    strength=rule_strength(CODE_INVOICE, INVOICE_RULE, p_keep, p_junk))
 

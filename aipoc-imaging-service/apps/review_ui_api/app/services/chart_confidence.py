@@ -156,43 +156,11 @@ def chart_level(pages: Iterable[Optional[tuple]]) -> dict[str, Any]:
     return {"level": level, "value": round(value, 4), "reason": reason, "counts": counts}
 
 
-_PAGES_SQL = """
-SELECT c.chart_name, to_jsonb(f) -> 'confidences', b.blank_junk_flag, q.quality_detail -> 'confidences',
-       f.page_type
-  FROM chart_list c
-  JOIN page_list p ON p.chart_id = c.id
-  LEFT JOIN imaging_final f ON f.page_id = p.id
-  LEFT JOIN ocr_quality_results q ON q.page_id = p.id
-  LEFT JOIN v_page_blank_junk_final b ON b.page_id = p.id
- WHERE c.chart_name = ANY(%s)
-"""
-
-_BLANK_JUNK_FLAGS = {"blank", "junk", "duplicate"}
-
-
-def for_charts_postgres(database_url: str, db_schema: str, names: list[str]) -> dict[str, dict[str, Any]]:
-    from app.services.db import connection
-
-    from app.services import confidence_calibration
-
-    calibration = confidence_calibration.load(database_url, db_schema)
-    pages: dict[str, list[Optional[tuple]]] = {name: [] for name in names}
-    with connection(database_url, db_schema) as conn, conn.cursor() as cur:
-        cur.execute(_PAGES_SQL, (names,))
-        for chart, confidences, flag, measured, page_type in cur.fetchall():
-            bj = str(flag or "").strip().lower() in _BLANK_JUNK_FLAGS
-            pages.setdefault(str(chart), []).append(page_level(confidences, bj, measured, page_type, calibration))
-    return {name: chart_level(found) for name, found in pages.items()}
-
-
 def for_charts_cosmos(names: list[str]) -> dict[str, dict[str, Any]]:
-    from app.core.config import get_settings
     from app.services import backend, confidence_calibration
     from app.store.cosmos import summaries
 
-    # The Page Type / Codability curves, as the Postgres twin applies them (2026-11-25).
-    settings = get_settings()
-    calibration = confidence_calibration.load(settings.database_url, settings.db_schema)
+    calibration = confidence_calibration.load()
 
     found = summaries.current(backend.cosmos(), names)
     out: dict[str, dict[str, Any]] = {}

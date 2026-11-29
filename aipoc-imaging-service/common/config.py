@@ -25,33 +25,6 @@ def local_files() -> bool:
     raw = (os.environ.get("LOCAL_FILES") or "").strip().casefold()
     return raw not in {"0", "false", "no", "off"}
 
-def _psycopg_url(url: str) -> str:
-    """Accept SQLAlchemy-style postgresql+psycopg:// as well as plain postgresql://.
-
-    core-pipeline talks to psycopg directly, which rejects the "+psycopg"
-    dialect suffix with an error that does not say so:
-
-        missing "=" after "postgresql+psycopg://..." in connection info string
-
-    review-ui's .env.example uses the SQLAlchemy form, and the two services
-    share the variable name, so the wrong one gets copied across constantly.
-    Both forms are accepted here, as review-ui already accepts both.
-    """
-    url = (url or "").strip()
-    for prefix in ("postgresql+psycopg://", "postgres+psycopg://",
-                   "postgresql+psycopg2://", "postgres+psycopg2://"):
-        if url.startswith(prefix):
-            return "postgresql://" + url[len(prefix):]
-    return url
-
-
-DATABASE_URL = _psycopg_url(
-    os.environ.get(
-        "DATABASE_URL",
-        "postgresql://postgres:postgres@localhost:5432/imaging_outputs",
-    )
-)
-
 AZURE_STORAGE_AUTH = (os.environ.get("AZURE_STORAGE_AUTH") or "entra").strip().casefold()
 AZURE_STORAGE_ACCOUNT_NAME = (os.environ.get("AZURE_STORAGE_ACCOUNT_NAME") or "").strip()
 AZURE_STORAGE_ACCOUNT_KEY = (os.environ.get("AZURE_STORAGE_ACCOUNT_KEY") or "").strip()
@@ -146,23 +119,20 @@ def _flag(name: str, default: bool) -> bool:
     return raw in {"1", "true", "yes", "on"}
 
 
-# Which database the results go to (2026-11-07, user): postgres (today) | cosmos | both.
-# both = write to Postgres and Cosmos, read from Postgres (the side-by-side week before the
-# switch). Built 2026-11-07: cosmos runs on Cosmos; both reads and writes Postgres and copies
-# every write to Cosmos (common/db/cosmos_store.MirrorStore).
-DB_BACKENDS = ("postgres", "cosmos", "both")
+# Which database the results go to: Azure Cosmos DB, the only backend.
+DB_BACKENDS = ("cosmos",)
 
 
 def _db_backend() -> str:
-    raw = (os.environ.get("DB_BACKEND") or "postgres").strip().casefold()
+    raw = (os.environ.get("DB_BACKEND") or "cosmos").strip().casefold()
     if raw not in DB_BACKENDS:
         raise ValueError(f"DB_BACKEND={raw!r}: use one of {', '.join(DB_BACKENDS)}")
     return raw
 
 
 DB_BACKEND = _db_backend()
-# The store reads come from: cosmos, or postgres (also for "both", which copies writes to Cosmos).
-DB_BACKEND_ACTIVE = "cosmos" if DB_BACKEND == "cosmos" else "postgres"
+# The store reads come from.
+DB_BACKEND_ACTIVE = "cosmos"
 
 # Phase 4 (docs/specials/PLATFORM_PLAN.md §4.3): how /run and /batch-run do the work.
 # inline = in the API process (BackgroundTasks, as before); queue = one Service Bus message
@@ -233,6 +203,11 @@ ENCOUNTER_DEBUG = _flag("ENCOUNTER_DEBUG", False)
 # Writes every key/value hit, accepted or not, to <chart>/debug/<chart>_kv.json.
 # debug/ is never exported.
 KV_DEBUG = _flag("KV_DEBUG", False)
+
+# 2026-11-29 (user): also write the chart's staging/ folder (blank_junk.json, readability.json,
+# continuity.json, page_classification.json, ...) out with the chart, to blob or local
+# (apps/worker/jobs/export_chart.py; read through common/staging_files.staging_debug).
+STAGING_DEBUG = _flag("STAGING_DEBUG", False)
 
 
 # --- Member verification ----------------------------------------------------

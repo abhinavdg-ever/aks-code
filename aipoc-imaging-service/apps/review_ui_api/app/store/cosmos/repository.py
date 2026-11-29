@@ -13,9 +13,9 @@ core-pipeline's CosmosStore (core-pipeline/common/db/cosmos_store.py) writes, pa
   ground_truth {id: "page-<n>", chart_name, page_number, <label columns>, entries}
                (db-utilities/dbutil/cosmos.py)
 
-Each row is the Postgres row of the same table, so this repository turns a chart's documents
-into the tuples the Postgres queries return and builds the responses with the same code
-(store/rows.py). Page images come from Azure Blob exactly as with Postgres
+Each row is the table row the documents hold, so this repository turns a chart's documents
+into tuples and builds the responses with the shared code (store/rows.py). Page images come
+from Azure Blob
 (store/blob_pages.py).
 
 Cost: a chart view reads one chart document (point read) and the chart's page documents
@@ -103,7 +103,7 @@ def _page_sort_key(doc: dict[str, Any]) -> tuple:
 
 
 def _blank(text: Any) -> bool:
-    """Postgres ``length(trim(raw_text)) > 0`` is false (trim strips spaces only)."""
+    """SQL ``length(trim(raw_text)) > 0`` is false (trim strips spaces only)."""
     return text is None or not str(text).strip(" ")
 
 
@@ -115,11 +115,11 @@ class _Chart:
 
         self.chart_doc = chart
         self.row = (chart or {}).get("chart") or {}
-        # imaging_final carries the ground truth's names in Cosmos (2026-11-14): back to Postgres'.
+        # imaging_final carries the ground truth's names in Cosmos (2026-11-14): back to the schema's.
         pages = [{**d, "imaging_final": from_cosmos(d["imaging_final"])} if d.get("imaging_final") else d
                  for d in pages]
         chart_id = self.row.get("id")
-        # As the Postgres JOIN chart_list ON id = page_list.chart_id.
+        # As a JOIN chart_list ON id = page_list.chart_id.
         self.pages = [
             d for d in pages
             if chart_id is None or (d.get("page") or {}).get("chart_id") in (None, chart_id)
@@ -263,8 +263,8 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
 
     def list_folders(self) -> list[FolderSummary]:
         """Landing rows from the chart documents (one cross-partition query), sorted and
-        filtered as the Postgres list is. Ground truth, History review, tags and chart
-        metadata are Postgres services and are not merged here."""
+        filtered. Ground truth, History review, tags and chart
+        metadata are separate services and are not merged here."""
         from app.services.folder_list import FolderListParams, chart_summary, filter_sort_page
 
         docs = self._container("charts").query_items(
@@ -376,7 +376,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
 
     @staticmethod
     def _ocr_rows(chart: _Chart, ocr_type: str) -> list[tuple]:
-        """(page_name, raw_text, skip_reason) as the Postgres OCR query returns them: every
+        """(page_name, raw_text, skip_reason) for the OCR view: every
         page for a Final OCR (with its stage's skip reason), pages with a row otherwise."""
         rows: list[tuple] = []
         stage = _FINAL_OCR_STAGE.get(ocr_type)
@@ -393,7 +393,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
     # -- imaging ------------------------------------------------------------
 
     def get_imaging(self, folder_id: str) -> ImagingDocumentResponse:
-        """The imaging panel from the chart's documents, built as the Postgres one is."""
+        """The imaging panel from the chart's documents, built by store/rows.py."""
         try:
             chart = self._chart(folder_id)
         except HTTPException:
@@ -443,7 +443,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
 
     @staticmethod
     def overlay_rows(chart: _Chart) -> dict[str, list[tuple]]:
-        """Every overlay section's rows, as the tuples of the Postgres _OVERLAY_SQL."""
+        """Every overlay section's rows, as tuples (store/rows.py)."""
         jt = R.json_text
         out: dict[str, list[tuple]] = {name: [] for name in R.OVERLAY_SECTIONS}
         for name, q in chart.each("quality"):
@@ -454,6 +454,9 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 q.get("document_type"), q.get("is_visible"), q.get("handwritten_area_pct"),
                 detail.get("confidences") if isinstance(detail, dict) else None,
                 detail.get("routing") if isinstance(detail, dict) else None,
+                q.get("is_readable"),
+                {k: q.get(k) for k in ("readability_rule", "readability_score", "readability_confidence",
+                                       "readability_review_required")},
             ))
         for d in chart.pages:
             name = chart.names[int(d["page_id"])]
@@ -514,7 +517,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
 
     @staticmethod
     def _section_flags(chart: _Chart) -> dict[str, bool]:
-        """Which imaging sections have any result rows (the Postgres EXISTS checks)."""
+        """Which imaging sections have any result rows (any row per section)."""
         flags = R.empty_section_flags()
         if not chart.chart_doc:
             return flags

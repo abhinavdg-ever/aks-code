@@ -2,41 +2,15 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
-import threading
-from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
 from app.core.schemas import ImagingPageResult, PageGroundTruth, PageSequenceLabel
 from app.services import backend
-from app.services.chart_run_batch import database_url_usable
-from app.services.db import connection
 
 logger = logging.getLogger("review_ui.ground_truth")
-
-_COLUMNS = """
-    page_number, source_page_id,
-    member_name, member_dob, dos_from, dos_to,
-    encounter_type, page_type, codeable,
-    blank_page, junk_page, is_invoice, page_sequence, rotation,
-    to_jsonb(page_ground_truth) ->> 'is_visible',
-    to_jsonb(page_ground_truth) ->> 'rendering_provider',
-    to_jsonb(page_ground_truth) ->> 'provider_signature',
-    to_jsonb(page_ground_truth) ->> 'member_id',
-    to_jsonb(page_ground_truth) ->> 'provider_credentials',
-    to_jsonb(page_ground_truth) ->> 'page_subtype',
-    to_jsonb(page_ground_truth) ->> 'provider_specialty',
-    to_jsonb(page_ground_truth) ->> 'encounter_label',
-    to_jsonb(page_ground_truth) ->> 'tilt',
-    to_jsonb(page_ground_truth) ->> 'quality',
-    to_jsonb(page_ground_truth) ->> 'mirrored',
-    to_jsonb(page_ground_truth) ->> 'printed_or_handwritten',
-    to_jsonb(page_ground_truth) ->> 'is_duplicate',
-    to_jsonb(page_ground_truth) ->> 'handwritten_pct'
-"""
 
 # "skipped": no Skipped answer any more (2026-11-14, user); an old one is an empty cell.
 _EMPTY = {"", "na", "n/a", "not found", "not available", "skipped"}
@@ -45,81 +19,6 @@ _EMPTY = {"", "na", "n/a", "not found", "not available", "skipped"}
 # each page's latest spreadsheet load with manual edits hidden.
 GroundTruthSource = Literal["latest", "bulk_upload"]
 
-# Kept in step with schema/schema.sql and core-pipeline's jobs/ground_truth_load.py.
-_ADD_ENTRY_TABLE = """
-CREATE TABLE IF NOT EXISTS page_ground_truth_entry (
-    id                      BIGSERIAL PRIMARY KEY,
-    page_ground_truth_id    BIGINT NOT NULL REFERENCES page_ground_truth(id) ON DELETE CASCADE,
-    entry_mode              VARCHAR(20) NOT NULL
-                            CHECK (entry_mode IN ('bulk_upload', 'manual_entry')),
-    labels                  JSONB NOT NULL DEFAULT '{}'::jsonb,
-    source_path             TEXT,
-    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_page_ground_truth_entry_page_ground_truth_id_entry_mode
-    ON page_ground_truth_entry(page_ground_truth_id, entry_mode);
--- Who saved it (2026-10-19). schema/migrations/2026-10-19.sql adds these with their
--- users(id) reference; a database without it still saves, with the id unreferenced.
-ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS user_id BIGINT;
-ALTER TABLE page_ground_truth_entry ADD COLUMN IF NOT EXISTS user_id BIGINT;
--- The page's encounter type (2026-10-27): encounter_type holds the client sheet's page
--- type. schema/migrations/2026-10-27.sql adds it too.
-ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS encounter_label TEXT;
--- In schema.sql already; a database made before them still saves.
-ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS mirrored TEXT;
-ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS printed_or_handwritten TEXT;
-ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS is_duplicate TEXT;
-ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS handwritten_pct TEXT;
-"""
-
-# A page written before the entry table existed gets one entry holding its
-# current labels: bulk_upload when a load set its source_path, else
-# manual_entry. A loaded page edited by hand since counts as bulk_upload.
-_SEED_ENTRIES = """
-INSERT INTO page_ground_truth_entry
-    (page_ground_truth_id, entry_mode, labels, source_path, created_at, updated_at)
-SELECT g.id,
-       CASE WHEN g.source_path IS NOT NULL THEN 'bulk_upload' ELSE 'manual_entry' END,
-       to_jsonb(g) - 'id' - 'chart_name' - 'page_number' - 'source_page_id'
-                   - 'source_path' - 'created_at' - 'updated_at' - 'user_id',
-       g.source_path, g.updated_at, g.updated_at
-  FROM page_ground_truth g
- WHERE NOT EXISTS (
-       SELECT 1 FROM page_ground_truth_entry e WHERE e.page_ground_truth_id = g.id
- )
-"""
-
-_entries_ready: set[tuple[str, str]] = set()
-_entries_lock = threading.Lock()
-
-
-def ensure_entries(conn, database_url: str, db_schema: str) -> None:
-    """Create page_ground_truth_entry if missing and seed pages that predate it.
-    Once per process: every later write appends its own entry."""
-    key = (database_url, db_schema)
-    if key in _entries_ready:
-        return
-    with _entries_lock:
-        if key in _entries_ready:
-            return
-        with conn.cursor() as cur:
-            cur.execute(_ADD_ENTRY_TABLE)
-            cur.execute(_SEED_ENTRIES)
-        conn.commit()
-        _entries_ready.add(key)
-
-
-# Each page's newest bulk_upload entry.
-_LATEST_BULK = """
-SELECT DISTINCT ON (g.id)
-       g.chart_name, g.page_number, g.source_page_id, e.labels, e.created_at
-  FROM page_ground_truth g
-  JOIN page_ground_truth_entry e
-    ON e.page_ground_truth_id = g.id AND e.entry_mode = 'bulk_upload'
- WHERE g.chart_name = ANY(%s)
- ORDER BY g.id, e.created_at DESC, e.id DESC
-"""
 
 
 # Codeable, Non Codeable, Non-Codeable, NonCodeable, non_codeable, Codable …
@@ -231,36 +130,12 @@ LABEL_COLUMNS = (
 )
 
 
-def _labelled_row_sql() -> str:
-    """True when at least one label cell holds a value, so an all-empty save does not count."""
-    empty = ", ".join(f"'{value}'" for value in sorted(_EMPTY))
-    cells = " OR ".join(
-        f"lower(btrim(COALESCE(to_jsonb(g) ->> '{column}', ''))) NOT IN ({empty})"
-        for column in LABEL_COLUMNS
-    )
-    return f"({cells})"
-
-
-def charts_with_ground_truth(database_url: str | None, db_schema: str = "public") -> set[str]:
+def charts_with_ground_truth() -> set[str]:
     """Chart folder names with at least one page that has a ground-truth value."""
-    if backend.reads_cosmos():
-        try:
-            return backend.cosmos().charts_with_ground_truth()
-        except Exception as exc:
-            logger.warning("ground_truth chart lookup failed: %s", exc)
-            return set()
-    if not database_url or not database_url_usable(database_url):
-        return set()
     try:
-        with connection(database_url, db_schema) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT DISTINCT chart_name FROM page_ground_truth g "
-                    f"WHERE {_labelled_row_sql()}"
-                )
-                return {str(row[0]) for row in cur.fetchall() if row[0]}
+        return backend.cosmos().charts_with_ground_truth()
     except Exception as exc:
-        logger.warning("page_ground_truth chart lookup failed: %s", exc)
+        logger.warning("ground_truth chart lookup failed: %s", exc)
         return set()
 
 
@@ -272,54 +147,14 @@ def _page_id(file_name: str) -> int | None:
 
 
 def ground_truth_by_page(
-    database_url: str | None,
     chart_name: str,
-    db_schema: str = "public",
 ) -> dict[int, PageGroundTruth]:
-    if backend.reads_cosmos():
-        if not chart_name:
-            return {}
-        try:
-            return backend.cosmos().ground_truth_by_page(chart_name)
-        except Exception as exc:
-            logger.warning("ground_truth page lookup failed: %s", exc)
-            return {}
-    if not database_url or not database_url_usable(database_url) or not chart_name:
+    if not chart_name:
         return {}
     try:
-        with connection(database_url, db_schema) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    f"""
-                    SELECT {_COLUMNS}
-                      FROM page_ground_truth
-                     WHERE chart_name = %s
-                    """,
-                    (chart_name,),
-                )
-                rows = cur.fetchall()
-            reviews = _last_reviews(conn, database_url, chart_name, db_schema)
+        return backend.cosmos().ground_truth_by_page(chart_name)
     except Exception as exc:
-        logger.warning("page_ground_truth page lookup failed: %s", exc)
-        return {}
-
-    out: dict[int, PageGroundTruth] = {}
-    for row in rows:
-        parsed = _with_review(_ground_truth_from_row(row), reviews)
-        out[parsed.pageNumber] = parsed
-    return out
-
-
-def _last_reviews(conn, database_url: str, chart: str, db_schema: str) -> dict[int, tuple[str | None, str | None, str | None]]:
-    """Each page's last manual save (who, when) and last spreadsheet load (when); empty
-    when it cannot be read, so the labels still show."""
-    from app.services.chart_review import last_reviews
-
-    try:
-        return last_reviews(conn, database_url, chart, db_schema)
-    except Exception as exc:
-        logger.warning("last review lookup failed: %s", exc)
-        conn.rollback()
+        logger.warning("ground_truth page lookup failed: %s", exc)
         return {}
 
 
@@ -370,85 +205,6 @@ def _chart_name(folder_id: str) -> str:
     return name
 
 
-_UPSERT = """
-WITH g AS (
-INSERT INTO page_ground_truth (
-    chart_name, page_number, source_page_id,
-    member_name, member_dob, member_id, dos_from, dos_to,
-    encounter_type, page_type, codeable,
-    blank_page, junk_page, is_invoice,
-    rotation, is_visible,
-    rendering_provider, provider_signature, provider_credentials,
-    page_subtype, provider_specialty,
-    encounter_label, tilt, quality,
-    mirrored, printed_or_handwritten, is_duplicate, handwritten_pct,
-    user_id
-) VALUES (
-    %s, %s, %s,
-    %s, %s, %s, %s, %s,
-    %s, %s, %s,
-    %s, %s, %s,
-    %s, %s,
-    %s, %s, %s,
-    %s, %s,
-    %s, %s, %s,
-    %s, %s, %s, %s,
-    %s
-)
-ON CONFLICT (chart_name, page_number) DO UPDATE SET
-    source_page_id = COALESCE(EXCLUDED.source_page_id, page_ground_truth.source_page_id),
-    member_name = EXCLUDED.member_name,
-    member_dob = EXCLUDED.member_dob,
-    member_id = EXCLUDED.member_id,
-    dos_from = EXCLUDED.dos_from,
-    dos_to = EXCLUDED.dos_to,
-    encounter_type = EXCLUDED.encounter_type,
-    page_type = EXCLUDED.page_type,
-    codeable = EXCLUDED.codeable,
-    blank_page = EXCLUDED.blank_page,
-    junk_page = EXCLUDED.junk_page,
-    is_invoice = EXCLUDED.is_invoice,
-    rotation = EXCLUDED.rotation,
-    is_visible = EXCLUDED.is_visible,
-    rendering_provider = EXCLUDED.rendering_provider,
-    provider_signature = EXCLUDED.provider_signature,
-    provider_credentials = EXCLUDED.provider_credentials,
-    page_subtype = EXCLUDED.page_subtype,
-    provider_specialty = EXCLUDED.provider_specialty,
-    encounter_label = EXCLUDED.encounter_label,
-    tilt = EXCLUDED.tilt,
-    quality = EXCLUDED.quality,
-    mirrored = EXCLUDED.mirrored,
-    printed_or_handwritten = EXCLUDED.printed_or_handwritten,
-    is_duplicate = EXCLUDED.is_duplicate,
-    handwritten_pct = EXCLUDED.handwritten_pct,
-    user_id = EXCLUDED.user_id,
-    updated_at = now()
-RETURNING
-    id, page_number, source_page_id,
-    member_name, member_dob, dos_from, dos_to,
-    encounter_type, page_type, codeable,
-    blank_page, junk_page, is_invoice, page_sequence, rotation,
-    is_visible, rendering_provider, provider_signature,
-    member_id, provider_credentials, page_subtype, provider_specialty,
-    encounter_label, tilt, quality,
-    mirrored, printed_or_handwritten, is_duplicate, handwritten_pct
-), e AS (
-INSERT INTO page_ground_truth_entry (page_ground_truth_id, entry_mode, labels, user_id)
-SELECT id, 'manual_entry', %s::jsonb, %s FROM g
-)
-SELECT
-    page_number, source_page_id,
-    member_name, member_dob, dos_from, dos_to,
-    encounter_type, page_type, codeable,
-    blank_page, junk_page, is_invoice, page_sequence, rotation,
-    is_visible, rendering_provider, provider_signature,
-    member_id, provider_credentials, page_subtype, provider_specialty,
-    encounter_label, tilt, quality,
-    mirrored, printed_or_handwritten, is_duplicate, handwritten_pct
-  FROM g
-"""
-
 # The page_ground_truth columns a manual save sets, in _UPSERT's parameter order.
 _MANUAL_COLUMNS = (
     "member_name", "member_dob", "member_id", "dos_from", "dos_to",
@@ -463,10 +219,8 @@ _MANUAL_COLUMNS = (
 
 
 def upsert_page_ground_truth(
-    database_url: str,
     folder_id: str,
     body: PageGroundTruth,
-    db_schema: str = "public",
     *,
     user_id: int | None = None,
 ) -> PageGroundTruth:
@@ -512,37 +266,7 @@ def upsert_page_ground_truth(
         clean_label(body.handwrittenPct),
     )
     values = dict(zip(_MANUAL_COLUMNS, params[3:]))
-    if backend.reads_cosmos():
-        return backend.cosmos().upsert_page_ground_truth(chart, body.pageNumber, params[2], values, user_id)
-    labels = json.dumps(values)
-    with connection(database_url, db_schema) as conn:
-        ensure_entries(conn, database_url, db_schema)
-        with conn.cursor() as cur:
-            cur.execute(_UPSERT, (*params, user_id, labels, user_id))
-            row = cur.fetchone()
-        if row is None:
-            raise RuntimeError("ground truth upsert returned no row")
-        conn.commit()
-        reviews = _last_reviews(conn, database_url, chart, db_schema)
-    backend.mirror("ground truth page save", lambda store: store.upsert_page_ground_truth(
-        chart, body.pageNumber, params[2], values, user_id))
-    return _with_review(_ground_truth_from_row(row), reviews)
-
-
-_UPSERT_SEQUENCE = """
-WITH g AS (
-INSERT INTO page_ground_truth (chart_name, page_number, source_page_id, page_sequence, user_id)
-VALUES (%s, %s, %s, %s, %s)
-ON CONFLICT (chart_name, page_number) DO UPDATE SET
-    source_page_id = COALESCE(EXCLUDED.source_page_id, page_ground_truth.source_page_id),
-    page_sequence = EXCLUDED.page_sequence,
-    user_id = EXCLUDED.user_id,
-    updated_at = now()
-RETURNING id
-)
-INSERT INTO page_ground_truth_entry (page_ground_truth_id, entry_mode, labels, user_id)
-SELECT id, 'manual_entry', %s::jsonb, %s FROM g
-"""
+    return backend.cosmos().upsert_page_ground_truth(chart, body.pageNumber, params[2], values, user_id)
 
 
 # Main pages 1, 2, 3 …; blank / junk pages J1, J2, J3 ….
@@ -550,10 +274,8 @@ _SEQUENCE = re.compile(r"J?[1-9]\d*")
 
 
 def save_page_sequences(
-    database_url: str,
     folder_id: str,
     pages: list[PageSequenceLabel],
-    db_schema: str = "public",
     *,
     user_id: int | None = None,
 ) -> dict[int, PageGroundTruth]:
@@ -570,23 +292,8 @@ def save_page_sequences(
                 f"page {page.pageNumber}: sequence must be a whole number from 1, or J1, J2 … for blank / junk"
             )
     sequences = [(page.pageNumber, clean_label(page.sourcePageId), clean_label(page.pageSequence)) for page in pages]
-    if backend.reads_cosmos():
-        backend.cosmos().save_page_sequences(chart, sequences, user_id)
-        return ground_truth_by_page(database_url, chart, db_schema)
-    with connection(database_url, db_schema) as conn:
-        ensure_entries(conn, database_url, db_schema)
-        with conn.cursor() as cur:
-            for page in pages:
-                value = clean_label(page.pageSequence)
-                cur.execute(
-                    _UPSERT_SEQUENCE,
-                    (
-                        chart, page.pageNumber, clean_label(page.sourcePageId), value, user_id,
-                        json.dumps({"page_sequence": value}), user_id,
-                    ),
-                )
-    backend.mirror("page sequence save", lambda store: store.save_page_sequences(chart, sequences, user_id))
-    return ground_truth_by_page(database_url, chart, db_schema)
+    backend.cosmos().save_page_sequences(chart, sequences, user_id)
+    return ground_truth_by_page(chart)
 
 
 def _ground_truth_from_labels(
@@ -628,84 +335,30 @@ def _ground_truth_from_labels(
     )
 
 
-def latest_bulk_labels(
-    conn, database_url: str, chart_names: list[str], db_schema: str = "public"
-) -> dict[tuple[str, int], tuple[dict, datetime | None]]:
-    """(chart, page number) -> (labels, loaded at) from each page's newest
-    bulk_upload entry. A page only ever edited by hand is absent."""
-    ensure_entries(conn, database_url, db_schema)
-    with conn.cursor() as cur:
-        cur.execute(_LATEST_BULK, (chart_names,))
-        rows = cur.fetchall()
-    out: dict[tuple[str, int], tuple[dict, datetime | None]] = {}
-    for chart, page_number, source_page_id, labels, created_at in rows:
-        if isinstance(labels, str):
-            labels = json.loads(labels)
-        out[(str(chart), int(page_number))] = (
-            {**(labels or {}), "source_page_id": source_page_id},
-            created_at,
-        )
-    return out
-
-
-def ground_truth_charts(database_url: str, db_schema: str = "public") -> list[str]:
+def ground_truth_charts() -> list[str]:
     """Every chart with at least one ground-truth page."""
-    if backend.reads_cosmos():
-        return backend.cosmos().ground_truth_charts()
-    with connection(database_url, db_schema) as conn, conn.cursor() as cur:
-        cur.execute("SELECT DISTINCT chart_name FROM page_ground_truth ORDER BY chart_name")
-        return [str(row[0]) for row in cur.fetchall()]
+    return backend.cosmos().ground_truth_charts()
 
 
 def ground_truth_labels(
-    database_url: str,
     chart_names: list[str],
     source: GroundTruthSource = "latest",
-    db_schema: str = "public",
 ) -> list[tuple[str, int, dict]]:
     """(chart, page number, labels keyed by page_ground_truth column) for the
     given charts: the latest values, or each page's latest bulk upload."""
-    if backend.reads_cosmos():
-        return backend.cosmos().ground_truth_labels(chart_names, source)
-    with connection(database_url, db_schema) as conn:
-        if source == "bulk_upload":
-            bulk = latest_bulk_labels(conn, database_url, chart_names, db_schema)
-            return [
-                (chart, page_number, labels)
-                for (chart, page_number), (labels, _loaded_at) in sorted(bulk.items())
-            ]
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT chart_name, page_number, to_jsonb(g) FROM page_ground_truth g "
-                "WHERE chart_name = ANY(%s) ORDER BY chart_name, page_number",
-                (chart_names,),
-            )
-            rows = cur.fetchall()
-    out: list[tuple[str, int, dict]] = []
-    for chart, page_number, labels in rows:
-        if isinstance(labels, str):
-            labels = json.loads(labels)
-        out.append((str(chart), int(page_number), labels or {}))
-    return out
+    return backend.cosmos().ground_truth_labels(chart_names, source)
 
 
 def bulk_ground_truth(
     pages: list[ImagingPageResult],
     chart_name: str,
-    database_url: str | None,
-    db_schema: str = "public",
 ) -> list[ImagingPageResult]:
     """Each page's ground truth as of its latest bulk upload; a page with no
     bulk upload shows none, so manual edits are hidden."""
-    cosmos = backend.reads_cosmos()
-    if not chart_name or (not cosmos and (not database_url or not database_url_usable(database_url))):
+    if (not chart_name):
         return pages
     try:
-        if cosmos:
-            bulk = backend.cosmos().latest_bulk_labels([chart_name])
-        else:
-            with connection(database_url, db_schema) as conn:
-                bulk = latest_bulk_labels(conn, database_url, [chart_name], db_schema)
+        bulk = backend.cosmos().latest_bulk_labels([chart_name])
     except Exception as exc:
         logger.warning("page_ground_truth_entry lookup failed: %s", exc)
         return pages
@@ -725,11 +378,9 @@ def bulk_ground_truth(
 def attach_ground_truth(
     pages: list[ImagingPageResult],
     chart_name: str,
-    database_url: str | None,
-    db_schema: str = "public",
 ) -> list[ImagingPageResult]:
     """Match each page file stem (1.jpg / 1.png / 1.tif) to ground-truth Id."""
-    by_page = ground_truth_by_page(database_url, chart_name, db_schema)
+    by_page = ground_truth_by_page(chart_name)
     if not by_page:
         return pages
     attached: list[ImagingPageResult] = []

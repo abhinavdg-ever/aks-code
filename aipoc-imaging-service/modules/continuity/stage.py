@@ -265,7 +265,146 @@ def _gap_view(gap: Optional[dict[str, Any]], edge: str) -> Any:
     }
 
 
-def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any) -> str:
+def _features(gap: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """Every signal of one gap with its score (ending, opening and pair parts), strongest first."""
+    parts = {**((gap or {}).get("ending") or {}), **((gap or {}).get("opening") or {}), **((gap or {}).get("pair") or {})}
+    return {name: value for name, value in sorted(parts.items(), key=lambda kv: -abs(kv[1]))}
+
+
+def _pairs_view(inputs: list[PageInput], rows: list[dict[str, Any]],
+                model_pairs: Optional[dict[tuple[int, int], dict[str, Any]]]) -> list[dict[str, Any]]:
+    """2026-11-28 (user): one entry per pair of consecutive pages -- p1, p2, the features (each
+    signal and its points), the rules' score and decision, the clue model's P(break) and clues
+    (when it ran; it compares content pages, so its pair may skip junk pages between), and the
+    final decision."""
+    out: list[dict[str, Any]] = []
+    model_by_first = {a: (b, d) for (a, b), d in (model_pairs or {}).items()}
+    # 2026-11-28 (user): the text continuity (closing paragraph -> opening paragraph) of every
+    # consecutive pair, junked short pages included; and of each junk / blank / duplicate page
+    # against the last content page before it when that is not its neighbour.
+    from modules.continuity.engine import text_continuity
+
+    consecutive = [(i, i + 1) for i in range(len(inputs) - 1)]
+    back: list[tuple[int, int]] = []
+    last_main: Optional[int] = None
+    for i, item in enumerate(inputs):
+        if item.kind != "main" and last_main is not None and last_main != i - 1:
+            back.append((last_main, i))
+        if item.kind == "main":
+            last_main = i
+    try:
+        wording = text_continuity(inputs, consecutive + back)
+    except Exception as exc:  # noqa: BLE001 - a debugging measure must never stop continuity
+        logger.warning("continuity text measure skipped: %s", str(exc)[:200])
+        wording = {}
+    text_probs: dict[tuple[int, int], tuple[float, float]] = {}
+    try:
+        from modules.continuity.ml import text_model
+
+        keys = consecutive + back
+        scored = text_model.score([(inputs[a].text or "", inputs[b].text or "") for a, b in keys]) if keys else None
+        if scored:
+            text_probs = dict(zip(keys, scored))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("continuity text model skipped: %s", exc)
+
+    def text_view(key: tuple[int, int]) -> Optional[dict[str, Any]]:
+        record = dict(wording.get(key) or {})
+        if key in text_probs:
+            record["text_model_p_break"] = round(text_probs[key][0], 4)
+            record["text_model_p_continues"] = round(text_probs[key][1], 4)
+        return record or None
+    for (item, row), (nxt, nrow) in zip(zip(inputs, rows), zip(inputs[1:], rows[1:])):
+        gap = row["signals"]["after"] or {}
+        same = row["document_seq"] is not None and row["document_seq"] == nrow["document_seq"]
+        entry: dict[str, Any] = {
+            "p1": item.page_name, "p2": nxt.page_name,
+            "p1_kind": item.kind, "p2_kind": nxt.kind,
+            "features": _features(gap),
+            "evidence": gap.get("evidence") or {},
+            "rules": {"score": gap.get("score"), "level": gap.get("level"),
+                      "decision": "Break" if gap.get("decision") == "break" else "Same document" if gap else None,
+                      "final_pass": gap.get("final_pass")},
+            "model": None,
+            "text_continuity": None,
+            "final_decision": "Same document" if same else "Break",
+            "decided_by": nrow.get("decided_by"),
+        }
+        found = model_by_first.get(item.page_id)
+        if found is not None:
+            other, d = found
+            entry["model"] = {"compared_with": next((i.page_name for i in inputs if i.page_id == other), None),
+                              "p_break": d.get("p_break"), "decision": "Break" if d.get("break") else "Same document",
+                              "decided_by": d.get("decided_by"), "clues": d.get("evidence")}
+        index = len(out)
+        entry["text_continuity"] = text_view((index, index + 1))
+        out.append(entry)
+    # A junk / blank page against the last content page before it (not its neighbour).
+    for a, b in back:
+        out.append({"p1": inputs[a].page_name, "p2": inputs[b].page_name, "p1_kind": inputs[a].kind,
+                    "p2_kind": inputs[b].kind, "against": "last content page before it",
+                    "text_continuity": text_view((a, b))})
+    return out
+
+
+CONTINUITY_ABOUT = {
+    "what": "Where does one document end and the next begin? 'summary' has one plain-English row per pair of "
+            "neighbouring pages; 'documents' lists the documents; 'pages' and 'pairs' below have every signal.",
+    "fields": {
+        "pages": "the two neighbouring pages, 'A -> B'",
+        "result": "Same document | New document starts at B",
+        "decided_by": "what settled it (the rules, the model, a fixed rule such as a demographics page)",
+        "probability": "how sure the result is (the page's continuity confidence)",
+        "model_chance_of_break": "the continuity model's chance that B starts a new document (when it ran)",
+        "text_model_chance_of_break": "the text model's chance, from A's closing paragraph and B's opening one",
+        "rules": "the rule score (positive = break, negative = runs on), how sure, and the rules' own answer",
+        "reasons": "the strongest signals, in words, with their points",
+        "text_flow": "does A end mid-sentence, does B start mid-thought, how alike the closing / opening wording is",
+        "review": "Yes when a person should check B",
+    },
+}
+
+
+def _summary_rows(pairs: list[dict[str, Any]], pages: dict[str, Any],
+                  rows_by_name: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """continuity.json 'summary' (2026-11-29, user): one plain-English row per neighbouring pair."""
+    from common.staging_files import drop_empty, pct, yes_no
+
+    out = []
+    for pair in pairs:
+        if pair.get("against"):
+            continue
+        a, b = pair["p1"], pair["p2"]
+        row = rows_by_name.get(b) or {}
+        rules = pair.get("rules") or {}
+        model = pair.get("model") or {}
+        text = pair.get("text_continuity") or {}
+        gap = (pages.get(a) or {}).get("this_to_next")
+        brk = pair.get("final_decision") == "Break"
+        out.append(drop_empty({
+            "pages": f"{a} -> {b}",
+            "kinds": f"{pair.get('p1_kind')} -> {pair.get('p2_kind')}",
+            "result": f"New document starts at {b}" if brk else "Same document",
+            "decided_by": pair.get("decided_by"),
+            "probability": pct(row.get("confidence")),
+            "model_chance_of_break": pct(model.get("p_break")),
+            "text_model_chance_of_break": pct(text.get("text_model_p_break")),
+            "rules": drop_empty({"score": rules.get("score"), "how_sure": rules.get("level"),
+                                 "answer": rules.get("decision")}),
+            "reasons": (gap or {}).get("because") if isinstance(gap, dict) else None,
+            "text_flow": drop_empty({
+                "A ends mid-sentence": yes_no(text.get("ends_mid_sentence")) if text else None,
+                "B starts mid-thought": yes_no(text.get("starts_mid_thought")) if text else None,
+                "Wording alike (words)": pct(text.get("word_similarity")),
+                "Wording alike (characters)": pct(text.get("char_similarity")),
+            }),
+            "review": yes_no(row.get("review_required")),
+        }))
+    return out
+
+
+def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any,
+                  model_pairs: Optional[dict[tuple[int, int], dict[str, Any]]] = None) -> str:
     """``continuity.json``: the documents, then each page's gap before (prev_to_this), gap
     after (this_to_next) and final result, in words. Every signal of every gap goes to
     ``continuity_detail.json`` beside it."""
@@ -340,6 +479,8 @@ def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str,
         "written_at": written_at,
         "documents": list(documents.values()),
         "pages": pages,
+        # 2026-11-28 (user): every pair of consecutive pages -- features, rules / model, final.
+        "pairs": _pairs_view(inputs, rows, model_pairs),
     }
     detail = {
         "version": 1,
@@ -349,6 +490,14 @@ def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str,
         "documents": list(detail_documents.values()),
         "pages": detail_pages,
     }
+    try:
+        summary = _summary_rows(payload["pairs"], pages, {i.page_name: r for i, r in zip(inputs, rows)})
+    except Exception as exc:  # noqa: BLE001 - never lose the file over the summary
+        logger.warning("continuity.json summary skipped: %s", exc)
+        summary = []
+    from common.staging_files import with_summary
+
+    payload = with_summary(payload, CONTINUITY_ABOUT, summary)
     for target, body in ((path, payload), (path.with_name(DETAIL_FILE), detail)):
         tmp = target.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(body, indent=2, default=str), encoding="utf-8")
@@ -373,7 +522,10 @@ UNJUNK_IN_NOTES = False
 # (junk_subtype Cards).
 _KEEP_JUNK = ("R1", "R2", "short_page:", "short_page_contained_in_page_id:", "INDEX",
               # 2026-11-23 (user): Financials heading, model p(blank) over the cut; 2026-11-24: retrieval cover (RC) -- never undone.
-              "RF", "RB", "RC")
+              "RF", "RB", "RC",
+              # 2026-11-28 (user): the same checks by their new IDs (R1a-f / R2a-c start with R1 / R2):
+              # R4a Financials, R4b retrieval cover, R4c model p(blank), R4d contents page.
+              "R4a", "R4b", "R4c", "R4d")
 
 
 def _unjunked(final: Optional[dict[str, Any]]) -> Optional[str]:
@@ -589,14 +741,37 @@ def _continuity_ml_run(chart_name: str, inputs: list[PageInput], rows: list[dict
                              "model": "break" if d["break"] else "joined", "p_break": d["p_break"],
                              "decided_by": d["decided_by"], "evidence": d["evidence"]})
     summary = {"mode": CONTINUITY_MODE, "ran": True, "points": len(pairs), "disagreements": len(disagree),
-               "model_breaks": sum(d["break"] for d in decisions)}
-    try:
-        path = staging_dir(chart_name) / SHADOW_FILE
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"version": 1, "chart": chart_name, **summary,
-                                    "model": ml_model.status(), "disagreements": disagree}, indent=1), encoding="utf-8")
-    except OSError as exc:
-        logger.warning("continuity chart=%s shadow file not written: %s", chart_name, exc)
+               "model_breaks": sum(d["break"] for d in decisions),
+               # For continuity.json's pairs; popped before the summary is stored.
+               "_pairs": pairs}
+    from common.staging_files import pct, with_summary, write_json
+
+    rows_simple = [{
+        "pages": f"{d['page_before']} -> {d['page_after']}",
+        "written": ("the model's answer: " if CONTINUITY_MODE == "ml" else "the rules' answer: ")
+        + ("New document" if (d["model"] if CONTINUITY_MODE == "ml" else d["rules"]) == "break" else "Same document"),
+        "rules_say": "New document" if d["rules"] == "break" else "Same document",
+        "model_says": "New document" if d["model"] == "break" else "Same document",
+        "model_chance_of_break": pct(d.get("p_break")),
+        "model_decided_by": d.get("decided_by"),
+    } for d in disagree]
+    body = with_summary(
+        {"version": 2, "chart_name": chart_name,
+         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+         **{k: v for k, v in summary.items() if k != "_pairs"},
+         "model": ml_model.status(), "disagreements": disagree},
+        {"what": "Pairs of neighbouring content pages where the continuity model and the rules disagree "
+                 "on whether a new document starts. CONTINUITY_MODE=ml: the model's answer is written; "
+                 "shadow: the rules' answer is written. No page text.",
+         "fields": {"pages": "the two content pages, 'A -> B' (junk pages between them are skipped)",
+                    "written": "which answer went into continuity.json and the database",
+                    "rules_say / model_says": "each side's answer",
+                    "model_chance_of_break": "the model's chance that B starts a new document",
+                    "model_decided_by": "the model's step that settled it (a hard rule, the clue model, ...)",
+                    "points / disagreements / model_breaks": "pairs compared, pairs that disagree, breaks the model made"}},
+        rows_simple)
+    if write_json(staging_dir(chart_name) / SHADOW_FILE, body) is None:
+        logger.warning("continuity chart=%s shadow file not written", chart_name)
     if CONTINUITY_MODE == "ml":
         rows = assign(inputs, rules, model=pairs)
     logger.info("continuity ML chart=%s mode=%s points=%d disagreements=%d", chart_name, CONTINUITY_MODE,
@@ -717,7 +892,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         rows = _unjunk_inside_notes(chart_id, ctx.chart_name, inputs, rows, bj, rules, own_texts)
         # 2026-11-22 (Brief 3): the continuity clue model beside the rules (CONTINUITY_MODE).
         rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
-        scores_file = _write_scores(ctx.chart_name, inputs, rows, rules)
+        model_pairs = ml_summary.pop("_pairs", None)
+        scores_file = _write_scores(ctx.chart_name, inputs, rows, rules, model_pairs)
 
         csv_rows: list[dict[str, Any]] = []
         documents = junk_segments = 0

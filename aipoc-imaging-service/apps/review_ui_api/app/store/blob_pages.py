@@ -1,4 +1,4 @@
-"""Page image location in Azure Blob, shared by the Postgres and Cosmos repositories.
+"""Page image location in Azure Blob, for the Cosmos repository.
 
 A repository supplies the chart's page location rows (``_page_location_rows``); this mixin
 finds each page's blob: Processed ``<output_path>/corrected-pages/`` or ``pages/`` first,
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from app.store.rows import page_locations
 
-logger = logging.getLogger("review_ui.postgres")
+logger = logging.getLogger("review_ui.store")
 
 # How long page → blob locations are cached (Raw_Input listing order = page_number).
 BLOB_LIST_TTL_SEC = 300.0

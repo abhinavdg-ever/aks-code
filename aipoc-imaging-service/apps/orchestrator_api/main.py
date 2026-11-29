@@ -1,7 +1,7 @@
 """FastAPI surface for core-pipeline: ingest, status, rerun (manifests: db-utilities).
 
 Deployed on its own (see core-pipeline/docker-compose.yml). The review UI is a
-separate deployment and does not call this service — the two share the Postgres
+separate deployment and does not call this service — the two share the Cosmos
 database and the `outputs/charts` volume, not an HTTP boundary.
 
 Long work runs in a BackgroundTask (RUN_MODE=inline, the default) or on the
@@ -53,7 +53,7 @@ from common.config import (
     DB_BACKEND_ACTIVE,
 )
 from common.db import (
-    close_pool, connect, create_job, get_chart, get_chart_by_name, get_member_summary,
+    connect, create_job, get_chart, get_chart_by_name, get_member_summary,
     list_jobs as db_list_jobs, list_manifest_members, list_pages, list_stages, update_job,
 )
 from common.db.chart_status import refresh_chart_status
@@ -152,25 +152,8 @@ def _probe_queue() -> dict[str, Any]:
         return {**status, "reachable": False, "reason": str(exc).splitlines()[0][:300]}
 
 
-def _mirror_failures() -> int:
-    from common.db.cosmos_store import mirror_failures
-
-    return mirror_failures()
-
-
 class _StartupDone(Exception):
     """Ends the startup probe early (the Cosmos backend needs no schema check)."""
-
-
-def _safe_db_url(url: str) -> str:
-    """DATABASE_URL with the password replaced by ***, for logging.
-
-    Worth logging at all because the commonest failure is pointing at the wrong
-    database and not knowing it — but the password must never reach a log file.
-    """
-    import re
-
-    return re.sub(r"://([^:/@]+):[^@]*@", r"://\1:***@", url or "")
 
 
 _CODE_VERSION: dict[str, Any] = {}
@@ -187,7 +170,7 @@ def _code_version() -> dict[str, Any]:
 
 @app.on_event("startup")
 def _startup() -> None:
-    from common.config import DATA_ROOT, DATABASE_URL, STAGE_WORKERS
+    from common.config import DATA_ROOT, STAGE_WORKERS
 
     logger.info("core-pipeline starting")
     from common.capabilities import code_version_line
@@ -207,40 +190,28 @@ def _startup() -> None:
     from common.capabilities import all_capabilities, blob_line, probe_blob, startup_lines
 
     logger.info("database")
-    backend_line = {"postgres": "postgres (Postgres only)",
-                    "cosmos": "cosmos (Cosmos only)",
-                    "both": "both (Postgres, with a copy of every write in Cosmos)"}[DB_BACKEND]
+    backend_line = 'cosmos (Cosmos only)'
     logger.info("  db backend      : %s", backend_line)
-    if DB_BACKEND != "cosmos":
-        logger.info("  postgres        : %s", _safe_db_url(DATABASE_URL))
-    if DB_BACKEND in ("cosmos", "both"):
-        endpoint = (os.environ.get("COSMOS_ENDPOINT") or "").strip() or "COSMOS_ENDPOINT not set"
-        from common.db.cosmos_store import cosmos_auth
+    endpoint = (os.environ.get("COSMOS_ENDPOINT") or "").strip() or "COSMOS_ENDPOINT not set"
+    from common.db.cosmos_store import cosmos_auth
 
-        logger.info("  cosmos          : %s, database %s, sign-in %s", endpoint,
-                    (os.environ.get("COSMOS_DATABASE") or "imaging").strip(), cosmos_auth())
+    logger.info("  cosmos          : %s, database %s, sign-in %s", endpoint,
+                (os.environ.get("COSMOS_DATABASE") or "imaging").strip(), cosmos_auth())
     # Short-timeout probe, NOT the pool: the pool retries for 30 seconds, which
     # would hold up startup — and block /docs and /health, the two endpoints
     # whose whole job is to work when the database does not.
     try:
-        if DB_BACKEND_ACTIVE == "cosmos":
-            from common.db.cosmos_store import get_cosmos_store
+        from common.db.cosmos_store import get_cosmos_store
 
-            logger.info("  cosmos check    : container %s reachable", get_cosmos_store().ping())
-            raise _StartupDone
-        import psycopg  # Postgres only: a Cosmos-only image does not install it
-        with psycopg.connect(DATABASE_URL, connect_timeout=3) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT count(*) FROM pipeline_stage")
-                count = cur.fetchone()[0]
-        logger.info("  schema          : OK, %d stage(s) registered", count)
+        logger.info("  cosmos check    : container %s reachable", get_cosmos_store().ping())
+        raise _StartupDone
     except _StartupDone:
         pass
     except Exception as exc:
         logger.warning("  database        : UNREACHABLE — %s", str(exc).splitlines()[0])
         logger.warning(
             "  Mutating endpoints will return 503 until this is fixed. "
-            "DATABASE_URL is read once at startup, so restart after editing .env."
+            "The Cosmos settings are read once at startup, so restart after changing them."
         )
 
     logger.info("blob")
@@ -282,11 +253,6 @@ def _startup() -> None:
             logger.info("  %-15s : %s", label, value)
     except Exception as exc:  # a status probe must never stop the server
         logger.warning("  models: probe failed — %s", exc)
-
-
-@app.on_event("shutdown")
-def _shutdown() -> None:
-    close_pool()
 
 
 # --- background wrappers ----------------------------------------------------
@@ -432,32 +398,26 @@ def _bg_batch(payload: "BatchRequest") -> None:
 
 
 def _require_db() -> None:
-    """Fail fast if Postgres is unreachable, instead of accepting work we cannot do.
+    """Fail fast if the database is unreachable, instead of accepting work we cannot do.
 
     The mutating endpoints return 202 and hand off to a BackgroundTask. Without
-    this check a bad DATABASE_URL produced a cheerful 202, then a PoolTimeout 30
+    this check a bad database setting produced a cheerful 202, then a PoolTimeout 30
     seconds later that only ever appeared in the server log — so the caller saw
     "accepted" and no rows, with nothing connecting the two. A short-timeout
     probe turns that into an immediate 503 naming the real error.
     """
-    from common.config import DATABASE_URL
 
     try:
-        if DB_BACKEND_ACTIVE == "cosmos":
-            from common.db.cosmos_store import get_cosmos_store
+        from common.db.cosmos_store import get_cosmos_store
 
-            get_cosmos_store().ping()
-            return
-        import psycopg  # Postgres only: a Cosmos-only image does not install it
-
-        with psycopg.connect(DATABASE_URL, connect_timeout=5) as conn:
-            conn.execute("SELECT 1")
+        get_cosmos_store().ping()
+        return
     except Exception as exc:
         raise HTTPException(
             status_code=503,
             detail=(
                 f"database unavailable: {exc} "
-                "(check DATABASE_URL in core-pipeline/.env, and restart the API "
+                "(check the COSMOS_* settings, and restart the API "
                 "after editing it — the value is read once at startup)"
             ),
         ) from exc
@@ -485,9 +445,8 @@ def health() -> dict[str, Any]:
         # page can be marked wrong_member, so no document can be Rejected.
         # blob.ready=false means run/batch-run work locally but not from blob.
         **caps,
-        # configured = DB_BACKEND in .env; active = what runs (Postgres until Cosmos is wired).
-        "db_backend": {"configured": DB_BACKEND, "active": DB_BACKEND_ACTIVE,
-                       **({"cosmos_copy_failures": _mirror_failures()} if DB_BACKEND == "both" else {})},
+        # configured = DB_BACKEND in .env; active = what runs (Cosmos).
+        "db_backend": {'configured': DB_BACKEND, 'active': DB_BACKEND_ACTIVE},
         "stage_workers": STAGE_WORKERS,
         # inline = charts run in this process; queue = on Service Bus, run by the workers.
         # queue.reachable was checked once at startup (restart the API to re-check).
@@ -502,10 +461,9 @@ def health() -> dict[str, Any]:
 def ready() -> dict[str, Any]:
     """Readiness — verifies the database is reachable and schema v7 is applied."""
     try:
-        if DB_BACKEND_ACTIVE == "cosmos":
-            from common.db.cosmos_store import get_cosmos_store
+        from common.db.cosmos_store import get_cosmos_store
 
-            get_cosmos_store().ping()
+        get_cosmos_store().ping()
         with connect() as conn:
             stages = list_stages(conn)
     except Exception as exc:
@@ -1231,7 +1189,7 @@ def get_manifest(record_id: str) -> dict[str, Any]:
             status_code=404,
             detail=f"no manifest rows for record_id={rid!r} (load them with db-utilities)",
         )
-    return {"record_id": rid, "source": "postgres", "members": rows}
+    return {"record_id": rid, "source": "cosmos", "members": rows}
 
 
 _RUN_DONE = frozenset({"completed", "failed"})

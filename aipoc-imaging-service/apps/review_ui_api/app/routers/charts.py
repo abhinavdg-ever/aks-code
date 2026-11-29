@@ -31,7 +31,6 @@ from app.services.extraction_review import (
 from app.services.staged_continuity import load_encounters_from_db
 from app.services.imaging_csv import filter_folder, iter_csv_lines
 from app.services.backend import store_usable
-from app.services.chart_run_batch import database_url_usable
 from app.services.accuracy_cache import clear_report_cache
 from app.services.auth import SignedInUser
 from app.services.chart_delete import ChartNotFound, delete_chart
@@ -100,7 +99,7 @@ def list_folders(
     confidence_max: int | None = Query(None, ge=0, le=100, description="Chart confidence at most this %"),
     qa: list[str] | None = Query(None, description="Repeatable QA Ground Truth filter (Yes / No)"),
 ) -> FolderListResponse:
-    """Landing list: DB-backed summaries when DATABASE_URL is set; paginated."""
+    """Landing list: summaries from the database; paginated."""
     params = FolderListParams(
         q=q or "",
         status=list(status or []),
@@ -128,8 +127,6 @@ def list_folders(
     )
     # chart_list only: review-ui reads no chart folders (2026-11-07).
     result = build_folder_list(
-        database_url=settings.database_url,
-        db_schema=settings.db_schema,
         data_root=None,
         full_local_rows=None,
         params=params,
@@ -173,17 +170,14 @@ def folders_confidence(
     """Chart confidence for the History list (2026-11-19, user): {chart: {level, value, counts}}.
     Same rule as the frontend's confidenceLevel.ts (services/chart_confidence.py)."""
     from app.services import chart_confidence
-    from app.services.backend import reads_cosmos
 
     names = list(dict.fromkeys(i.strip() for i in ids if i and i.strip()))[:200]
     if not names:
         return {}
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         raise HTTPException(status_code=503, detail="Database is not configured")
     try:
-        if reads_cosmos():
-            return chart_confidence.for_charts_cosmos(names)
-        return chart_confidence.for_charts_postgres(settings.database_url, settings.db_schema, names)
+        return chart_confidence.for_charts_cosmos(names)
     except Exception as exc:
         logger.warning("chart confidence failed: %s", exc)
         raise HTTPException(status_code=502, detail="Could not load chart confidence") from exc
@@ -193,12 +187,12 @@ def folders_confidence(
 def folder_qa_ground_truth(folder_id: str, settings: Settings = Depends(get_settings)) -> dict:
     """The chart's QA ground truth by page (qa_ground_truth, loaded through Manual Review), for
     the chart view's QA Ground Truth column (2026-11-25, user). {"pages": {}} when there is none
-    or no store is configured (Postgres, or Cosmos on DB_BACKEND=cosmos)."""
+    or Cosmos is not configured."""
     from app.services import qa_ground_truth
 
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         return {"pages": {}}
-    return {"pages": qa_ground_truth.chart_pages(settings.database_url, settings.db_schema, folder_id)}
+    return {"pages": qa_ground_truth.chart_pages(folder_id)}
 
 
 @router.get("/qa-ground-truth")
@@ -214,9 +208,9 @@ def all_qa_ground_truth(
         raise HTTPException(status_code=401, detail="Sign in again to read QA ground truth")
     if user.username.strip().lower() != qa_ground_truth.QA_USER and user.role != "admin":
         raise HTTPException(status_code=403, detail="Only the testing user reads QA ground truth")
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         return {"charts": {}}
-    return {"charts": qa_ground_truth.all_pages(settings.database_url, settings.db_schema)}
+    return {"charts": qa_ground_truth.all_pages()}
 
 
 @router.put("/folders/{folder_id}/qa-ground-truth/{page_number}")
@@ -235,15 +229,13 @@ def save_folder_qa_ground_truth(
         raise HTTPException(status_code=401, detail="Sign in again to save QA ground truth")
     if user.username.strip().lower() != qa_ground_truth.QA_USER and user.role != "admin":
         raise HTTPException(status_code=403, detail="Only the testing user can enter QA ground truth")
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         raise HTTPException(status_code=503, detail="No database is configured for QA ground truth")
     values = body.get("values") if isinstance(body, dict) else None
     if not isinstance(values, dict):
         raise HTTPException(status_code=400, detail='Body must be {"values": {...}}')
     try:
-        page = qa_ground_truth.save_page(
-            settings.database_url, settings.db_schema, folder_id, page_number, values, user.id
-        )
+        page = qa_ground_truth.save_page(folder_id, page_number, values, user.id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -268,7 +260,7 @@ def get_folder(
     from app.services.chart_metadata import chart_facts
 
     try:
-        facts = chart_facts(settings.database_url, folder_id, db_schema=settings.db_schema)
+        facts = chart_facts(folder_id)
     except Exception as exc:  # the card's facts must never stop the chart opening
         logger.warning("chart facts failed: %s", type(exc).__name__)
         facts = {}
@@ -433,9 +425,9 @@ def get_folder_extraction_pages(
     """Every page's extraction review in one response, so the Additional tab (Section
     Headers, Page Numbers) is ready on every page as soon as the chart opens. Same sources
     as /extraction: additional_page_details."""
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         return ExtractionPagesResponse(folder_id=folder_id, available=False)
-    return load_extraction_pages_from_db(settings.database_url, settings.db_schema, folder_id)
+    return load_extraction_pages_from_db(folder_id)
 
 
 @router.get("/folders/{folder_id}/extraction", response_model=ExtractionReviewResponse)
@@ -447,11 +439,9 @@ def get_folder_extraction(
     """Selected key/value extraction for one page. Processed equals extracted.
 
     Read from the database (additional_page_details): Page Number and Section Headers."""
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         return ExtractionReviewResponse(folder_id=folder_id, available=False)
-    return load_extraction_review_from_db(
-        settings.database_url, settings.db_schema, folder_id, page
-    )
+    return load_extraction_review_from_db(folder_id, page)
 
 
 @router.delete("/folders/{folder_id}")
@@ -466,10 +456,10 @@ def delete_folder(
         raise HTTPException(status_code=401, detail="Sign in again to delete a chart")
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Only an admin can delete a chart")
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         raise HTTPException(status_code=503, detail="Database is not configured")
     try:
-        result = delete_chart(settings.database_url, folder_id, db_schema=settings.db_schema, user_id=user.id)
+        result = delete_chart(folder_id, user_id=user.id)
     except ChartNotFound as exc:
         raise HTTPException(status_code=404, detail=f"No chart named {folder_id}") from exc
     except Exception as exc:
@@ -483,7 +473,7 @@ def delete_folder(
 def _refuse_if_frozen(settings: Settings, folder_id: str) -> None:
     """409 when the chart is marked Reviewed: its ground truth is frozen."""
     try:
-        ensure_not_frozen(settings.database_url, folder_id, settings.db_schema)
+        ensure_not_frozen(folder_id)
     except ChartFrozen as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
@@ -493,10 +483,10 @@ def _refuse_if_frozen(settings: Settings, folder_id: str) -> None:
 @router.get("/folders/{folder_id}/review", response_model=ChartReview)
 def get_folder_review(folder_id: str, settings: Settings = Depends(get_settings)) -> ChartReview:
     """Whether the chart is marked Reviewed (its ground truth frozen), by whom and when."""
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         return ChartReview()
     try:
-        return load_chart_review(settings.database_url, folder_id, settings.db_schema)
+        return load_chart_review(folder_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -513,7 +503,7 @@ def put_folder_review(
 ) -> ChartReview:
     """Mark the chart Reviewed (reviewers and admins), freezing its ground truth; or clear
     the mark (admins, or the user who marked it)."""
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         raise HTTPException(status_code=503, detail="Database is not configured")
     if user is None:
         raise HTTPException(status_code=401, detail="Sign in again to mark the chart")
@@ -521,12 +511,10 @@ def put_folder_review(
         raise HTTPException(status_code=403, detail="Viewers cannot mark a chart Reviewed")
     try:
         if not body.reviewed and user.role != "admin":
-            marked = load_chart_review(settings.database_url, folder_id, settings.db_schema)
+            marked = load_chart_review(folder_id)
             if marked.reviewedById is None or marked.reviewedById != user.id:
                 raise HTTPException(status_code=403, detail="Reach out to an Admin to enable review")
-        saved = set_chart_review(
-            settings.database_url, folder_id, body.reviewed, settings.db_schema, user_id=user.id
-        )
+        saved = set_chart_review(folder_id, body.reviewed, user_id=user.id)
     except HTTPException:
         raise
     except ValueError as exc:
@@ -543,10 +531,10 @@ def get_folder_ground_truth_updates(
     folder_id: str, settings: Settings = Depends(get_settings)
 ) -> ChartGroundTruthUpdates:
     """Who last updated each ground-truth tab (a user, or the bulk upload), and when."""
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         return ChartGroundTruthUpdates()
     try:
-        return ground_truth_updates(settings.database_url, folder_id, settings.db_schema)
+        return ground_truth_updates(folder_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -563,15 +551,13 @@ def save_folder_page_sequences(
 ) -> list[PageGroundTruth]:
     """Set the ground-truth actual sequence of the given pages (Sequencing tab).
     Returns the chart's ground-truth pages."""
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         raise HTTPException(status_code=503, detail="Database is not configured")
     if user is None:
         raise HTTPException(status_code=401, detail="Sign in again to save ground truth")
     _refuse_if_frozen(settings, folder_id)
     try:
-        saved = save_page_sequences(
-            settings.database_url, folder_id, body.pages, settings.db_schema, user_id=user.id
-        )
+        saved = save_page_sequences(folder_id, body.pages, user_id=user.id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -587,7 +573,7 @@ def get_folder_encounter_review(
 ) -> EncounterReview:
     """The reviewer's encounters for the chart; empty rows when none were saved."""
     try:
-        return load_encounter_review(settings.database_url, folder_id, settings.db_schema)
+        return load_encounter_review(folder_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -603,15 +589,13 @@ def save_folder_encounter_review(
     user: SignedInUser | None = Depends(current_user),
 ) -> EncounterReview:
     """Replace the reviewer's encounters for the chart (Encounter tab). Not ground truth."""
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         raise HTTPException(status_code=503, detail="Database is not configured")
     if user is None:
         raise HTTPException(status_code=401, detail="Sign in again to save encounters")
     _refuse_if_frozen(settings, folder_id)
     try:
-        return save_encounter_review(
-            settings.database_url, folder_id, body.rows, settings.db_schema, user_id=user.id
-        )
+        return save_encounter_review(folder_id, body.rows, user_id=user.id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -624,10 +608,10 @@ def get_folder_chart_ground_truth(
     folder_id: str, settings: Settings = Depends(get_settings)
 ) -> ChartGroundTruth:
     """The reviewer's member decision for the chart (Rejection Rules tab)."""
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         return ChartGroundTruth()
     try:
-        return load_chart_ground_truth(settings.database_url, folder_id, settings.db_schema)
+        return load_chart_ground_truth(folder_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -643,15 +627,13 @@ def save_folder_chart_ground_truth(
     user: SignedInUser | None = Depends(current_user),
 ) -> ChartGroundTruth:
     """Save the reviewer's member decision, Accept or Reject (empty clears it)."""
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         raise HTTPException(status_code=503, detail="Database is not configured")
     if user is None:
         raise HTTPException(status_code=401, detail="Sign in again to save the decision")
     _refuse_if_frozen(settings, folder_id)
     try:
-        return save_chart_ground_truth(
-            settings.database_url, folder_id, body, settings.db_schema, user_id=user.id
-        )
+        return save_chart_ground_truth(folder_id, body, user_id=user.id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -668,19 +650,13 @@ def save_folder_ground_truth(
 ) -> PageGroundTruth:
     """Upsert one page of ground truth. A later save of the same page updates that row.
     The signed-in user is recorded on the row and its manual_entry (user_id)."""
-    if not store_usable(settings, database_url_usable):
+    if not store_usable(settings):
         raise HTTPException(status_code=503, detail="Database is not configured")
     if user is None:
         raise HTTPException(status_code=401, detail="Sign in again to save ground truth")
     _refuse_if_frozen(settings, folder_id)
     try:
-        saved = upsert_page_ground_truth(
-            settings.database_url,
-            folder_id,
-            body,
-            settings.db_schema,
-            user_id=user.id,
-        )
+        saved = upsert_page_ground_truth(folder_id, body, user_id=user.id)
         clear_report_cache()  # the accuracy report reads ground truth
         return saved
     except ValueError as exc:
@@ -700,19 +676,17 @@ def get_folder_imaging(
     repo: FolderRepository = Depends(get_repository),
     settings: Settings = Depends(get_settings),
 ) -> ImagingDocumentResponse:
-    """Imaging page/document results (dummy/local JSON until Postgres schema lands)."""
+    """Imaging page/document results (from the database)."""
     doc = repo.get_imaging(folder_id)
     if ground_truth == "bulk_upload":
         doc = doc.model_copy(
             update={
-                "pages": bulk_ground_truth(
-                    doc.pages, folder_id, settings.database_url, settings.db_schema
-                )
+                "pages": bulk_ground_truth(doc.pages, folder_id)
             }
         )
     # The encounter grouping, from encounter_type_results.
     if not doc.encounters:
-        encounters = load_encounters_from_db(settings.database_url, settings.db_schema, folder_id)
+        encounters = load_encounters_from_db(folder_id)
         if encounters:
             doc = doc.model_copy(update={"encounters": encounters})
     logger.info(

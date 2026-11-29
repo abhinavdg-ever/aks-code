@@ -1,4 +1,4 @@
-"""Helpers the Postgres repository uses for OCR display: section headers (matched against
+"""Helpers for OCR display: section headers (matched against
 core-pipeline's canon), OCR text clean-up, skip messages, DOS formatting. What was left of
 the Local mode repository once review-ui read only the database (2026-11-07)."""
 from __future__ import annotations

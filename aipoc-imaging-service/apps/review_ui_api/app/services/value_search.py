@@ -19,7 +19,6 @@ from typing import Any
 
 from app.services import backend
 from app.services.chart_run_batch import with_run_batch_default
-from app.services.db import connection
 from app.services.ocr_search import SearchError
 
 MAX_PAGES = 2000
@@ -54,14 +53,6 @@ COLUMNS: dict[str, tuple[str, str, str]] = {
     "provider_credentials": ("Provider Credentials", "f.provider_credentials", "g.provider_credentials"),
     "provider_signature": ("Provider Signature", _YES_NO.format(x="f.signature_present"), "g.provider_signature"),
 }
-
-_FROM = """
-  FROM page_list p
-  JOIN chart_list c ON c.id = p.chart_id
-  LEFT JOIN imaging_final f ON f.page_id = p.id
-  LEFT JOIN page_ground_truth g ON g.chart_name = c.chart_name AND g.page_number = p.page_number
-"""
-
 
 def _yes_no(value: Any) -> str | None:
     return "Yes" if value is True else "No" if value is False else None
@@ -111,8 +102,8 @@ def _cosmos_norm(value: str | None) -> str:
 
 
 def _cosmos_pages(run_id: str | None, batch_id: str | None) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Every page on Cosmos as {chart, run, batch, page_number, page_name, final, truth}, in the
-    Postgres order, and each chart's page count -- from the precomputed chart summaries
+    """Every page on Cosmos as {chart, run, batch, page_number, page_name, final, truth}, in
+    chart / page order, and each chart's page count -- from the precomputed chart summaries
     (store/cosmos/summaries.py), rebuilt only for charts that changed."""
     from app.store.cosmos import summaries
 
@@ -146,7 +137,7 @@ def _cosmos_options(column: str, side: str, run_id: str | None, batch_id: str | 
 
 def _cosmos_rows(conditions: list[tuple[str, str, str, str]], shown: list[str], run_id: str | None,
                  batch_id: str | None, limit: int) -> tuple[list[tuple], dict[str, int]]:
-    """The matching pages as the Postgres query's rows, and each chart's page count."""
+    """The matching pages as rows, and each chart's page count."""
     pages, totals = _cosmos_pages(run_id, batch_id)
     rows: list[tuple] = []
     for page in pages:
@@ -184,33 +175,13 @@ def _norm(expr: str) -> str:
     return f"lower(btrim(regexp_replace(coalesce(({expr})::text, ''), '\\s+', ' ', 'g')))"
 
 
-def _run_batch(run_id: str | None, batch_id: str | None) -> tuple[str, list[Any]]:
-    sql, params = "", []
-    if (run_id or "").strip():
-        sql += " AND c.run_id = %s"
-        params.append(run_id.strip())
-    if (batch_id or "").strip():
-        sql += " AND c.batch_id = %s"
-        params.append(batch_id.strip())
-    return sql, params
-
-
-def options(database_url: str, db_schema: str, column: str, side: str, *,
+def options(column: str, side: str, *,
             run_id: str | None = None, batch_id: str | None = None) -> list[dict[str, Any]]:
     """The column's values on that side, most pages first (for the value picker)."""
-    expr = _expr(column, side)
-    if backend.reads_cosmos():
-        return _cosmos_options(column, side, run_id, batch_id)
-    filters, params = _run_batch(run_id, batch_id)
-    sql = (f"SELECT btrim(({expr})::text) AS v, count(*) {_FROM}"
-           f" WHERE nullif(btrim(({expr})::text), '') IS NOT NULL{filters}"
-           " GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT %s")
-    with connection(database_url, db_schema) as conn, conn.cursor() as cur:
-        cur.execute(sql, [*params, MAX_OPTIONS])
-        return [{"value": v, "pages": int(n)} for v, n in cur.fetchall()]
+    return _cosmos_options(column, side, run_id, batch_id)
 
 
-def search_values(database_url: str, db_schema: str, conditions: list[dict[str, Any]], *,
+def search_values(conditions: list[dict[str, Any]], *,
                   run_id: str | None = None, batch_id: str | None = None,
                   max_pages: int = MAX_PAGES) -> dict[str, Any]:
     if not conditions:
@@ -240,27 +211,9 @@ def search_values(database_url: str, db_schema: str, conditions: list[dict[str, 
         checks.append((column, side, op, value))
         if column not in shown:
             shown.append(column)
-    if backend.reads_cosmos():
-        rows, totals = _cosmos_rows(checks, shown, run_id, batch_id, max_pages + 1)
-        truncated = len(rows) > max_pages
-        return _assemble(rows[:max_pages], totals, shown, truncated, max_pages)
-    filters, filter_params = _run_batch(run_id, batch_id)
-    picked = ", ".join(f"({COLUMNS[c][1]})::text, ({COLUMNS[c][2]})::text" for c in shown)
-    sql = (f"SELECT c.chart_name, c.run_id, c.batch_id, p.page_number, p.page_name, {picked} {_FROM}"
-           f" WHERE {' AND '.join(where)}{filters}"
-           " ORDER BY c.run_id NULLS LAST, c.batch_id NULLS LAST, c.chart_name, p.page_number LIMIT %s")
-    with connection(database_url, db_schema) as conn, conn.cursor() as cur:
-        cur.execute(sql, [*params, *filter_params, max_pages + 1])
-        rows = cur.fetchall()
-        truncated = len(rows) > max_pages
-        rows = rows[:max_pages]
-        names = sorted({r[0] for r in rows})
-        totals: dict[str, int] = {}
-        if names:
-            cur.execute("SELECT c.chart_name, count(p.id) FROM chart_list c LEFT JOIN page_list p ON p.chart_id = c.id"
-                        " WHERE c.chart_name = ANY(%s) GROUP BY c.chart_name", [names])
-            totals = {name: int(n) for name, n in cur.fetchall()}
-    return _assemble(rows, totals, shown, truncated, max_pages)
+    rows, totals = _cosmos_rows(checks, shown, run_id, batch_id, max_pages + 1)
+    truncated = len(rows) > max_pages
+    return _assemble(rows[:max_pages], totals, shown, truncated, max_pages)
 
 
 def _assemble(rows: list[tuple], totals: dict[str, int], shown: list[str], truncated: bool,

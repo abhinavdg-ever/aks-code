@@ -1,4 +1,4 @@
-"""review-ui sign-in: users in Postgres, a signed session token, who did what.
+"""review-ui sign-in: users in the database, a signed session token, who did what.
 
 Passwords are stored only as ``pbkdf2_sha256$<iterations>$<salt>$<hash>`` (standard
 library, no extra package); utilities/create_user.py writes the same format. A sign-in
@@ -25,8 +25,6 @@ from typing import Optional
 
 from app.core.config import Settings
 from app.services import backend
-from app.services.chart_run_batch import database_url_usable
-from app.services.db import connection
 
 logger = logging.getLogger("review_ui.auth")
 
@@ -145,56 +143,7 @@ def authenticate(
         and hmac.compare_digest(password, settings.login_password)
     ):
         return SignedInUser(id=None, username=username, name=username, role="admin")
-    if backend.reads_cosmos():
-        return _authenticate_cosmos(username, password, ip_address=ip_address, user_agent=user_agent)
-    if not database_url_usable(settings.database_url):
-        return None
-
-    with connection(settings.database_url, settings.db_schema) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, username, name, role, password_hash, is_active
-                  FROM users
-                 WHERE lower(username) = lower(%s)
-                """,
-                (username,),
-            )
-            row = cur.fetchone()
-            if row is None:
-                # Spend the same time as a real check, so a wrong name and a wrong
-                # password cannot be told apart by the reply time.
-                verify_password(password, _dummy_hash())
-                return None
-            user_id, name_db, display, role, stored, active = row
-            if not active or not verify_password(password, stored):
-                return None
-            cur.execute(
-                """
-                UPDATE users
-                   SET last_login_at = now(), last_login_ip = %s,
-                       last_login_user_agent = %s, login_count = login_count + 1
-                 WHERE id = %s
-                """,
-                (ip_address, user_agent, user_id),
-            )
-            cur.execute(
-                "INSERT INTO user_login (user_id, ip_address, user_agent) VALUES (%s, %s, %s)",
-                (user_id, ip_address, user_agent),
-            )
-    if backend.mirrors_cosmos():
-        # DB_BACKEND=both: the signed-in user's row (password hash as stored) and this sign-in.
-        backend.mirror("users row", lambda store: _copy_user(settings, store, int(user_id), ip_address, user_agent))
-    return SignedInUser(id=int(user_id), username=str(name_db), name=str(display or name_db), role=str(role))
-
-
-def _copy_user(settings: Settings, store, user_id: int, ip_address: str | None, user_agent: str | None) -> None:
-    with connection(settings.database_url, settings.db_schema) as conn, conn.cursor() as cur:
-        cur.execute("SELECT to_jsonb(u) FROM users u WHERE id = %s", (user_id,))
-        row = cur.fetchone()
-    if row and isinstance(row[0], dict):
-        store.put_user(row[0])
-        store.record_login(user_id, ip_address, user_agent)
+    return _authenticate_cosmos(username, password, ip_address=ip_address, user_agent=user_agent)
 
 
 def _authenticate_cosmos(

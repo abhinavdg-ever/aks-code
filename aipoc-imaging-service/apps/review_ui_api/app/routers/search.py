@@ -27,10 +27,7 @@ def search_ocr(
     chunk at a time (``next_offset`` asks for the next)."""
     admin = _admin_with_db(user, settings, "search the OCR", "The OCR text is kept")
     try:
-        found = ocr_search.search_tesseract(
-            settings.database_url, settings.db_schema, q, whole_word=whole_word, run_id=run, batch_id=batch,
-            offset=offset,
-        )
+        found = ocr_search.search_tesseract(q, whole_word=whole_word, run_id=run, batch_id=batch, offset=offset)
     except ocr_search.SearchError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
     except NotOnCosmos as exc:
@@ -77,8 +74,7 @@ def value_search_options(
     """The column's values on one side, most pages first (the value picker)."""
     _admin_with_db(user, settings, "search by value", "The values are kept")
     try:
-        return {"options": value_search.options(settings.database_url, settings.db_schema, column, side,
-                                                run_id=run, batch_id=batch)}
+        return {"options": value_search.options(column, side, run_id=run, batch_id=batch)}
     except ocr_search.SearchError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
     except NotOnCosmos as exc:
@@ -98,7 +94,7 @@ def search_values(
     admin = _admin_with_db(user, settings, "search by value", "The values are kept")
     try:
         found = value_search.search_values(
-            settings.database_url, settings.db_schema, [c.model_dump() for c in body.conditions],
+            [c.model_dump() for c in body.conditions],
             run_id=body.run, batch_id=body.batch,
         )
     except ocr_search.SearchError as exc:

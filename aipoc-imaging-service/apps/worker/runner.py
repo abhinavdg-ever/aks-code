@@ -581,14 +581,14 @@ def ingest_and_run(
     (or ``skip_ocr`` reuses OCR artifacts). ``force`` reprocesses stages without
     wiping ``pages/``; ``redownload_pages`` is the escape hatch to re-fetch images.
 
-    ``skip_db_write`` / test mode runs against an in-memory store (no Postgres)
+    ``skip_db_write`` / test mode runs against an in-memory store (no database)
     and writes the workspace under ``outputs/charts/<chart>-test``. Local path
     only — blob sources are rejected.
     """
     if bool(blob_path) == bool(local_path):
         raise ValueError("Provide exactly one of blob_path (+ blob_container) or local_path")
     if skip_db_write and not local_path:
-        raise ValueError("test_mode / skip_db_write requires local_path (no Postgres / blob)")
+        raise ValueError("test_mode / skip_db_write requires local_path (no database / blob)")
 
     from common.db import (
         disable_skip_db_write,

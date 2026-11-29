@@ -132,7 +132,7 @@ def preprocess_for_classify(image: Image.Image) -> bytes:
     img = crop_bottom_margin(img, 0.025)
     bin_img = apply_adaptive_binarization(img)
     buf = io.BytesIO()
-    bin_img.save(buf, format="PNG")
+    bin_img.save(format="PNG")
     return buf.getvalue()
 
 

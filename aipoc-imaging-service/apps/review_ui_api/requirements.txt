@@ -8,8 +8,6 @@ Pillow>=10.0.0
 # Azure Blob via Microsoft Entra ID (Shared Key not required)
 azure-identity>=1.19.0
 azure-storage-blob>=12.24.0
-# Optional — only needed when DATA_MODE=postgres
-# sqlalchemy>=2.0.36
 # DB_BACKEND=cosmos: the chart views read Azure Cosmos DB for NoSQL (imported lazily)
 azure-cosmos>=4.7
 # Optional — accuracy report semantic page-type match (MiniLM via ONNX;

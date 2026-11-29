@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, Database, FlaskConical, Gauge, Layers, LogOut, Search, Users } from "lucide-react";
-import { type DbStore } from "./dbBackend";
+import { ClipboardList, FlaskConical, Gauge, Layers, LogOut, Search, Users } from "lucide-react";
 import { roleLabel } from "./UsersView";
 
 type Props = {
@@ -23,9 +22,6 @@ type Props = {
   /** Admins only: given, the menu's Yes / No can be switched; otherwise it shows the setting. */
   onToggleIncludeExtracted?: (on: boolean) => void;
   /** Admins only (2026-11-14): the store this browser reads, and the ones it can switch to. */
-  dbStore?: DbStore;
-  dbStores?: DbStore[];
-  onChangeDbStore?: (store: DbStore) => void;
   /** Admins on the Accuracy view (2026-11-25, user): Page Type / Codability calibration on the
    * pages listed. ``status`` names what is calibrated; each action resolves to an error or null. */
   calibration?: { status: string; on: boolean; calibrate: () => Promise<string | null>; reset: () => Promise<string | null> };
@@ -43,9 +39,6 @@ export default function UserProfileMenu({
   onOpenReviewLog,
   includeExtracted = true,
   onToggleIncludeExtracted,
-  dbStore,
-  dbStores = [],
-  onChangeDbStore,
   calibration,
   onLogout,
 }: Props) {
@@ -127,33 +120,6 @@ export default function UserProfileMenu({
               })}
             </span>
           </div>
-
-          {onChangeDbStore && dbStores.length > 1 ? (
-            <div
-              className="user-menu-item include-extracted-row"
-              role="group"
-              aria-label="Data store"
-              title="Admins only, this browser only: read and write Postgres or Cosmos, to compare them. Everyone else stays on the deployment's store."
-            >
-              <Database size={14} aria-hidden="true" />
-              <span className="user-menu-switch-label">Data store</span>
-              <span className="include-extracted">
-                {dbStores.map((store) => (
-                  <button
-                    key={store}
-                    type="button"
-                    className={`include-extracted-option${dbStore === store ? " is-active" : ""}`}
-                    aria-pressed={dbStore === store}
-                    onClick={() => {
-                      if (dbStore !== store) onChangeDbStore(store);
-                    }}
-                  >
-                    {store === "cosmos" ? "Cosmos" : "Postgres"}
-                  </button>
-                ))}
-              </span>
-            </div>
-          ) : null}
 
           {calibration ? (
             <>

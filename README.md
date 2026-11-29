@@ -1,9 +1,10 @@
 # Advantmed Imaging: E2.0 AKS code
 
-The two E2.0 repositories. The application code is taken unchanged from the monorepo
-`advantmed-imaging-pipeline` (as of 2026-11-25). The one difference is that the
-requirements files leave out the Postgres driver. This repo adds only what AKS needs: Dockerfiles,
-`.env.development` templates and this guide.
+The two E2.0 repositories. The application code is copied from the monorepo
+`advantmed-imaging-pipeline` and made Cosmos DB only as it is copied: every other database
+backend, its driver, its settings and the admin store switch are left out (the Review UI's
+`services/backend.py` and `store/factory.py` are AKS's own Cosmos-only versions). This repo adds
+only what AKS needs: Dockerfiles, `.env.development` templates and this guide.
 
 | Service | Repo | Type | DNS | Source path | Azure services |
 |---|---|---|---|---|---|
@@ -26,7 +27,7 @@ aipoc-imaging-service/               every backend API and the worker
   Dockerfile.api  Dockerfile.ui-api  Dockerfile.worker
 ```
 
-**Database: Cosmos DB only.** Every service sets `DB_BACKEND=cosmos`, nothing sets `DATABASE_URL`, and no image installs a Postgres driver (`psycopg`). On Cosmos the code never imports it; the monorepo has a test for that.
+**Database: Cosmos DB only.** Every service sets `DB_BACKEND=cosmos` (the only value the code accepts), and the code holds no other database backend. Results live in Cosmos DB, page images and models in Azure Blob.
 
 **Nothing is kept on local disk.** Every image sets `LOCAL_FILES=false`:
 - There are no log, stats or cache files: logs go to stdout, run statistics to Cosmos (`run_usage`).

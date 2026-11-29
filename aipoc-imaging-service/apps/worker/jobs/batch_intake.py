@@ -670,7 +670,7 @@ def run_batch(
     run, and an option added to run works here without being plumbed twice.
 
     ``skip_db_write`` / test mode keeps charts in one in-memory store (local
-    only; no Postgres) and writes each workspace under ``<chart>-test``.
+    only; no database) and writes each workspace under ``<chart>-test``.
     """
     if bool(local_read_path) == bool(blob_container or blob_read_path):
         raise ValueError(
@@ -683,7 +683,7 @@ def run_batch(
     if blob_read_path and local_write_path:
         raise ValueError("a blob source writes to blob_write_path")
     if skip_db_write and not local_read_path:
-        raise ValueError("test_mode / skip_db_write requires local_read_path (no Postgres / blob)")
+        raise ValueError("test_mode / skip_db_write requires local_read_path (no database / blob)")
 
     from common.db import disable_skip_db_write, enable_skip_db_write
     from common.db.path_ids import resolve_run_batch

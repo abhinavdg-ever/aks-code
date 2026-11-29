@@ -1,4 +1,4 @@
-"""In-process store for ``--test-mode`` / ``--skip-db-write`` local runs (no Postgres).
+"""In-process store for ``--test-mode`` / ``--skip-db-write`` local runs (no database).
 
 Implements the same operations as ``db`` helpers so stages and CSV rebuilds
 keep working. State lives only for the process lifetime.
@@ -121,7 +121,7 @@ def is_skip_db_write() -> bool:
         )
 
 def enable_skip_db_write(*, reset: bool = True) -> "MemoryStore":
-    """Activate the in-memory backend. Never opens Postgres."""
+    """Activate the in-memory backend. Never opens the database."""
     global _enabled, _store
     with _lock:
         _enabled = True
@@ -268,7 +268,7 @@ class MemoryStore(StoreBackend):
                 row["run_id"] = run_id
             if batch_id is not None:
                 row["batch_id"] = batch_id
-            # As in Postgres: a call that changes nothing leaves updated_at (Last Run At) alone.
+            # As in the database: a call that changes nothing leaves updated_at (Last Run At) alone.
             if row != before:
                 row["updated_at"] = _now()
             return self._copy(row)  # type: ignore[return-value]
@@ -757,6 +757,8 @@ class MemoryStore(StoreBackend):
         quality_tag: Optional[str],
         quality_detail: dict[str, Any],
         review_required: Optional[bool],
+        is_readable: Optional[bool] = None,
+        readability: Optional[dict[str, Any]] = None,
     ) -> None:
         with self._lock:
             row = self.quality.get(page_id)
@@ -768,6 +770,9 @@ class MemoryStore(StoreBackend):
                 review_required=review_required,
                 updated_at=_now(),
             )
+            if is_readable is not None:
+                row["is_readable"] = is_readable
+            row.update({k: v for k, v in (readability or {}).items()})
 
     def handwritten_page_ids(self, chart_id: int) -> set[int]:
         from common.db import page_type

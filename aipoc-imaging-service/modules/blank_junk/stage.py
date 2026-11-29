@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from common.config import CORE_ROOT, page_image_path, staging_dir
+from common.staging_files import drop_empty, pct, with_summary, write_json, yes_no
 from common.db import (
     NO_INK_HW_METHODS,
     connect,
@@ -62,7 +63,7 @@ from apps.worker.stages._support import (
     best_page_text,
     mark_completed,
     mark_failed,
-    mark_skipped,
+    mark_skipped as _mark_skipped,
     pass1_ruled_out,
     stage_run,
     unwrap_ocr_content,
@@ -372,11 +373,13 @@ def _classify(
             words_of[page_id] = frozenset(unique_words(texts.get(page_id) or ""))
         return words_of[page_id]
 
-    def _short_verdict(pid: int) -> Optional[dict[str, Any]]:
+    def _short_verdict(pid: int, logic: str = "v1") -> Optional[dict[str, Any]]:
         return short_verdict(pid, texts=texts, inputs=inputs or {}, around=around,
                              headers=headers_by_id or {}, signed=signed,
                              repeated=_repeated_signature(pid) is not None, words=_words,
-                             engine_texts=engine_texts)
+                             engine_texts=engine_texts, logic=logic)
+
+    logic_mode = blank_junk_logic()
 
     from modules.blank_junk import llm_judge
 
@@ -407,9 +410,9 @@ def _classify(
             return verdict
         code = CODE_MAIN if answer["verdict"] == "main" else method._junk_code("Others")
         votes = {**verdict.votes, "llm": {**answer, "rules_rule": verdict.rule, "rules_reason": verdict.reason}}
-        votes["rule"] = "LLM"
-        return method.Verdict(code, float(answer["confidence"]), "LLM",
-                              f"LLM {answer['verdict']}: {answer['reason']} (rules: {verdict.rule})",
+        votes["rule"] = method.LLM_ID
+        return method.Verdict(code, float(answer["confidence"]), method.LLM_ID,
+                              f"{method.LLM_ID}: LLM {answer['verdict']}: {answer['reason']} (rules: {verdict.rule})",
                               votes, strength=float(answer["confidence"]))
 
     by_id: dict[int, dict[str, Any]] = {}
@@ -441,7 +444,28 @@ def _classify(
             if (page_inputs.document_type in method.CARD_DOCUMENT_TYPES
                     and len(_words(page_id)) <= CARD_BARCODE_MAX_WORDS and (image_paths or {}).get(page_id)):
                 page_inputs.barcode = read_barcode((image_paths or {})[page_id])
+        # Blank / Junk v2 (2026-11-28, user): BLANK_JUNK_LOGIC v1 (default) | v2 | shadow -- in shadow
+        # v1 decides and v2's verdict is recorded beside it (blank_junk.json "v2"; differences listed).
+        deciding = "v2" if logic_mode == "v2" else "v1"
+        if deciding == "v2" and page_inputs.pass_no == 2 and find_duplicates:
+            page_inputs.short_verdict = _short_verdict(page_id, "v2")
+        page_inputs.logic = deciding
         verdict = method.post_process(method.decide(page_inputs), page_inputs)
+        if logic_mode == "shadow":
+            from dataclasses import replace as _dc_replace
+
+            other = _dc_replace(page_inputs, logic="v2",
+                                short_verdict=_short_verdict(page_id, "v2") if (
+                                    page_inputs.pass_no == 2 and find_duplicates) else page_inputs.short_verdict)
+            try:
+                shadow = method.decide(other)
+                verdict.votes["v2"] = {
+                    "verdict": CLASSIFICATION_LABELS.get(shadow.code, "Main"), "rule": shadow.rule,
+                    "why": shadow.reason, "route": shadow.votes.get("route"), "tier": shadow.votes.get("tier"),
+                    "same": shadow.code == verdict.code,
+                }
+            except Exception as exc:  # noqa: BLE001 - the shadow must never stop the stage
+                verdict.votes["v2"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
         if page_inputs.pass_no == 2 and page_inputs.short_verdict:
             verdict = _llm_review(page_id, verdict, page_inputs)
         if page_inputs.short_verdict:
@@ -473,9 +497,16 @@ def _classify(
     page_by_id = {p["id"]: p for p in pages}
     if find_duplicates or exact_near:
         cfg = dup_rules.settings(method.canon().raw.get("duplicate_logic"))
+
+        def dup_text(page_id: int) -> str:
+            """2026-11-28 (user): every page on one OCR engine -- Docling (it reads every page) in
+            pass 2, else the page's text (pass 1: Tesseract for all)."""
+            by = (engine_texts or {}).get(page_id) or {}
+            return by.get("docling") or texts.get(page_id) or ""
+
         candidates = [
             dup_rules.Page(
-                page_id=page["id"], position=i, text=texts.get(page["id"]) or "",
+                page_id=page["id"], position=i, text=dup_text(page["id"]),
                 signed=page["id"] in signed,
                 signature=_signature_key((signatures or {}).get(page["id"])),
                 needs_image=page["id"] in (needs_image or set()),
@@ -485,7 +516,7 @@ def _classify(
             if _main(page["id"]) and not _blank(page["id"])
         ]
         outcomes = dup_rules.find(
-            candidates, all_texts=[texts.get(page["id"]) or "" for page in pages], cfg=cfg,
+            candidates, all_texts=[dup_text(page["id"]) for page in pages], cfg=cfg,
             near_only=exact_near,
         )
         for page_id, out in outcomes.items():
@@ -540,11 +571,12 @@ def _classify(
                 continue
             prev_id = around.get(pid, (None, None))[0]
             prev_row = by_id.get(prev_id) if prev_id is not None else None
-            if not prev_row or not str(prev_row.get("reason") or "").startswith("INDEX"):
+            # R4d contents page (2026-11-28 ID; "INDEX" on rows written before).
+            if not prev_row or not str(prev_row.get("reason") or "").startswith(("R4d", "INDEX")):
                 continue
             body = texts.get(pid) or ""
             if method.index_entries(body) >= 2 and len(_words(pid)) <= 120:
-                note = (f"INDEX continued: page {page_by_id[prev_id].get('page_number')} is a contents page and "
+                note = (f"R4d contents page continued: page {page_by_id[prev_id].get('page_number')} is a contents page and "
                         f"this page carries its list on ({method.index_entries(body)} entry lines) -> Junk / Others")
                 earlier = own.get("votes")
                 p_keep, p_junk, p_blank = method._model_probs((inputs or {}).get(pid) or method.PageInputs(text=""))
@@ -621,6 +653,27 @@ def _in_order_share(mine: list[str], theirs: list[str]) -> float:
     return sum(block.size for block in matcher.get_matching_blocks()) / len(mine)
 
 
+def blank_junk_logic() -> str:
+    """BLANK_JUNK_LOGIC (2026-11-28, user): v1 (today, the default) | v2 | shadow (v1 decides, v2 recorded)."""
+    import os
+
+    value = (os.environ.get("BLANK_JUNK_LOGIC") or "v1").strip().lower()
+    return value if value in ("v1", "v2", "shadow") else "v1"
+
+
+# 2026-11-28 (user, Blank / Junk v2): the short checks' order. v1: today's first-fire order. v2
+# (docs/specials/BLANK_JUNK_V2_LOGIC.md): tier 1 strong junk (S-A1 S4, S-A2 S5, S-A3 S6, S-A4 S1,
+# S-A5 S2, S-A6 S3), tier 2 keeps (S-K1 S11, S-K2 S12, S-K3 S7, S-K4 S8, S-K5 S9), tier 3 weak junk
+# (S-W1 S10, S-W2 S13, S-W3 S16 tiny page, S-W4 S14), then the model.
+SHORT_V1_ORDER = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S14")
+SHORT_V2_ORDER = ("S4", "S5", "S6", "S1", "S2", "S3", "S11", "S12", "S7", "S8", "S9", "S10", "S13", "S16", "S14")
+SHORT_V2_TIER = {"S4": 1, "S5": 1, "S6": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2, "S12": 2, "S7": 2, "S8": 2,
+                 "S9": 2, "S10": 3, "S13": 3, "S16": 3, "S14": 3}
+
+# 2026-11-28 (user): a page is compared with its neighbour on one OCR engine, in this order.
+SAME_ENGINE_ORDER = ("docling", "azuredocintel", "tesseract")
+
+
 def short_verdict(
     pid: int,
     *,
@@ -632,6 +685,7 @@ def short_verdict(
     repeated: bool,
     words: Any,
     engine_texts: Optional[dict[int, dict[str, str]]] = None,
+    logic: str = "v1",
 ) -> Optional[dict[str, Any]]:
     """The short page's outcome (2026-11-19, user), or None when the page is not short:
     {"code": a CODE_* (or None: on to the classifier), "rule": "S1".., "why": "..."}.
@@ -684,7 +738,7 @@ def short_verdict(
         """This page's and the neighbour's text from the same OCR engine: Docling vs Docling
         (2026-11-23, user: Docling first), else Doc Intel vs Doc Intel, else the best text of each."""
         mine_by, theirs_by = (engine_texts or {}).get(pid) or {}, (engine_texts or {}).get(other_id) or {}
-        for engine in ("docling", "azuredocintel"):
+        for engine in SAME_ENGINE_ORDER:
             if (mine_by.get(engine) or "").strip() and (theirs_by.get(engine) or "").strip():
                 return mine_by[engine], theirs_by[engine]
         return text, texts.get(other_id) or ""
@@ -692,7 +746,15 @@ def short_verdict(
     def same_engine(other_id: int) -> bool:
         mine_by, theirs_by = (engine_texts or {}).get(pid) or {}, (engine_texts or {}).get(other_id) or {}
         return any((mine_by.get(e) or "").strip() and (theirs_by.get(e) or "").strip()
-                   for e in ("azuredocintel", "docling"))
+                   for e in SAME_ENGINE_ORDER)
+
+    checks: list[dict[str, Any]] = []
+
+    def step(name: str) -> None:
+        """2026-11-28 (user): each short-page check in order, for blank_junk.json."""
+        if checks and checks[-1]["result"] == "checking":
+            checks[-1]["result"] = "no"
+        checks.append({"check": name, "result": "checking"})
 
     def out(code: Optional[int], rule: str, why: str, margin: Optional[float] = None) -> dict[str, Any]:
         """The outcome, with its evidence (2026-11-21, user): ``margin`` how far past the rule's cut
@@ -708,7 +770,12 @@ def short_verdict(
             theirs_share = sum(theirs_flags) / len(page_lines)
             support["lines_theirs" if code != CODE_MAIN else "lines_own"] = (
                 theirs_share if code != CODE_MAIN else 1.0 - theirs_share)
-        return {"code": code, "rule": rule, "why": why,
+        rule = method.SHORT_IDS.get(rule, rule)  # 2026-11-28 (user): S1 ... S15
+        if code is None:
+            step("S15")
+        if checks and checks[-1]["result"] == "checking":
+            checks[-1]["result"] = f"fired: {why}" if code is not None else f"to the model: {why}"
+        return {"code": code, "rule": rule, "why": why, "checks": checks,
                 "evidence": {"margin": None if margin is None else round(float(margin), 4), "support": support}}
     # 2026-11-20 (user): the page's own stage 6 section headers ("EKG/Stress Test") are not
     # content: a line that is one of them (or only its words) is removed too.
@@ -727,7 +794,11 @@ def short_verdict(
     # neighbour's Docling text, else Doc Intel against Doc Intel (``pair``); only when the two have
     # no engine in common, the page's best text against every text of the neighbour.
     mine_by = (engine_texts or {}).get(pid) or {}
-    base_engine = next((e for e in ("docling", "azuredocintel") if (mine_by.get(e) or "").strip()), None)
+    # 2026-11-28 (user): one engine for the page and both neighbours -- the first in
+    # SAME_ENGINE_ORDER they all have (Tesseract always), else the page's first.
+    have = [e for e in SAME_ENGINE_ORDER if (mine_by.get(e) or "").strip()]
+    shared = [e for e in have if all(((engine_texts or {}).get(n) or {}).get(e, "").strip() for n in neighbours)]
+    base_engine = (shared or have or [None])[0]
     base_text = mine_by[base_engine] if base_engine else text
     page_lines = [line for line in base_text.splitlines() if _line_key(line)]
     theirs_flags = [False] * len(page_lines)
@@ -745,18 +816,6 @@ def short_verdict(
     repeated_keys = [_line_key(line) for line, theirs in zip(page_lines, theirs_flags) if theirs]
     own_words = set().union(*(_plain_words(line) for line in own_lines if not a_heading(line))) if own_lines else set()
 
-    # SC (2026-11-21, user): a document cover sheet -- "Document Details / Date: / Type: EKG /
-    # Subject: EKG / Approved By: / Comments: No", nothing else of its own -> Junk / Cover Page.
-    fields = cover_sheet_fields(own_lines)
-    if fields:
-        field_lines = sum(1 for line in own_lines if META_FIELD.match(line.strip().strip("#*|").strip()))
-        margin = evidence.past_cut(len(fields), META_MIN_FIELDS - 1, META_MIN_FIELDS + 3) * field_lines / max(1, len(own_lines))
-        return out(method.CODE_COVER_PAGE, "SC", f"document cover sheet ({', '.join(fields)}) -> Junk / Cover Page", margin)
-    # SE (2026-11-21, user): "End of Report" is all the page has of its own (the running header and
-    # footer aside) -> Junk / Cover Page, as pass 1's R1E on a page of few words.
-    report_end = [line for line in own_lines if method.END_OF_REPORT.search(line)]
-    if report_end and all(method.END_OF_REPORT.search(line) or a_heading(line) for line in own_lines):
-        return out(method.CODE_COVER_PAGE, "SE", f"'{report_end[0].strip()}' is all of its own -> Junk / Cover Page", 1.0)
     def added_over_previous() -> set[str]:
         """2026-11-23 (user): the words this page adds of its own -- its lines that are not the
         previous page's (repeated_lines, Docling vs Docling by ``pair``), not its section headings and
@@ -772,152 +831,244 @@ def short_verdict(
         return set().union(*(_plain_words(line) for line in kept)) if kept else set()
 
     added = added_over_previous()
-
-    # SN (2026-11-23, user): its only content of its own is a pointer to another page ("Content on
-    # next page", "Continued on the following page", "See next page") -> Junk / Others.
-    pointers = [line for line in own_lines if NEXT_PAGE_NOTE.search(line)]
-    if pointers and all(NEXT_PAGE_NOTE.search(line) or a_heading(line) or running_marker_line(line) for line in own_lines):
-        return out(CODE_OTHERS, "SN", f"'{pointers[0].strip()[:60]}' is all of its own -> Junk / Others", 1.0)
-    # SH (2026-11-23, user): nothing but a running header and footer -- every text line at the
-    # page's top or bottom edge, each a running line (a page number, a fax header, "Patient: /
-    # DOB: / Visit:" labels, a date / time, a number) -- and no signature, provider or credentials:
-    # Junk / Others, before the keeps that a date on it would otherwise trigger (S1S, S6).
-    edge = edge_only(own, text)
-    if edge and pid not in signed and not own.provider and not method.CREDENTIAL.search(text):
-        return out(CODE_OTHERS, "SH", f"only a running header / footer at the page edges ({edge}) -> Junk / Others", 1.0)
-    # S1: the previous page's last headers, one of its last 3 in its bottom third -- for a page
-    # with content of its own (2026-11-21, user: a page with only the running header and the
-    # page number carries nothing on).
-    # 2026-11-23 (user): carrying a section on needs 2+ words the previous page does not have.
-    if prev_id is not None and len(added) >= ADDED_WORDS_TO_CARRY:
-        prev_text = texts.get(prev_id) or ""
-        prev_lines = [line for line in prev_text.splitlines() if line.strip()]
-        found = pn_headers.header_lines(prev_text, headers.get(prev_id) or ())
-        positioned = [(i, line, section) for i, line, section in found if i >= 0][-3:]
-        prev_inputs = inputs.get(prev_id)
-        for i, line, section in positioned:
-            low = _line_position(prev_inputs, line)
-            if low is None and prev_lines:
-                low = (i + 1) / max(1, len((prev_text or "").splitlines()))
-            if low is not None and low >= 2 / 3:
-                margin = (evidence.past_cut(low, 2 / 3, 1.0) + evidence.past_cut(len(own_words), 1, 10)) / 2
-                return out(CODE_MAIN, "S1", f"the previous page ends in its '{section}' section "
-                                            f"({low:.0%} down the page): this page carries it on -> Main", margin)
-    # S1S (2026-11-21, user): the previous page ends in a signature ("Signed By ...", "Signed",
-    # "Electronically signed") and this page's own text is its signer and date ("Rajinder Grover
-    # on 7/30/2025 at 1:12 PM"): the signature carries on -> Main.
-    # 2026-11-23 (user): the date must be on a line of its own content, not in a running header /
-    # footer ("Patient: ... DOB: ... Visit: 06/02/2025 Page: 3" is no signer carried over).
-    if prev_id is not None and len(added) >= ADDED_WORDS_TO_CARRY and any(
-            method.ANY_DATE.search(line) and not running_marker_line(line) for line in own_lines):
-        prev_tail = [line for line in (texts.get(prev_id) or "").splitlines() if line.strip()][-SIGNATURE_TAIL_LINES:]
-        signing = next((line for line in prev_tail if SIGNATURE_LINE.search(line)), None)
-        if signing is not None:
-            at = prev_tail.index(signing)
-            return out(CODE_MAIN, "S1S", "the previous page ends in a signature and this page carries its signer / "
-                                         "date on -> Main", evidence.past_cut(at, 0, len(prev_tail) - 1))
-    # S2: its own Progress Note header and 3+ other words -- on its own lines only (2026-11-20,
-    # user: a running "Labs (continued)" header repeated from the previous page is not the page's).
+    unsigned = pid not in signed and not own.provider and not method.CREDENTIAL.search(text)
     own_text = "\n".join(own_lines)
     repeated_joined = _joined(repeated_keys)
     own_headings = tuple(h for h in own.headings or ()
                          if not _line_on(_line_key(str(h)), set(repeated_keys), repeated_joined))
-    sections = pn_headers.sections_on(own_text, own_headings)
-    if sections:
-        other = [w for w in re.findall(r"[a-z]+", own_text.lower())
-                 if len(w) > 1 and w not in pn_headers.header_words(own_text, own_headings)]
-        if len(other) >= NOTE_HEADER_EXTRA_WORDS:
-            return out(CODE_MAIN, "S2", f"'{sections[0]}' header and {len(other)} other words -> Main",
-                       evidence.past_cut(len(other), NOTE_HEADER_EXTRA_WORDS - 1, 12))
-    # SF (2026-11-19, user): "To: Dr ... Fax: (555) ..." on a short page is fax routing, Junk even
-    # with the provider it names; a page with note content (header, ICD codes, doses) is not.
-    routing = method.fax_routing(text)
-    if routing and not method.note_content(own):
-        labels = len(method.FAX_ROUTING.findall(text)) + len(method.FAX_NUMBER.findall(text))
-        return out(method.CODE_LETTER_FAX, "SF", f"fax routing ({routing}) -> Junk / Letter/Fax",
-                   evidence.past_cut(labels, 1, 4))
-    # S3: an Electronic Signature (not in the same spot nearby) or a provider not on the neighbours.
-    if pid in signed and not repeated:
-        # The signature was compared on both neighbours or one.
-        return out(CODE_MAIN, "S3", "Electronic Signature, not repeated on the previous / next page -> Main",
-                   len(neighbours) / 2 if neighbours else None)
-    # The provider: 2026-11-19 (user), like the signature -- a provider printed in the same spot
-    # (region and name) on the previous / next page is a running line, not this page's own.
-    # Without a provider position, a provider the neighbours do not have at all.
-    neighbour_inputs = [inputs.get(n) for n in (prev_id, next_id) if n is not None]
-    if own.provider:
-        if own.provider_spot is not None:
-            repeated_provider = any(same_spot(own.provider_spot, getattr(n, "provider_spot", None)) for n in neighbour_inputs)
-        else:
-            repeated_provider = any(getattr(n, "provider", False) for n in neighbour_inputs)
-        if not repeated_provider:
-            # Compared by position (the box) or by name only.
-            return out(CODE_MAIN, "S3", "provider name / credentials, not in the same spot on the previous / "
-                                        "next page -> Main", 1.0 if own.provider_spot is not None else 0.5)
-    # S4: measurements, doses or ICD codes -- on its own lines (2026-11-20, user).
-    from dataclasses import replace as _replace
 
-    found = (method.medication_doses(own_text)
-             or (" / ".join(method.lab_result_words(_replace(own, text=own_text)) or []) or None)
-             or ("ICD-10 codes" if method.ICD10_CODE.search(own_text) else None)
-             or ("measurements" if len(MEASUREMENT.findall(own_text)) >= 2 else None))
-    if found:
-        hits = (len(MEASUREMENT.findall(own_text)) + len(method.ICD10_CODE.findall(own_text))
-                + len(re.findall(r"\d\s*(?:mg|mcg|ml|units?)\b", own_text, re.IGNORECASE)))
-        return out(CODE_MAIN, "S4", f"its content is {found} -> Main", evidence.past_cut(hits, 1, 6))
+    # 2026-11-28 (user, Blank / Junk v2): each check is its own function; v1 runs them in today's
+    # order (first that fires decides), v2 in tiers -- strong junk, keeps, weak junk, then the model.
+    def check_S1() -> Optional[dict[str, Any]]:
+        # SC (2026-11-21, user): a document cover sheet -- "Document Details / Date: / Type: EKG /
+        # Subject: EKG / Approved By: / Comments: No", nothing else of its own -> Junk / Cover Page.
+        fields = cover_sheet_fields(own_lines)
+        if fields:
+            field_lines = sum(1 for line in own_lines if META_FIELD.match(line.strip().strip("#*|").strip()))
+            margin = evidence.past_cut(len(fields), META_MIN_FIELDS - 1, META_MIN_FIELDS + 3) * field_lines / max(1, len(own_lines))
+            return out(method.CODE_COVER_PAGE, "SC", f"document cover sheet ({', '.join(fields)}) -> Junk / Cover Page", margin)
+        # SE (2026-11-21, user): "End of Report" is all the page has of its own (the running header and
+        # footer aside) -> Junk / Cover Page, as pass 1's R1E on a page of few words.
+        return None
 
-    # S5: the same words in the same order on a neighbour.
-    for other_id in neighbours:
-        mine_text, other_text = pair(other_id)
-        share = _in_order_share(re.findall(r"[a-z0-9]+", mine_text.lower()),
-                                re.findall(r"[a-z0-9]+", other_text.lower()))
-        if share >= SAME_ORDER_SHARE:
-            return out(CODE_OTHERS, "S5", f"{share:.0%} of its words, in order, are on the page "
-                                          f"{'before' if other_id == prev_id else 'after'} -> Junk / Others",
-                       evidence.past_cut(share, SAME_ORDER_SHARE, 1.0))
-    # S6 (2026-11-20, user): what it adds. Each line of the page is removed only when the whole
-    # line matches a line of the previous or next page exactly (each pair on one OCR engine); the
-    # words of the lines left are counted.
-    left: Optional[set[str]] = None
-    titles_only: list[bool] = []
-    removed_headings = False
-    for other_id in neighbours:
-        mine_text, other_text = pair(other_id)
-        mine_lines = [line for line in mine_text.splitlines() if _line_key(line)]
-        flags = repeated_lines(mine_text, other_text, own, inputs.get(other_id))
-        kept = [line for line, theirs in zip(mine_lines, flags)
-                if not theirs and not EMPTY_VALUE_LINE.match(line.strip())]
-        if any(a_heading(line) for line in kept):
-            removed_headings = True
-            kept = [line for line in kept if not a_heading(line)]
-        found = set().union(*(_plain_words(line) for line in kept)) if kept else set()
-        left = found if left is None else left & found
-        titles_only.append(bool(kept) and all(_title_like(line) for line in kept))
-    if left is None:
-        lines = [line for line in text.splitlines() if _line_key(line)]
-        left = set().union(*(_plain_words(line) for line in lines)) if lines else set()
-    if len(left) >= FEW_NEW_WORDS:
-        return out(None, "S7", f"{len(left)} words on lines of its own, no short-page rule: the classifier decides")
-    header_vocab = pn_headers.header_words(text, own.headings) | set(
-        w for h in headers.get(pid) or () for w in re.findall(r"[a-z0-9]+", str(h).lower()))
-    # 2026-11-21 (user): dates and numbers are left out of the words counted (above); more than
-    # one unique word of its own keeps the page, one or none is junk.
-    # The margin: how far the word count is from the cut between 1 (Junk) and 2 (Main); a Junk by
-    # header / title words, how far from the classifier's 5.
-    junk_margin = evidence.past_cut(len(left), 1.5, 0)
-    if not left and removed_headings:
-        return out(CODE_OTHERS, "S6", "only section header(s) of its own -> Junk / Others", junk_margin)
-    if len(left) <= 1:
-        return out(CODE_OTHERS, "S6", f"{len(left)} word(s) of its own (dates and numbers left out) -> Junk / Others",
-                   junk_margin)
-    if left <= header_vocab:
-        return out(CODE_OTHERS, "S6", f"{len(left)} word(s) on lines of its own, all header words -> Junk / Others",
-                   evidence.past_cut(len(left), FEW_NEW_WORDS, 0))
-    if titles_only and all(titles_only):
-        return out(CODE_OTHERS, "S6", f"only a title of its own ({', '.join(sorted(left)[:5])}) -> Junk / Others",
-                   evidence.past_cut(len(left), FEW_NEW_WORDS, 0))
-    return out(CODE_MAIN, "S6", f"{len(left)} word(s) on lines of its own ({', '.join(sorted(left)[:8])}) -> Main",
-               evidence.past_cut(len(left), 1.5, FEW_NEW_WORDS))
+    def check_S2() -> Optional[dict[str, Any]]:
+        report_end = [line for line in own_lines if method.END_OF_REPORT.search(line)]
+        if report_end and all(method.END_OF_REPORT.search(line) or a_heading(line) for line in own_lines):
+            return out(method.CODE_COVER_PAGE, "SE", f"'{report_end[0].strip()}' is all of its own -> Junk / Cover Page", 1.0)
+
+        # SN (2026-11-23, user): its only content of its own is a pointer to another page ("Content on
+        # next page", "Continued on the following page", "See next page") -> Junk / Others.
+        return None
+
+    def check_S3() -> Optional[dict[str, Any]]:
+        pointers = [line for line in own_lines if NEXT_PAGE_NOTE.search(line)]
+        if pointers and all(NEXT_PAGE_NOTE.search(line) or a_heading(line) or running_marker_line(line) for line in own_lines):
+            return out(CODE_OTHERS, "SN", f"'{pointers[0].strip()[:60]}' is all of its own -> Junk / Others", 1.0)
+        # SH (2026-11-23, user): nothing but a running header and footer -- every text line at the
+        # page's top or bottom edge, each a running line (a page number, a fax header, "Patient: /
+        # DOB: / Visit:" labels, a date / time, a number) -- and no signature, provider or credentials:
+        # Junk / Others, before the keeps that a date on it would otherwise trigger (S1S, S6).
+        # SB (2026-11-28, user): a blank page with only its header / footer -- every OCR line in the
+        # header or footer band, at most EDGE_BLANK_MAX_LINES at the top and at the bottom, each a
+        # running line or repeated on the previous / next page -- is Blank, not Junk.
+        return None
+
+    def check_S4() -> Optional[dict[str, Any]]:
+        blank_edge = edge_blank(own, page_lines, theirs_flags)
+        if blank_edge and unsigned:
+            return out(CODE_BLANK, "SB", f"only a header / footer ({blank_edge}) -> Blank", 1.0)
+        return None
+
+    def check_S5() -> Optional[dict[str, Any]]:
+        edge = edge_only(own, text)
+        if edge and unsigned:
+            return out(CODE_OTHERS, "SH", f"only a running header / footer at the page edges ({edge}) -> Junk / Others", 1.0)
+        # S1: the previous page's last headers, one of its last 3 in its bottom third -- for a page
+        # with content of its own (2026-11-21, user: a page with only the running header and the
+        # page number carries nothing on).
+        # 2026-11-23 (user): carrying a section on needs 2+ words the previous page does not have.
+        return None
+
+    def check_S6() -> Optional[dict[str, Any]]:
+        # SR (2026-11-28, user): every line of the page is the previous / next page's (its running
+        # header and footer, however many lines) -- nothing of its own -> Junk / Others. A provider or
+        # date in that header / footer does not keep it; its own Electronic Signature does.
+        if page_lines and all(theirs_flags) and (pid not in signed or repeated):
+            return out(CODE_OTHERS, "SR", f"all {len(page_lines)} lines are on the previous / next page "
+                                          "(running header / footer only) -> Junk / Others", 1.0)
+        return None
+
+    def check_S7() -> Optional[dict[str, Any]]:
+        if prev_id is not None and len(added) >= ADDED_WORDS_TO_CARRY:
+            prev_text = texts.get(prev_id) or ""
+            prev_lines = [line for line in prev_text.splitlines() if line.strip()]
+            found = pn_headers.header_lines(prev_text, headers.get(prev_id) or ())
+            positioned = [(i, line, section) for i, line, section in found if i >= 0][-3:]
+            prev_inputs = inputs.get(prev_id)
+            for i, line, section in positioned:
+                low = _line_position(prev_inputs, line)
+                if low is None and prev_lines:
+                    low = (i + 1) / max(1, len((prev_text or "").splitlines()))
+                if low is not None and low >= 2 / 3:
+                    margin = (evidence.past_cut(low, 2 / 3, 1.0) + evidence.past_cut(len(own_words), 1, 10)) / 2
+                    return out(CODE_MAIN, "S1", f"the previous page ends in its '{section}' section "
+                                                f"({low:.0%} down the page): this page carries it on -> Main", margin)
+        # S1S (2026-11-21, user): the previous page ends in a signature ("Signed By ...", "Signed",
+        # "Electronically signed") and this page's own text is its signer and date ("Rajinder Grover
+        # on 7/30/2025 at 1:12 PM"): the signature carries on -> Main.
+        # 2026-11-23 (user): the date must be on a line of its own content, not in a running header /
+        # footer ("Patient: ... DOB: ... Visit: 06/02/2025 Page: 3" is no signer carried over).
+        return None
+
+    def check_S8() -> Optional[dict[str, Any]]:
+        if prev_id is not None and len(added) >= ADDED_WORDS_TO_CARRY and any(
+                method.ANY_DATE.search(line) and not running_marker_line(line) for line in own_lines):
+            prev_tail = [line for line in (texts.get(prev_id) or "").splitlines() if line.strip()][-SIGNATURE_TAIL_LINES:]
+            signing = next((line for line in prev_tail if SIGNATURE_LINE.search(line)), None)
+            if signing is not None:
+                at = prev_tail.index(signing)
+                return out(CODE_MAIN, "S1S", "the previous page ends in a signature and this page carries its signer / "
+                                             "date on -> Main", evidence.past_cut(at, 0, len(prev_tail) - 1))
+        # S2: its own Progress Note header and 3+ other words -- on its own lines only (2026-11-20,
+        # user: a running "Labs (continued)" header repeated from the previous page is not the page's).
+        return None
+
+    def check_S9() -> Optional[dict[str, Any]]:
+        sections = pn_headers.sections_on(own_text, own_headings)
+        if sections:
+            other = [w for w in re.findall(r"[a-z]+", own_text.lower())
+                     if len(w) > 1 and w not in pn_headers.header_words(own_text, own_headings)]
+            if len(other) >= NOTE_HEADER_EXTRA_WORDS:
+                return out(CODE_MAIN, "S2", f"'{sections[0]}' header and {len(other)} other words -> Main",
+                           evidence.past_cut(len(other), NOTE_HEADER_EXTRA_WORDS - 1, 12))
+        # SF (2026-11-19, user): "To: Dr ... Fax: (555) ..." on a short page is fax routing, Junk even
+        # with the provider it names; a page with note content (header, ICD codes, doses) is not.
+        return None
+
+    def check_S10() -> Optional[dict[str, Any]]:
+        routing = method.fax_routing(text)
+        if routing and not method.note_content(own):
+            labels = len(method.FAX_ROUTING.findall(text)) + len(method.FAX_NUMBER.findall(text))
+            return out(method.CODE_LETTER_FAX, "SF", f"fax routing ({routing}) -> Junk / Letter/Fax",
+                       evidence.past_cut(labels, 1, 4))
+        # S3: an Electronic Signature (not in the same spot nearby) or a provider not on the neighbours.
+        return None
+
+    def check_S11() -> Optional[dict[str, Any]]:
+        if pid in signed and not repeated:
+            # The signature was compared on both neighbours or one.
+            return out(CODE_MAIN, "S3", "Electronic Signature, not repeated on the previous / next page -> Main",
+                       len(neighbours) / 2 if neighbours else None)
+        # The provider: 2026-11-19 (user), like the signature -- a provider printed in the same spot
+        # (region and name) on the previous / next page is a running line, not this page's own.
+        # Without a provider position, a provider the neighbours do not have at all.
+        neighbour_inputs = [inputs.get(n) for n in (prev_id, next_id) if n is not None]
+        if own.provider:
+            if own.provider_spot is not None:
+                repeated_provider = any(same_spot(own.provider_spot, getattr(n, "provider_spot", None)) for n in neighbour_inputs)
+            else:
+                repeated_provider = any(getattr(n, "provider", False) for n in neighbour_inputs)
+            if not repeated_provider:
+                # Compared by position (the box) or by name only.
+                return out(CODE_MAIN, "S3", "provider name / credentials, not in the same spot on the previous / "
+                                            "next page -> Main", 1.0 if own.provider_spot is not None else 0.5)
+        # S4: measurements, doses or ICD codes -- on its own lines (2026-11-20, user).
+        return None
+
+    def check_S12() -> Optional[dict[str, Any]]:
+        from dataclasses import replace as _replace
+
+        found = (method.medication_doses(own_text)
+                 or (" / ".join(method.lab_result_words(_replace(own, text=own_text)) or []) or None)
+                 or ("ICD-10 codes" if method.ICD10_CODE.search(own_text) else None)
+                 or ("measurements" if len(MEASUREMENT.findall(own_text)) >= 2 else None))
+        if found:
+            hits = (len(MEASUREMENT.findall(own_text)) + len(method.ICD10_CODE.findall(own_text))
+                    + len(re.findall(r"\d\s*(?:mg|mcg|ml|units?)\b", own_text, re.IGNORECASE)))
+            return out(CODE_MAIN, "S4", f"its content is {found} -> Main", evidence.past_cut(hits, 1, 6))
+        return None
+
+    def check_S13() -> Optional[dict[str, Any]]:
+        # S5: the same words in the same order on a neighbour.
+        for other_id in neighbours:
+            mine_text, other_text = pair(other_id)
+            share = _in_order_share(re.findall(r"[a-z0-9]+", mine_text.lower()),
+                                    re.findall(r"[a-z0-9]+", other_text.lower()))
+            if share >= SAME_ORDER_SHARE:
+                return out(CODE_OTHERS, "S5", f"{share:.0%} of its words, in order, are on the page "
+                                              f"{'before' if other_id == prev_id else 'after'} -> Junk / Others",
+                           evidence.past_cut(share, SAME_ORDER_SHARE, 1.0))
+        # S6 (2026-11-20, user): what it adds. Each line of the page is removed only when the whole
+        # line matches a line of the previous or next page exactly (each pair on one OCR engine); the
+        # words of the lines left are counted.
+        return None
+
+    def check_S14() -> Optional[dict[str, Any]]:
+        left: Optional[set[str]] = None
+        titles_only: list[bool] = []
+        removed_headings = False
+        for other_id in neighbours:
+            mine_text, other_text = pair(other_id)
+            mine_lines = [line for line in mine_text.splitlines() if _line_key(line)]
+            flags = repeated_lines(mine_text, other_text, own, inputs.get(other_id))
+            kept = [line for line, theirs in zip(mine_lines, flags)
+                    if not theirs and not EMPTY_VALUE_LINE.match(line.strip())]
+            if any(a_heading(line) for line in kept):
+                removed_headings = True
+                kept = [line for line in kept if not a_heading(line)]
+            found = set().union(*(_plain_words(line) for line in kept)) if kept else set()
+            left = found if left is None else left & found
+            titles_only.append(bool(kept) and all(_title_like(line) for line in kept))
+        if left is None:
+            lines = [line for line in text.splitlines() if _line_key(line)]
+            left = set().union(*(_plain_words(line) for line in lines)) if lines else set()
+        if len(left) >= FEW_NEW_WORDS:
+            return out(None, "S7", f"{len(left)} words on lines of its own, no short-page rule: the classifier decides")
+        header_vocab = pn_headers.header_words(text, own.headings) | set(
+            w for h in headers.get(pid) or () for w in re.findall(r"[a-z0-9]+", str(h).lower()))
+        # 2026-11-21 (user): dates and numbers are left out of the words counted (above); more than
+        # one unique word of its own keeps the page, one or none is junk.
+        # The margin: how far the word count is from the cut between 1 (Junk) and 2 (Main); a Junk by
+        # header / title words, how far from the classifier's 5.
+        junk_margin = evidence.past_cut(len(left), 1.5, 0)
+        if not left and removed_headings:
+            return out(CODE_OTHERS, "S6", "only section header(s) of its own -> Junk / Others", junk_margin)
+        if len(left) <= 1:
+            return out(CODE_OTHERS, "S6", f"{len(left)} word(s) of its own (dates and numbers left out) -> Junk / Others",
+                       junk_margin)
+        if left <= header_vocab:
+            return out(CODE_OTHERS, "S6", f"{len(left)} word(s) on lines of its own, all header words -> Junk / Others",
+                       evidence.past_cut(len(left), FEW_NEW_WORDS, 0))
+        if titles_only and all(titles_only):
+            return out(CODE_OTHERS, "S6", f"only a title of its own ({', '.join(sorted(left)[:5])}) -> Junk / Others",
+                       evidence.past_cut(len(left), FEW_NEW_WORDS, 0))
+        if logic == "v2":
+            # v2 S-M1: 2-4 words of its own no longer default to Main -- the model decides.
+            return out(None, "S7", f"{len(left)} word(s) on lines of its own: the model decides")
+        return out(CODE_MAIN, "S6", f"{len(left)} word(s) on lines of its own ({', '.join(sorted(left)[:8])}) -> Main",
+                   evidence.past_cut(len(left), 1.5, FEW_NEW_WORDS))
+        return None
+
+    def check_S16() -> Optional[dict[str, Any]]:
+        # v2 S-W3 (was pass 1's R2c): a tiny page -- under MIN_TEXT_CHARS characters of text, no
+        # provider and no date -> Junk / Others.
+        chars = len(re.sub(r"\s", "", text))
+        if chars < method.MIN_TEXT_CHARS and not own.provider and not method.ANY_DATE.search(text):
+            return out(CODE_OTHERS, "S16", f"tiny page: {chars} characters (< {method.MIN_TEXT_CHARS}) -> Junk / Others",
+                       evidence.past_cut(chars, method.MIN_TEXT_CHARS, 0))
+        return None
+
+    if logic == "v2":
+        sequence = SHORT_V2_ORDER
+    else:
+        sequence = SHORT_V1_ORDER
+    table = {name: fn for name, fn in locals().items() if name.startswith("check_S")}
+    for name in sequence:
+        step(name)
+        result = table[f"check_{name}"]()
+        if result is not None:
+            return result
+    return out(None, "S15", "no short-page rule fired: the model decides")
 
 
 # A page number in a line ("Page 13", "Page 2 of 4", "pg. 3", "13 of 20"): it changes on every
@@ -965,6 +1116,32 @@ def running_marker_line(line: str) -> bool:
     carries a page number or a running label (Patient / DOB / Visit / Printed / Fax ...). A short
     content line ("Hypertension", "Dr Grover 7/30/2025") is not one."""
     return running_line(line) and bool(PAGE_NUMBER_IN_LINE.search(line or "") or RUNNING_LABEL.search(line or ""))
+
+
+EDGE_BLANK_MAX_LINES = 2  # SB: lines at the top, and at the bottom, of a header / footer-only blank page
+
+
+def edge_blank(page: Optional["method.PageInputs"], lines: list[str], theirs: list[bool]) -> Optional[str]:
+    """SB (2026-11-28, user): every OCR line of the page sits in its header band (top) or footer
+    band (bottom), at most EDGE_BLANK_MAX_LINES in each, and every text line is a running line with
+    a page number or running label (running_marker_line) or one the previous / next page repeats
+    (``theirs``). The measured line positions decide;
+    without them, no verdict. Returns a short description."""
+    if page is None or not page.lines or not lines:
+        return None
+    zones = method.canon().raw["zones"]
+    header, footer = float(zones["header_band"]), float(zones["footer_band"])
+    if not all(line.top < header or line.bottom > 1.0 - footer for line in page.lines):
+        return None
+    top = sum(1 for line in page.lines if line.top < header)
+    bottom = len(page.lines) - top
+    if top > EDGE_BLANK_MAX_LINES or bottom > EDGE_BLANK_MAX_LINES:
+        return None
+    # A running line needs its page number or running label (Patient / DOB / Page / Printed / Fax):
+    # "DME Orders / None recorded." is a section with nothing in it, not a header.
+    if not all(flag or running_marker_line(line) for line, flag in zip(lines, theirs)):
+        return None
+    return f"{top} line(s) at the top, {bottom} at the bottom"
 
 
 def edge_only(page: Optional["method.PageInputs"], text: str) -> Optional[str]:
@@ -1350,7 +1527,45 @@ def _page_lines(
             method.text_area(found["words"], found.get("width"), found.get("height")))
 
 
-def _body_ink(chart_name: str, page_name: str, start: Optional[float] = None) -> tuple[Optional[bool], Optional[float]]:
+def edge_text_lines(chart_name: str, page_name: str) -> Optional[dict[str, Any]]:
+    """EB (pass 1, 2026-11-28, user): the text lines in the header band and the footer band of the
+    page image (rows of dark ink, runs of rows split by a blank gap), and whether there is ink
+    between the bands (_body_ink). None when the image cannot be read."""
+    try:
+        import numpy as np
+        from PIL import Image, ImageOps
+
+        zones = method.canon().raw["zones"]
+        header, footer = float(zones["header_band"]), float(zones["footer_band"])
+        with Image.open(page_image_path(chart_name, page_name)) as image:
+            gray = np.asarray(ImageOps.autocontrast(image.convert("L")))
+        height, width = gray.shape
+        rows = (gray < 128).sum(axis=1) > max(2, int(width * 0.002))
+
+        def count(start: int, end: int) -> int:
+            gap, min_gap, min_height = 0, max(2, int(height * 0.004)), max(2, int(height * 0.002))
+            runs, run = 0, 0
+            for flag in rows[start:end]:
+                if flag:
+                    run, gap = run + 1, 0
+                    continue
+                gap += 1
+                if run and gap >= min_gap:
+                    runs += int(run >= min_height)
+                    run = 0
+            return runs + int(run >= min_height)
+
+        top = count(0, int(header * height))
+        bottom = count(int((1.0 - footer) * height), height)
+    except Exception as exc:  # noqa: BLE001 - an unreadable image only switches the rule off
+        logger.warning("edge line check failed for %s/%s: %s", chart_name, page_name, exc)
+        return None
+    body_ink, fraction = _body_ink(chart_name, page_name)
+    return {"top": top, "bottom": bottom, "body_ink": body_ink, "body_ink_fraction": fraction}
+
+
+def _body_ink(chart_name: str, page_name: str, start: Optional[float] = None,
+              end: Optional[float] = None) -> tuple[Optional[bool], Optional[float]]:
     """(ink below the short-page band, the share of that band that is ink): a picture,
     handwriting or stamp OCR did not read. ``start``: where the band begins (the content's
     bottom, at least the header band). (None, None) when the image cannot be read."""
@@ -1362,6 +1577,8 @@ def _body_ink(chart_name: str, page_name: str, start: Optional[float] = None) ->
         short = method.canon().raw["short_page"]
         zones = method.canon().raw["zones"]
         top, bottom = max(float(zones["header_band"]), float(start or 0.0)), 1.0 - float(zones["footer_band"])
+        if end is not None:
+            bottom = min(bottom, float(end))
         with Image.open(page_image_path(chart_name, page_name)) as image:
             width, height = image.size
             band = image.convert("RGB").crop((0, int(top * height), width, int(bottom * height)))
@@ -1494,6 +1711,7 @@ def _page_inputs(
     top = float(method.canon().raw["zones"]["header_band"])
     # 2026-11-19 (user): the short page reaches 25% of the page (canon contained_page.top_fraction).
     short_top = float((method.canon().raw.get("contained_page") or {}).get("top_fraction", 0.25))
+    short_end = float((method.canon().raw.get("contained_page") or {}).get("bottom_fraction", 0.75))
     from modules.ocr.routing import judged_in_pass2, page_kind
 
     out: dict[int, method.PageInputs] = {}
@@ -1519,7 +1737,16 @@ def _page_inputs(
             pass1_skipped=pass_no == 2 and judged_in_pass2(q) and (
                 page_kind(q) in {"handwritten", "mixed"} or str(q.get("quality_tag") or "").strip().lower() == "low"),
         )
+        if pass_no == 1 and prelim is not None:
+            # EB (2026-11-28, user): only a page of a few Tesseract lines is measured.
+            lines = [line for line in unwrap_ocr_content(prelim.get(pid)).splitlines() if line.strip()]
+            if len(lines) <= method.EDGE_BLANK_MAX_TEXT_LINES:
+                inputs.edge_lines = edge_text_lines(ctx.chart_name, page["page_name"])
         if pass_no == 2:
+            # R1d in pass 2 too (2026-11-28, user): a page of a few final-OCR lines is measured.
+            final_text = unwrap_ocr_content((final2 or {}).get(pid)) or unwrap_ocr_content((final1 or {}).get(pid))
+            if 0 < len([line for line in final_text.splitlines() if line.strip()]) <= method.EDGE_BLANK_MAX_TEXT_LINES:
+                inputs.edge_lines = edge_text_lines(ctx.chart_name, page["page_name"])
             inputs.provider_spot = spots.get(page["page_name"])
             inputs.headings = headings.get(page["page_name"], ())
             inputs.header_canon = header_canon.get(page["page_name"], ())
@@ -1530,6 +1757,12 @@ def _page_inputs(
             inputs.content_bottom = bottom
             if bottom is not None and bottom <= max(top, short_top):
                 inputs.body_ink, inputs.body_ink_fraction = _body_ink(ctx.chart_name, page["page_name"], start=bottom)
+            elif inputs.lines and not any(line.bottom > short_top and line.top < short_end for line in inputs.lines):
+                # 2026-11-28 (user): text only at the top and bottom (a header AND a footer): the
+                # middle band (short_top..short_end) is measured too, so a page of drawings / a
+                # body map / a photo between them is not short (it was junked as header-only).
+                inputs.body_ink, inputs.body_ink_fraction = _body_ink(
+                    ctx.chart_name, page["page_name"], start=short_top, end=short_end)
             inputs.ocr_match_rate = _match_rate(q)
             # Docling markdown, for the invoice rule's dollar table (2026-11-14, user).
             inputs.final1_text = unwrap_ocr_content((final1 or {}).get(pid))
@@ -1557,28 +1790,6 @@ def _match_rate(quality_row: dict[str, Any]) -> Optional[float]:
         return None if rate is None else max(0.0, min(1.0, float(rate)))
     except (TypeError, ValueError, AttributeError):
         return None
-
-
-_HEADER_CLASSES = None
-
-
-def _run_on_headers(cfg: dict[str, Any]) -> list[str]:
-    """The previous page's last section headers that keep a short page (2026-11-15, user: Visit
-    Diagnosis, Encounter, Summary or any standard Progress Note header): canon
-    contained_page.continue_after_headers, plus every clinical header of
-    section_header_classes.json when use_clinical_headers is on. Lower case."""
-    global _HEADER_CLASSES
-    names = [str(h) for h in cfg.get("continue_after_headers") or []]
-    if cfg.get("use_clinical_headers", True):
-        from modules.canon_store import CANON_DIR, CanonFile
-
-        if _HEADER_CLASSES is None:
-            _HEADER_CLASSES = CanonFile(CANON_DIR / "section_header_classes.json")
-        try:
-            names += [str(h) for h in (_HEADER_CLASSES.get() or {}).get("clinical") or []]
-        except Exception:  # noqa: BLE001 - the canon list alone still works
-            logger.warning("section_header_classes.json unreadable: short page uses the canon list only")
-    return list(dict.fromkeys(h.strip().lower() for h in names if h.strip()))
 
 
 def _headers_by_id(ctx: Any) -> dict[int, tuple[str, ...]]:
@@ -1670,21 +1881,29 @@ def _write_similarity_matrix(chart_name: str, pass_no: int, pages: list[dict[str
 
 
 VOTES_FILE = "blank_junk.json"
-VOTES_VERSION = 1
+VOTES_VERSION = 3
 
 
 def votes_path(chart_name: str) -> Path:
     return staging_dir(chart_name) / VOTES_FILE
 
 
-# Every pass's full ballots (DistilBERT, rules, the best duplicate match), for debugging.
+# The old second file (every ballot); since 2026-11-28 everything is in blank_junk.json.
 DETAIL_FILE = "blank_junk_detail.json"
 
+SKIP_REASONS = {
+    "handwritten": "skipped: handwritten / mixed / form / visual page -- judged in pass 2 on the final OCR",
+    "low_quality": "skipped: low-quality page -- judged in pass 2 on the final OCR",
+    "blank_junk_pass1": "skipped: settled in pass 1",
+    "final_keep_pass1": "skipped: a final keep in pass 1",
+    "no_final_ocr_text": "skipped: no final OCR text yet",
+}
 
-def _duplicate_view(entry: dict[str, Any]) -> dict[str, Any]:
+
+def _duplicate_view(row: dict[str, Any]) -> dict[str, Any]:
     """The page's duplicate record (Duplicate_Logic.md section 8) and its closest page."""
-    match = entry.get("best_match") or {}
-    record = entry.get("duplicate_check") or match.get("record") or {}
+    match = row.get("best_match") or {}
+    record = (row.get("votes") or {}).get("duplicate_check") or match.get("record") or {}
     out: dict[str, Any] = {
         "label": record.get("label") or "",
         "duplicate": bool(record.get("duplicate")),
@@ -1694,58 +1913,173 @@ def _duplicate_view(entry: dict[str, Any]) -> dict[str, Any]:
         "blocked_by": record.get("blocked_by") or "",
         "review": record.get("review") or "",
     }
-    if match.get("similarity") is not None:
+    if match:
         out["closest_page"] = match.get("page_name")
-        out["similarity"] = match.get("similarity")
+        for key in ("similarity", "overlap", "contained_share", "contained"):
+            if match.get(key) is not None:
+                out[key] = match.get(key)
     return out
 
 
-def _pass_view(entry: dict[str, Any]) -> dict[str, Any]:
-    """One pass of one page, in the fields a reviewer reads (2026-10-23, user)."""
-    if "verdict" not in entry:
-        # Only compared against this pass's pages (judged in an earlier pass).
-        return {"judged": False, "duplicate": _duplicate_view(entry)}
-    bert = entry.get("bert") or {}
-    short = entry.get("short_page")
-    return {
-        "p_junk": bert.get("p_junk"),
-        "p_keep": bert.get("p_keep"),
-        "empty": entry.get("empty"),
-        "text_ends_at": short.get("content_bottom") if isinstance(short, dict) else None,
-        "card_keywords": entry.get("card_keywords") or [],
-        "result": entry.get("verdict"),
-        "rule": entry.get("rule"),
-        "why": entry.get("reason"),
-        "duplicate": _duplicate_view(entry),
+def _checks_view(trace: list[dict[str, Any]], order: tuple[str, ...]) -> list[dict[str, str]]:
+    """Every check of the pass in order: its result where it ran, "not reached" after the one that
+    fired, "not run" for one its branch skipped (2026-11-28, user)."""
+    ran = {c["check"]: c["result"] for c in trace or ()}
+    fired_at = next((i for i, name in enumerate(order) if str(ran.get(name, "")).startswith(("fired", "to the"))), None)
+    out = []
+    for i, name in enumerate(order):
+        if name in ran:
+            result = "no" if ran[name] == "checking" else ran[name]
+        elif fired_at is not None and i > fired_at:
+            result = "not reached"
+        else:
+            result = "not run (not for this page / pass / route)"
+        out.append({"check": method.check_label(name), "result": result})
+    return out
+
+
+def _pass_entry(row: dict[str, Any], pass_no: int) -> dict[str, Any]:
+    """One judged pass of one page: its checks, the short page's checks, the model, the verdict."""
+    votes = row.get("votes") or {}
+    entry: dict[str, Any] = {
+        "verdict": row["label"],
+        "rule": votes.get("rule") or ("duplicate" if row["flag"] == "duplicate" else None),
+        "why": row["reason"],
+        "confidence": round(float(row["confidence"]), 4),
+        "decision_confidence": round(float(row.get("strength", row["confidence"])), 4),
+        "checks": _checks_view(votes.get("checks") or [], method.PASS1_CHECKS if pass_no == 1 else method.PASS2_CHECKS),
     }
+    if pass_no == 2:
+        # 2026-11-28 (user): the route the page took after the common checks (short / visual / general),
+        # and "others" when it went on to the model.
+        entry["route"] = votes.get("route") or ("common" if not votes.get("reached_classifier") else "general")
+        if votes.get("reached_classifier"):
+            entry["route"] = f"{entry['route']} -> others"
+        entry["model"] = votes.get("bert")
+        service = votes.get("service")
+        if isinstance(service, dict):
+            entry["model_service"] = {k: service.get(k) for k in (
+                "flag", "subclass", "confidence", "decision_reason", "review_required")}
+        if votes.get("short_page_checks"):
+            entry["short_page"] = {"result": votes.get("short_page"),
+                                   "checks": _checks_view(votes["short_page_checks"], method.SHORT_CHECKS)}
+        else:
+            entry["short_page"] = "not a short page (text in the middle of the page, or a visual / handwritten page)"
+    if votes.get("v2"):
+        entry["v2"] = votes["v2"]  # BLANK_JUNK_LOGIC=shadow: v2's verdict beside v1's
+    if votes.get("logic"):
+        entry["logic"] = votes["logic"]
+        entry["tier"] = votes.get("tier")
+    extra = {k: votes[k] for k in (
+        "card", "card_near_miss", "index_page", "fax_cover", "signature_log", "edge_lines", "keep_veto",
+        "flipped_model", "not_blank_provider", "not_blank_date", "stage1_blank_overruled", "llm",
+        "r4_not_alone", "r4_overruled", "protocol_keep_overruled", "fax_unsigned", "invoice_kept",
+        "invoice_not_kept", "signature_repeated", "short_page_confidence_cap") if votes.get(k)}
+    if extra:
+        entry["notes"] = extra
+    return entry
 
 
-def _simple(detail_pages: dict[str, Any], passes_run: list[int]) -> dict[str, Any]:
-    """blank_junk.json's pages from the detail: pass_1, pass_2 and the final decision."""
-    out: dict[str, Any] = {}
-    for page_name, passes in detail_pages.items():
-        page: dict[str, Any] = {}
-        for pass_no in (1, 2):
-            entry = passes.get(f"pass_{pass_no}")
-            if entry is not None:
-                page[f"pass_{pass_no}"] = _pass_view(entry)
-            elif pass_no == 2 and 2 in passes_run and "pass_1" in passes:
-                page["pass_2"] = "not judged: settled in pass 1"
-        judged = [
-            (pass_no, passes[f"pass_{pass_no}"]) for pass_no in (2, 1)
-            if "verdict" in (passes.get(f"pass_{pass_no}") or {})
-        ]
-        if judged:
-            pass_no, entry = judged[0]
-            page["final"] = {
-                "decision": entry.get("verdict"),
-                "rule": entry.get("rule"),
-                "why": entry.get("reason"),
-                "pass": pass_no,
-                # The weight continuity gives a junk run (the pre-2026-11-14 confidence).
-                "decision_confidence": entry.get("decision_confidence"),
-            }
-        out[page_name] = page
+BLANK_JUNK_ABOUT = {
+    "what": "Is each page Blank, Junk, a Duplicate, or a content page kept for coding? 'summary' has one "
+            "plain-English row per page; 'pages' below has every check of both passes for debugging.",
+    "fields": {
+        "status": "Kept (content page) | Blank | Junk (<kind>) | Duplicate of page N | Not judged",
+        "rule": "the check that decided (R = common checks, S = short page, V = visual page, G = general page, "
+                "O = model / others); see check_order",
+        "rule_meaning": "that check in words",
+        "probability": "how sure the decision is (the confidence written to the database)",
+        "decided_in": "pass 1 (Tesseract text) or pass 2 (final OCR text), and the pass-2 route",
+        "model_says": "the blank/junk model's chance that the page is a keep / junk / blank",
+        "why": "the reason text stored with the page",
+        "features": "the page measurements the checks look at",
+    },
+}
+
+_STATUS = {"Main": "Kept (content page)", "Blank": "Blank"}
+
+
+def _rule_meaning(rule: Optional[str]) -> Optional[str]:
+    if not rule:
+        return None
+    if rule == "duplicate":
+        return "same text as an earlier page"
+    rule = method.RULE_IDS.get(rule, method.SHORT_IDS.get(rule, rule)) if rule not in method.CHECK_NAMES else rule
+    return method.CHECK_NAMES.get(rule)
+
+
+def _page_features(stats: dict[str, Any]) -> dict[str, Any]:
+    """The page's measurements in words (no page text: the first / last line stay in 'pages')."""
+    ink = stats.get("ink") or {}
+    text = stats.get("text") or {}
+    if ink.get("no_ink"):
+        ink_words = "none"
+    elif ink.get("body_ink") is False:
+        ink_words = "only at the top / bottom edge"
+    elif ink:
+        ink_words = "yes, in the body"
+    else:
+        ink_words = None
+    match = stats.get("ocr_match_rate")
+    return drop_empty({
+        "Words": text.get("words"),
+        "Lines of text": text.get("lines"),
+        "Text covers (% of page)": pct(text.get("text_area_pct")) if text.get("text_area_pct") is not None else None,
+        "Text ends at (% down the page)": pct(text.get("content_ends_at_pct")) if text.get("content_ends_at_pct") is not None else None,
+        "Ink on the page": ink_words,
+        "Handwritten area": pct(stats.get("handwritten_area_pct")) if stats.get("handwritten_area_pct") is not None else None,
+        "Visual page (form / picture)": yes_no(stats.get("visual")),
+        "Signed": yes_no(stats.get("signed")),
+        "Neighbour page signed": yes_no(stats.get("neighbour_signed")),
+        "Provider named": yes_no(stats.get("provider")) if stats.get("provider") is not None else None,
+        "Member name found": yes_no(stats.get("member_name_found")),
+        "OCR engines agree": pct(match),
+        "Page type from stage 1": stats.get("document_type"),
+        "Headings found": len(text.get("headings") or []) or None,
+    })
+
+
+def _summary_rows(pages: dict[str, Any]) -> list[dict[str, Any]]:
+    """blank_junk.json 'summary' (2026-11-29, user): one plain-English row per page."""
+    out: list[dict[str, Any]] = []
+    for name, page in pages.items():
+        final = page.get("final") or {}
+        n = final.get("pass")
+        entry = page.get(f"pass_{n}") if n else None
+        entry = entry if isinstance(entry, dict) else {}
+        dup = page.get("duplicate") or {}
+        decision = final.get("decision")
+        if decision == "Duplicate" or (dup.get("duplicate") and decision in (None, "Duplicate")):
+            status = f"Duplicate of page {dup.get('copy_of')}" if dup.get("copy_of") is not None else "Duplicate"
+        elif decision:
+            status = _STATUS.get(decision, f"Junk ({decision})")
+        else:
+            status = "Not judged"
+        decided_in = None
+        if n:
+            decided_in = f"pass {n}"
+            if n == 2 and entry.get("route"):
+                decided_in += f", {entry['route']} route"
+        model = entry.get("model") if isinstance(entry.get("model"), dict) else None
+        why = final.get("why")
+        if not final:
+            why = next((page[k] for k in ("pass_2", "pass_1") if isinstance(page.get(k), str)), None)
+        out.append(drop_empty({
+            "page": name,
+            "page_number": page.get("page_number"),
+            "status": status,
+            "rule": final.get("rule"),
+            "rule_meaning": _rule_meaning(final.get("rule")),
+            "probability": pct(final.get("confidence")),
+            "decided_in": decided_in,
+            "model_says": drop_empty({"keep": pct(model.get("p_keep")), "junk": pct(model.get("p_junk")),
+                                      "blank": pct(model.get("p_blank"))}) if model else None,
+            "copy_check": dup.get("label") or (
+                f"closest page {dup['closest_page']} ({pct(dup.get('similarity'))} alike)"
+                if dup.get("closest_page") and dup.get("similarity") is not None else None),
+            "why": why,
+            "features": _page_features(page.get("stats") or {}),
+        }))
     return out
 
 
@@ -1754,28 +2088,26 @@ def _write_votes(
     pass_no: int,
     rows: list[dict[str, Any]],
     best_matches: Optional[dict[str, dict[str, Any]]] = None,
+    skipped: Optional[dict[str, str]] = None,
 ) -> Optional[Path]:
-    """Stage this pass beside the chart, in two files.
+    """``staging/blank_junk.json`` (2026-11-28, user: one file for debugging). Per page:
 
-    ``blank_junk.json`` (2026-10-23, user: simple): per page, ``pass_1`` / ``pass_2`` --
-    p_junk, p_keep, empty, text_ends_at (where the text stops, pass 2), card_keywords,
-    result, rule, why, and duplicate (label, duplicate, copy_of, rule, score, blocked_by, review; the closest page and its
-    similarity when at least 70% alike) -- and ``final`` (decision, rule, why, pass). A
-    page pass 1 settled reads "not judged: settled in pass 1" for pass 2.
+    * ``stats`` -- ink (no ink, ink in the body, pass 1's edge lines), text (characters, words,
+      lines, text area %, where the text ends, first and last line, headings), handwritten %,
+      page type, visual, signed, provider;
+    * ``pass_1`` / ``pass_2`` -- every check in order (no / fired / not reached / not run), the
+      short page's checks, the model's probabilities, the verdict, rule, why and confidence;
+      or "skipped: <why>";
+    * ``duplicate`` -- the duplicate record and the closest page (similarity, overlap);
+    * ``final`` -- decision, rule, why, pass, decision_confidence.
 
-    ``blank_junk_detail.json``: every ballot of every pass as decided, with each page's
-    ``best_match`` (the neighbor, similarity, overlap, contained_share, contained and the
-    word counts). A page only compared against this pass gets ``best_match`` alone.
-
-    This pass's entries are replaced and the other pass's kept, so after a full run both
-    files hold both passes.
+    This pass's entries are replaced and the other pass's kept; blank_junk_detail.json is removed.
     """
     from datetime import datetime, timezone
 
     path = votes_path(chart_name)
-    detail_path = path.with_name(DETAIL_FILE)
     try:
-        existing = json.loads(detail_path.read_text(encoding="utf-8")) if detail_path.is_file() else {}
+        existing = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     except (OSError, ValueError):
         existing = {}
     if existing.get("version") != VOTES_VERSION:
@@ -1786,40 +2118,66 @@ def _write_votes(
     for page in pages.values():
         page.pop(key, None)
     for row in rows:
-        pages.setdefault(row["page_name"], {})[key] = {
-            **(row.get("votes") or {}),
-            "rule": (row.get("votes") or {}).get("rule") or ("duplicate" if row["flag"] == "duplicate" else None),
-            "verdict": row["label"],
-            "confidence": round(float(row["confidence"]), 4),
-            "decision_confidence": round(float(row.get("strength", row["confidence"])), 4),
-            "reason": row["reason"],
-            "best_match": row.get("best_match"),
-        }
+        page = pages.setdefault(row["page_name"], {})
+        page["page_number"] = row.get("page_number")
+        page[key] = _pass_entry(row, pass_no)
+        stats = (row.get("votes") or {}).get("stats")
+        if stats and (pass_no == 2 or "stats" not in page):
+            page["stats"] = stats
+        if row.get("best_match") or (row.get("votes") or {}).get("duplicate_check"):
+            page["duplicate"] = _duplicate_view(row)
     for page_name, match in (best_matches or {}).items():
-        pages.setdefault(page_name, {}).setdefault(key, {})["best_match"] = match
-    updated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    detail = {
+        page = pages.setdefault(page_name, {})
+        if "duplicate" not in page or pass_no == 2:
+            page["duplicate"] = _duplicate_view({"best_match": match})
+    for page_name, why in (skipped or {}).items():
+        pages.setdefault(page_name, {})[key] = SKIP_REASONS.get(why, f"skipped: {why}")
+    for page in pages.values():
+        judged = [(n, page[f"pass_{n}"]) for n in (2, 1) if isinstance(page.get(f"pass_{n}"), dict)]
+        if judged:
+            n, entry = judged[0]
+            page["final"] = {"decision": entry["verdict"], "rule": entry["rule"], "why": entry["why"], "pass": n,
+                             "confidence": entry["confidence"],
+                             # The weight continuity gives a junk run (the pre-2026-11-14 confidence).
+                             "decision_confidence": entry["decision_confidence"]}
+    order = ("page_number", "stats", "pass_1", "pass_2", "duplicate", "final")
+    pages = {name: {k: page[k] for k in order if k in page} for name, page in sorted(
+        pages.items(), key=lambda item: (item[1].get("page_number") is None, item[1].get("page_number") or 0, item[0]))}
+    body = {
         "version": VOTES_VERSION,
         "chart_name": chart_name,
-        "updated_at": updated_at,
+        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "passes_run": passes_run,
+        # BLANK_JUNK_LOGIC=shadow: every page where v2's verdict differs from v1's, both rules.
+        "v2_differences": [
+            {"page": name, "pass": key, "v1": entry.get("verdict"), "v1_rule": entry.get("rule"),
+             "v2": entry["v2"].get("verdict"), "v2_rule": entry["v2"].get("rule"), "v2_route": entry["v2"].get("route")}
+            for name, page in pages.items() for key in ("pass_1", "pass_2")
+            if isinstance((entry := page.get(key)), dict) and isinstance(entry.get("v2"), dict)
+            and entry["v2"].get("same") is False
+        ],
+        "check_order": {
+            "pass_1": [method.check_label(c) for c in method.PASS1_CHECKS],
+            "pass_2_common": [method.check_label(c) for c in method.PASS2_COMMON],
+            "pass_2_short": [method.check_label(c) for c in method.SHORT_CHECKS],
+            "pass_2_visual": [method.check_label(c) for c in method.PASS2_ROUTES["visual"]],
+            "pass_2_general": [method.check_label(c) for c in method.PASS2_ROUTES["general"]],
+            "pass_2_others": [method.check_label(c) for c in ("O1", "O2", "O3", "O4")],
+        },
         "pages": pages,
     }
-    simple = {
-        "version": 2,
-        "chart_name": chart_name,
-        "updated_at": updated_at,
-        "pages": _simple(pages, passes_run),
-    }
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        for target, body in ((detail_path, detail), (path, simple)):
-            tmp = target.with_suffix(".tmp")
-            tmp.write_text(json.dumps(body, indent=1, default=str), encoding="utf-8")
-            tmp.replace(target)
-    except OSError as exc:
-        logger.warning("could not write %s: %s", path, exc)
+        summary = _summary_rows(pages)
+    except Exception as exc:  # noqa: BLE001 - the summary is for people; never lose the file over it
+        logger.warning("blank_junk.json summary skipped: %s", exc)
+        summary = []
+    body = with_summary(body, BLANK_JUNK_ABOUT, summary)
+    if write_json(path, body) is None:
         return None
+    try:
+        path.with_name(DETAIL_FILE).unlink(missing_ok=True)
+    except OSError:
+        pass
     return path
 
 
@@ -1830,6 +2188,15 @@ def _run_pass(
     force: bool = False,
 ) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, pass_no=pass_no, force=force) as ctx:
+        skipped_why: dict[str, str] = {}
+        names_by_id = {page["id"]: page["page_name"] for page in ctx.pages}
+
+        def mark_skipped(conn: Any, ctx: Any, page_ids: Any, reason: str) -> None:
+            """_support.mark_skipped, remembering why for blank_junk.json (2026-11-28, user)."""
+            for pid in page_ids:
+                skipped_why[names_by_id.get(pid, str(pid))] = reason
+            _mark_skipped(conn, ctx, page_ids, reason)
+
         with connect() as conn:
             todo_before = set(ctx.todo)
             non_printed = non_printed_page_ids(conn, chart_id)
@@ -1878,6 +2245,9 @@ def _run_pass(
                         engine: text for engine, text in (
                             ("azuredocintel", unwrap_ocr_content(final2.get(pid))),
                             ("docling", unwrap_ocr_content(final1.get(pid))),
+                            # 2026-11-28 (user): every page has Tesseract -- the same-engine
+                            # fallback when two pages share no final OCR engine.
+                            ("tesseract", unwrap_ocr_content(prelim_texts.get(pid))),
                         ) if text.strip()
                     }
                     if unwrap_ocr_content(final2.get(pid)).strip():
@@ -1935,7 +2305,7 @@ def _run_pass(
                 prelim=prelim_texts,
             )
         else:
-            inputs = _page_inputs(ctx, pass_no, quality)
+            inputs = _page_inputs(ctx, pass_no, quality, prelim=texts)
         best_matches: dict[str, dict[str, Any]] = {}
         signed_ids: set[int] = set()
         signatures: dict[int, dict[str, str]] = {}
@@ -1990,7 +2360,7 @@ def _run_pass(
                     mark_completed(conn, ctx, row["page_id"])
             mark_blank_junk_final(conn, chart_id)
             path = _rewrite_csv(conn, chart_id, ctx.chart_name)
-        votes_file = _write_votes(ctx.chart_name, pass_no, classified, best_matches)
+        votes_file = _write_votes(ctx.chart_name, pass_no, classified, best_matches, skipped_why)
         try:
             _write_similarity_matrix(ctx.chart_name, pass_no, ctx.pages, texts)
         except Exception as exc:  # noqa: BLE001 - a debugging file must not fail the stage

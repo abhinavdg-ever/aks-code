@@ -1,19 +1,16 @@
-"""The storage layer's second-backend contract (2026-11-07, user: Postgres -> Cosmos).
+"""The storage layer's backend contract.
 
-Every function in ``common.db`` takes a ``conn``. For Postgres that is a psycopg connection
-and the function runs its SQL. For any other backend, ``conn`` is a ``StoreBackend`` and the
-function calls the method of the same name on it (``_dispatch`` in ``common.db``). So a
-backend is one class with one method per ``common.db`` function, same arguments minus
-``conn``.
+Every function in ``common.db`` takes a ``conn``: a ``StoreBackend``. The function calls the
+method of the same name on it, so a backend is one class with one method per ``common.db``
+function, same arguments minus ``conn``.
 
-Backends: ``MemoryStore`` (tests, --skip-db-write); ``CosmosStore`` next (phase 2).
-``tests/test_storage_layer.py`` lists the functions every backend must implement.
+Backends: ``CosmosStore`` (Azure Cosmos DB); ``MemoryStore`` (tests, --skip-db-write).
 """
 from __future__ import annotations
 
 
 class StoreBackend:
-    """Marker base class for non-Postgres backends. Subclasses implement the ``common.db``
+    """Marker base class for the storage backends. Subclasses implement the ``common.db``
     functions as methods (without the ``conn`` argument)."""
 
     name = "backend"

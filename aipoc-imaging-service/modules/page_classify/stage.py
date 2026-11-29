@@ -8,7 +8,7 @@ written as ``page_type`` / ``page_subtype`` — L1 / Others with one level, L1 /
 L2 with two, "L1 (L2)" / L3 with three — with the axes' codeability as the
 category, ``decided_by`` model / canon / rule / others, and the whole answer
 (the model's best paths and specialty included) in ``axes``. That per-page result
-is the **Extracted** answer and is what this stage writes, to Postgres and to
+is the **Extracted** answer and is what this stage writes, to the database and to
 ``<chart>/staging/page_classification.json`` (one entry per page name).
 
 ``bert_*`` / ``keyword_*`` columns are no longer filled (the old ladder is
@@ -47,10 +47,14 @@ from common.db.paths import imaging_csv, write_csv
 from apps.worker.stages._support import (
     BJ_EXCLUDE,
     INVOICE_DECIDED_BY,
+    SIGNATURE_LOG_DECIDED_BY,
+    SIGNATURE_LOG_PAGE_SUBTYPE,
+    SIGNATURE_LOG_PAGE_TYPE,
     INVOICE_PAGE_SUBTYPE,
     INVOICE_PAGE_TYPE,
     best_page_text,
     is_invoice_page,
+    is_signature_log_page,
     mark_completed,
     stage_run,
 )
@@ -137,12 +141,72 @@ def _staged_entry(row: dict[str, Any], page_axes: Optional[page_result.PageResul
     }
 
 
+PAGE_TYPE_ABOUT = {
+    "what": "Which page type is each page (Extracted value), what the model predicted and which keywords were "
+            "found. 'summary' is one plain-English row per page; 'pages' below is the full answer.",
+    "fields": {
+        "page_type": "the Extracted page type / sub-type",
+        "probability": "how sure (the page type's confidence)",
+        "decided_by": "who chose it: model and keywords agree | model | keywords | a deciding (title) word | "
+                      "a priority rule | nothing matched (Others) | copied from the page it duplicates",
+        "needs_review": "Yes when a person should check it",
+        "model_top_3": "the model's three best page types, each with its probability",
+        "keyword_top_3": "the three page types with the most keyword points",
+        "keywords_found": "each keyword found for the chosen type: what kind of word it is and where it was seen",
+        "specialty / codability": "each with its probability",
+    },
+}
+
+_HOW = {"agree": "model and keywords agree", "model": "model", "keywords": "keywords",
+        "deciding": "a deciding (title) word", "priority": "a priority rule", "nothing": "nothing matched (Others)"}
+_ROLE = {"deciding": "deciding word (decides on its own)", "must_have": "must-have word",
+         "good_to_have": "supporting word", "negative": "rules this type out", "shared": "shared word"}
+
+
+def _summary_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
+    from common.staging_files import drop_empty, pct, yes_no
+
+    axes = entry.get("axes") or {}
+    leaf = axes.get("leaf") or {}
+    decided = str(entry.get("decided_by") or "")
+    how = _HOW.get(leaf.get("how") or "", leaf.get("how"))
+    if decided.startswith("duplicate_of:"):
+        how = f"copied from the page it duplicates (page id {decided.split(':', 1)[1]})"
+    keywords = []
+    for node, lists in (leaf.get("hits") or {}).items():
+        for role, terms in (lists or {}).items():
+            for term, where in (terms or {}).items():
+                keywords.append(drop_empty({"keyword": term, "kind": _ROLE.get(role, role), "found_in": where,
+                                            "for_type": node}))
+    page_type = " / ".join(x for x in (entry.get("page_type"), entry.get("page_subtype")) if x) or None
+    rule = (leaf.get("priority_rule") or {}).get("rule") if isinstance(leaf.get("priority_rule"), dict) else None
+    return drop_empty({
+        "page": name,
+        "page_number": entry.get("page_number"),
+        "page_type": page_type,
+        "probability": pct(entry.get("confidence")),
+        "decided_by": how or decided or None,
+        "priority_rule": rule,
+        "needs_review": yes_no(entry.get("needs_review")),
+        "model_top_3": [{"type": m.get("path"), "probability": pct(m.get("score"))}
+                        for m in (leaf.get("model_top") or [])[:3]],
+        "keyword_top_3": [{"type": k.get("path"), "points": k.get("score")}
+                          for k in (leaf.get("keyword_top") or [])[:3]],
+        "keywords_found": keywords[:25],
+        "specialty": drop_empty({"value": axes.get("specialty"), "probability": pct(axes.get("specialty_confidence"))}),
+        "codability": drop_empty({"value": axes.get("codeability"),
+                                  "probability": pct(axes.get("codeability_confidence"))}),
+        "ocr_used": entry.get("ocr_source"),
+    })
+
+
 def write_staged(chart_name: str, pages: dict[str, dict[str, Any]]) -> Optional[Path]:
-    """``staging/page_classification.json``: ``pages`` keyed by page name, written
-    atomically (a temp file, then replace) like blank_junk.json."""
+    """``staging/page_classification.json``: a plain-English 'summary' (2026-11-29, user), then
+    ``pages`` keyed by page name, written atomically like blank_junk.json."""
     from datetime import datetime, timezone
 
-    path = staging_path(chart_name)
+    from common.staging_files import with_summary, write_json
+
     body = {
         "version": STAGING_VERSION,
         "chart_name": chart_name,
@@ -150,14 +214,12 @@ def write_staged(chart_name: str, pages: dict[str, dict[str, Any]]) -> Optional[
         "pages": pages,
     }
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(body, indent=1, default=str), encoding="utf-8")
-        tmp.replace(path)
-    except OSError as exc:
-        logger.warning("could not write %s: %s", path, exc)
-        return None
-    return path
+        summary = [_summary_row(name, entry) for name, entry in pages.items()]
+        summary.sort(key=lambda r: (r.get("page_number") is None, r.get("page_number") or 0, r["page"]))
+    except Exception as exc:  # noqa: BLE001 - never lose the file over the summary
+        logger.warning("page_classification.json summary skipped: %s", exc)
+        summary = []
+    return write_json(staging_path(chart_name), with_summary(body, PAGE_TYPE_ABOUT, summary))
 
 
 def read_staged(chart_name: str) -> dict[str, dict[str, Any]]:
@@ -262,6 +324,21 @@ def _invoice_row(confidence: Any) -> dict[str, Any]:
     }
 
 
+def _signature_log_row(confidence: Any) -> dict[str, Any]:
+    """A filled Signature Log blank / junk kept (SIGLOG, 2026-11-28, user): Signature Page /
+    Signature Log, non_codeable."""
+    return {
+        "page_type": SIGNATURE_LOG_PAGE_TYPE,
+        "page_subtype": SIGNATURE_LOG_PAGE_SUBTYPE,
+        "model_type": f"{SIGNATURE_LOG_PAGE_TYPE} > {SIGNATURE_LOG_PAGE_SUBTYPE}",
+        "classification_category": "non_codeable",
+        "confidence": float(confidence) if confidence is not None else None,
+        "duplicate_flag": False,
+        "decided_by": SIGNATURE_LOG_DECIDED_BY,
+        "needs_review": False,
+    }
+
+
 def _page_row(page_axes: Optional[page_result.PageResult], reasons: tuple[str, ...] = ()) -> dict[str, Any]:
     """The page's row: names, category and decided_by from its axes. The confidence
     (2026-11-14, user; CONFIDENCE_LOGIC.md section 12) is the page type's own (the leaf
@@ -300,7 +377,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
             quality = get_quality_map(conn, chart_id)
 
-        counts = {"main": 0, "blank_junk": 0, "invoice": 0, "review": 0, "model": 0, "canon": 0, "others": 0, "specialty": 0}
+        counts = {"main": 0, "blank_junk": 0, "invoice": 0, "signature_log": 0, "review": 0, "model": 0, "canon": 0, "others": 0, "specialty": 0}
         # Every page's row first: a duplicate takes its original's page type, and the
         # original can come later in the chart.
         built: dict[int, tuple[dict[str, Any], Any, str]] = {}
@@ -319,6 +396,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 # Invoice Page, not classified again.
                 row = _invoice_row(bj.get("confidence"))
                 counts["invoice"] += 1
+                source = _ocr_source_label(final2=f2, final1=f1, prelim=pr)
+            elif is_signature_log_page(bj.get("reason")):
+                row = _signature_log_row(bj.get("confidence"))
+                counts["signature_log"] += 1
                 source = _ocr_source_label(final2=f2, final1=f1, prelim=pr)
             else:
                 text = best_page_text(final2=f2, final1=f1, prelim=pr, quality_row=quality.get(page_id))
@@ -354,7 +435,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 page_id = page["id"]
                 row, page_axes, source = built[page_id]
                 upsert_page_classification(conn, chart_id=chart_id, page_id=page_id, **row)
-                staged[page["page_name"]] = _staged_entry(row, page_axes, source)
+                staged[page["page_name"]] = {"page_number": page.get("page_number"),
+                                             **_staged_entry(row, page_axes, source)}
                 if page_id in ctx.todo:
                     mark_completed(conn, ctx, page_id)
 

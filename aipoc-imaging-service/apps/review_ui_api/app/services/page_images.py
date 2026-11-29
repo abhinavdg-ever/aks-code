@@ -97,5 +97,5 @@ def _frame_to_jpeg(img, *, quality: int = _JPEG_QUALITY, max_edge: int | None = 
 
         frame.thumbnail((max_edge, max_edge), _Image.Resampling.BILINEAR)
     buf = io.BytesIO()
-    frame.save(buf, format="JPEG", quality=quality, optimize=False)
+    frame.save(format="JPEG", quality=quality, optimize=False)
     return buf.getvalue()

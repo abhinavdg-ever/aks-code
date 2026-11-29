@@ -642,18 +642,6 @@ def _page_for(pages: dict, page_file: str) -> dict | None:
     return None
 
 
-# Production Mode has no chart workspace, so no staging file. The extraction stage also
-# writes each page's printed page number and its headings to additional_page_details;
-# read from there, the Additional tab still shows Page Numbers and Section Headers.
-_ADDITIONAL_SQL = """
-    SELECT p.page_name, to_jsonb(a)
-    FROM additional_page_details a
-    JOIN page_list p ON p.id = a.page_id
-    JOIN chart_list c ON c.id = a.chart_id
-    WHERE c.chart_name = %s
-"""
-
-
 def _stored_headers(items: object) -> list[OcrSectionHeader]:
     """additional_page_details.section_headers (the stage's ``norm`` 0–1 boxes) as overlay
     headers, labelled the way the staging headers are."""
@@ -737,21 +725,13 @@ def review_from_additional(
     )
 
 
-def _additional_rows(database_url: str, db_schema: str, folder_id: str) -> dict[str, dict]:
+def _additional_rows(folder_id: str) -> dict[str, dict]:
     """The chart's additional_page_details rows by page name; {} when the table is missing
     or the database cannot be read (logged)."""
     from app.services import backend
-    from app.services.db import connection, table_exists
 
     try:
-        if backend.reads_cosmos():
-            return backend.cosmos().additional_rows(folder_id)
-        if not table_exists(database_url, db_schema, "additional_page_details"):
-            return {}
-        with connection(database_url, db_schema) as conn:
-            with conn.cursor() as cur:
-                cur.execute(_ADDITIONAL_SQL, (folder_id,))
-                return {str(name): row for name, row in cur.fetchall() if isinstance(row, dict)}
+        return backend.cosmos().additional_rows(folder_id)
     except Exception as exc:
         logging.getLogger(__name__).warning(
             "additional_page_details unreadable for %s: %s", folder_id, exc
@@ -760,19 +740,19 @@ def _additional_rows(database_url: str, db_schema: str, folder_id: str) -> dict[
 
 
 def load_extraction_review_from_db(
-    database_url: str, db_schema: str, folder_id: str, page_file: str
+    folder_id: str, page_file: str
 ) -> ExtractionReviewResponse:
     """Production Mode's Additional tab, from additional_page_details. A database without
     the table, or one that cannot be read, answers 'not available' rather than failing."""
-    pages = _additional_rows(database_url, db_schema, folder_id)
+    pages = _additional_rows(folder_id)
     return review_from_additional(folder_id, page_file, _page_for(pages, page_file))
 
 
 def load_extraction_pages_from_db(
-    database_url: str, db_schema: str, folder_id: str
+    folder_id: str
 ) -> ExtractionPagesResponse:
     """Production Mode: every page's review from additional_page_details, one query."""
-    rows = _additional_rows(database_url, db_schema, folder_id)
+    rows = _additional_rows(folder_id)
     return ExtractionPagesResponse(
         folder_id=folder_id,
         available=bool(rows),

@@ -21,10 +21,8 @@ class Settings(BaseSettings):
 
     # Always "production": results from the database, page images from Azure Blob.
     data_mode: DataMode = "production"
-    # postgres (today) | cosmos | both (read Postgres while both are written). cosmos reads
-    # the chart views (folder, page images, OCR, imaging) from Cosmos (store/cosmos/); the
-    # services with their own SQL (ground-truth saves, History, search, ...) still use Postgres.
-    db_backend: Literal["postgres", "cosmos", "both"] = "postgres"
+    # Azure Cosmos DB is the only store.
+    db_backend: Literal["cosmos"] = "cosmos"
     # Azure Cosmos DB for NoSQL (DB_BACKEND=cosmos): the database core-pipeline writes.
     cosmos_endpoint: str = ""
     cosmos_key: str = ""
@@ -49,24 +47,6 @@ class Settings(BaseSettings):
     # match. Empty = core-pipeline/models/semantic-model next to review-ui, or
     # /models/semantic-model in Docker. Absent = no semantic match.
     semantic_model_path: str = ""
-    # PLACEHOLDER — substitute your own values via DATABASE_URL in
-    # review-ui/.env. Never commit a real credential here.
-    # Local Mode: optional — Run/Batch (chart_list) and Manifest
-    # (manifest_member_list) when set. Production Mode: required.
-    database_url: str = "postgresql+psycopg://USER:PASSWORD@HOST:5432/imaging_outputs"
-    # POC tables are in public (database name is imaging_outputs)
-    db_schema: str = "public"
-    # Pooled connections (app/services/db.py). core-pipeline's pool is 20 by
-    # default; 20 + 20 stays under Postgres' default max_connections (100).
-    # Kept open: a chart open runs up to 4 queries at once, so 4 warm connections
-    # (opened at startup) save it opening new ones to the database.
-    db_pool_min: int = 4
-    db_pool_max: int = 20
-    # Seconds a request waits for a free pooled connection.
-    db_pool_wait_sec: float = 10.0
-    # Seconds one new connection may take (DB_CONNECT_TIMEOUT_SEC). 3 was too short from a
-    # laptop over VPN while the pool opened its DB_POOL_MIN connections at once.
-    db_connect_timeout_sec: int = 10
     api_host: str = "127.0.0.1"
     api_port: int = 8002
     allowed_origins: str = "http://127.0.0.1:5174,http://localhost:5174"
@@ -245,10 +225,6 @@ class Settings(BaseSettings):
         # Legacy pack / docker mounts
         candidates.extend(
             [
-                ROOT_DIR / "postgres-db" / "manifest",
-                ROOT_DIR.parent / "06-postgres-db" / "manifest",
-                ROOT_DIR / "postgres-db" / "metadata",
-                ROOT_DIR.parent / "06-postgres-db" / "metadata",
                 Path("/data/metadata"),
                 Path("/data/manifest"),
             ]

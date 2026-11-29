@@ -128,7 +128,7 @@ def playground_rerun(
 
 def _tag_map(settings: Settings) -> dict[str, list[str]]:
     try:
-        return chart_tags_map(settings.database_url, settings.db_schema)
+        return chart_tags_map()
     except Exception as exc:  # noqa: BLE001 -- no tags column / no database
         logger.warning("playground tag lookup failed: %s", exc)
         raise HTTPException(status_code=503, detail="Could not read the chart tags") from exc

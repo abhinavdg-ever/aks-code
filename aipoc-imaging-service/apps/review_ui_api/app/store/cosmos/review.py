@@ -14,7 +14,7 @@ Documents, all in database ``COSMOS_DATABASE``:
                  encounter_review: [{seq, start_page, end_page, page_type, encounter_type,
                                      dos_from, dos_to, user_id, created_at, updated_at}],
                  review_entries: [{action, fields, user_id, created_at}]}
-                The chart-level review tables, keyed by chart name as in Postgres, so they
+                The chart-level review tables, keyed by chart name, so they
                 survive a chart delete with the page ground truth.
                 {id: "qa-<n>", chart_name, page_number, <qa_ground_truth columns>, labels,
                  source_file, user_id, created_at, updated_at}  (2026-11-25: QA ground truth,
@@ -29,8 +29,7 @@ Documents, all in database ``COSMOS_DATABASE``:
                 pk /id; ``logins`` (the last 50) stands in for the user_login table.
   charts / pages / runs / manifest  as core-pipeline's CosmosStore writes them.
 
-Each method mirrors the Postgres service of the same name; the services call them when
-DB_BACKEND=cosmos (``app/services/backend.py``) and copy their writes here when it is both.
+Each method serves the Review UI service of the same name (``app/services/``).
 """
 
 from __future__ import annotations
@@ -90,7 +89,7 @@ def _when(value: Any) -> datetime:
 
 
 def _iso(value: Any) -> str | None:
-    """A stored time as the Postgres services show it (datetime.isoformat())."""
+    """A stored time as the services show it (datetime.isoformat())."""
     dt = _as_datetime(value)
     return dt.isoformat() if dt else None
 
@@ -226,7 +225,7 @@ class CosmosReviewStore:
         ]
 
     def put_user(self, row: dict[str, Any]) -> dict[str, Any]:
-        """Upsert a users row (DB_BACKEND=both copies Postgres rows here, ids kept)."""
+        """Upsert a users row (ids kept)."""
         doc = {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in row.items()}
         doc["id"] = str(row["id"])
         doc.setdefault("login_count", 0)
@@ -650,8 +649,7 @@ class CosmosReviewStore:
 
     def save_qa_page(self, chart: str, page_number: int, values: dict[str, Any], labels: dict[str, Any],
                      source_file: str | None, user_id: int | None, *, replace: bool) -> dict[str, Any] | None:
-        """``replace``: a QA file's row (its columns and labels replace the page's, as the
-        Postgres upsert); else a chart-view edit (only these columns set, labels merged)."""
+        """``replace``: a QA file's row (its columns and labels replace the page's); else a chart-view edit (only these columns set, labels merged)."""
         doc_id = f"qa-{int(page_number)}"
 
         def change(doc: dict[str, Any] | None) -> dict[str, Any]:

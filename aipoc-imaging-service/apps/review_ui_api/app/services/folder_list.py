@@ -1,27 +1,21 @@
 """Paginated / filtered folder listing for the landing page.
 
-Prefer ``chart_list`` summaries when ``DATABASE_URL`` is usable so Local Mode
-does not walk every chart's pages/ocr/imaging tree on each request. Disk is
-only used for charts missing from Postgres (light page count) or when no DB
-is configured (full local scan as before).
+Built from the ``chart_list`` summaries in the database.
 """
 
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Literal, Optional, Sequence
 
-# Every stage after Final OCR 2 is an imaging stage (the postgres adapter's set).
-from app.store.postgres.repository import IMAGING_STAGES as _IMAGING_STAGES
+# Every stage after Final OCR 2 is an imaging stage (store/rows.py).
+from app.store.rows import IMAGING_STAGES as _IMAGING_STAGES
 from app.core.schemas import FolderSummary, OcrRunStatus
 from app.services import backend
 from app.services.chart_run_batch import (
-    db_lookup_enabled,
-    database_url_usable,
     with_run_batch_default,
 )
 from app.services.chart_metadata import chart_metadata_map
@@ -31,7 +25,6 @@ from app.services.chart_tags import chart_tags_map
 BLANK_OPTION = "(Blank)"
 from app.services.chart_review import reviewed_charts
 from app.services.ground_truth import charts_with_ground_truth
-from app.services.db import connection
 
 
 logger = logging.getLogger("review_ui.folder_list")
@@ -39,12 +32,7 @@ logger = logging.getLogger("review_ui.folder_list")
 SortKey = Literal["filename", "pages", "updated"]
 SortDir = Literal["asc", "desc"]
 
-# Every image type core-pipeline downloads (config.IMAGE_SUFFIXES).
-IMAGE_RE = re.compile(
-    r"\.(jpe?g|jpe|jfif|png|webp|gif|bmp|dib|tiff?|jp2|j2k|pbm|pgm|ppm|pnm)$", re.IGNORECASE
-)
-
-# chart_list.status (+ current_stage) → landing pill. Mirrors postgres adapter.
+# chart_list.status (+ current_stage) → landing pill. Mirrors store/rows.py.
 _CHART_STATUS_TO_OCR: dict[str, str] = {
     "received": "QUEUED",
     "downloading": "IN_PROGRESS",
@@ -150,61 +138,6 @@ class FolderListResult:
     cluster_options: list[str] = field(default_factory=list)
 
 
-def quick_page_count(folder_dir: Path) -> int:
-    """Count image files under pages/ (or folder root) without OCR/imaging I/O."""
-    pages = folder_dir / "pages"
-    root = pages if pages.is_dir() else folder_dir
-    if not root.is_dir():
-        return 0
-    n = 0
-    try:
-        for p in root.iterdir():
-            if p.is_file() and IMAGE_RE.search(p.name) and not p.name.startswith("."):
-                n += 1
-    except OSError:
-        return 0
-    return n
-
-
-def fetch_chart_summaries_from_db(
-    database_url: str,
-    *,
-    db_schema: str = "public",
-) -> list[FolderSummary]:
-    """Landing rows from ``chart_list`` only (no disk walk).
-
-    Includes ``source='local'`` charts. Empty manifest rows stay out.
-    """
-    if not db_lookup_enabled(database_url, db_schema):
-        return []
-    try:
-        with connection(database_url, db_schema) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT chart_name, page_count, status, updated_at,
-                           current_stage, run_id, batch_id,
-                           -- 2026-11-15: read through to_jsonb, so a database before
-                           -- migrations/2026-11-15.sql answers no cluster instead of failing.
-                           to_jsonb(chart_list) ->> 'chart_cluster'
-                      FROM chart_list
-                     WHERE source <> 'manifest' OR page_count > 0
-                     ORDER BY updated_at DESC NULLS LAST, id DESC
-                    """
-                )
-                rows = cur.fetchall()
-    except Exception as exc:
-        logger.warning("chart_list summary lookup failed: %s", exc)
-        return []
-
-    out: list[FolderSummary] = []
-    for row in rows:
-        summary = chart_summary(*row)
-        if summary is not None:
-            out.append(summary)
-    return out
-
-
 def chart_summary(
     chart_name, page_count, status, updated_at, current_stage, run_id, batch_id, chart_cluster=None
 ) -> FolderSummary | None:
@@ -239,78 +172,6 @@ def chart_summary(
         batch_id=stored_batch,
         chart_cluster=(str(chart_cluster).strip() or None) if chart_cluster else None,
     )
-
-
-def quick_disk_status(folder_dir: Path) -> str:
-    """A workspace's status from what is on disk, without reading it: the final CSV means
-    imaging finished; other imaging CSVs, imaging in progress; OCR files, OCR done.
-    (A chart with no chart_list row -- a test-mode run -- has no other status, and
-    QUEUED charts are hidden from the list.)"""
-    imaging = folder_dir / "imaging"
-    try:
-        if (imaging / f"{folder_dir.name}_final.csv").is_file():
-            return "IMAGING_COMPLETED"
-        if imaging.is_dir() and any(p.suffix == ".csv" for p in imaging.iterdir()):
-            return "IMAGING_IN_PROGRESS"
-        ocr = folder_dir / "ocr"
-        if ocr.is_dir() and any(not p.name.startswith(".") for p in ocr.iterdir()):
-            return "COMPLETED"
-    except OSError:
-        pass
-    return "QUEUED"
-
-
-def list_disk_folder_names_light(data_root: Path) -> list[FolderSummary]:
-    """Chart dirs on disk with a cheap page count — no OCR/imaging scan."""
-    if not data_root.is_dir():
-        return []
-    out: list[FolderSummary] = []
-    try:
-        entries = sorted(data_root.iterdir(), key=lambda p: p.name.lower())
-    except OSError:
-        return []
-    for entry in entries:
-        if not entry.is_dir() or entry.name.startswith("."):
-            continue
-        mtime = None
-        try:
-            mtime = datetime.fromtimestamp(entry.stat().st_mtime).astimezone()
-        except OSError:
-            pass
-        disk_run, disk_batch = with_run_batch_default(None, None)
-        out.append(
-            FolderSummary(
-                id=entry.name,
-                name=entry.name,
-                page_count=quick_page_count(entry),
-                ocr_processed=0,
-                imaging_processed=0,
-                ocr_status=quick_disk_status(entry),  # type: ignore[arg-type]
-                last_updated_at=mtime,
-                run_id=disk_run,
-                batch_id=disk_batch,
-                on_disk=True,
-            )
-        )
-    return out
-
-
-def merge_db_and_disk(
-    db_rows: Sequence[FolderSummary],
-    disk_rows: Sequence[FolderSummary],
-) -> list[FolderSummary]:
-    """DB wins for known charts; disk-only charts appended."""
-    by_id: dict[str, FolderSummary] = {f.id: f for f in db_rows}
-    for d in disk_rows:
-        if d.id in by_id:
-            existing = by_id[d.id]
-            if existing.page_count <= 0 and d.page_count > 0:
-                existing.page_count = d.page_count
-            if existing.last_updated_at is None and d.last_updated_at is not None:
-                existing.last_updated_at = d.last_updated_at
-            continue
-        by_id[d.id] = d
-    return list(by_id.values())
 
 
 def _sort_key_value(f: FolderSummary, sort: SortKey):
@@ -503,8 +364,6 @@ def filter_sort_page(
 
 def build_folder_list(
     *,
-    database_url: str | None,
-    db_schema: str = "public",
     data_root: Path | None,
     full_local_rows: Sequence[FolderSummary] | None,
     params: FolderListParams,
@@ -514,78 +373,28 @@ def build_folder_list(
     On Cosmos: the chart documents (CosmosFolderRepository.list_folders), with ground truth,
     Reviewed marks, tags and manifest metadata from their containers -- a handful of
     cross-partition queries, none over page documents."""
-    if backend.reads_cosmos():
-        return _cosmos_folder_list(params, metadata_dir)
-    usable = bool(database_url and database_url_usable(database_url))
-    metadata = chart_metadata_map(
-        database_url if usable else None, db_schema=db_schema, metadata_dir=metadata_dir
-    )
-
-    def with_metadata(rows: Sequence[FolderSummary]) -> list[FolderSummary]:
-        return [
-            row.model_copy(update=metadata[row.name]) if row.name in metadata else row
-            for row in rows
-        ]
-
-    if usable:
-        db_rows = fetch_chart_summaries_from_db(database_url, db_schema=db_schema)
-        disk_rows: list[FolderSummary] = []
-        if data_root is not None:
-            disk_rows = list_disk_folder_names_light(data_root)
-        merged = merge_db_and_disk(db_rows, disk_rows)
-        have = charts_with_ground_truth(database_url, db_schema)
-        from app.services.qa_ground_truth import charts_with_qa
-
-        have_qa = charts_with_qa(database_url, db_schema)
-        try:
-            reviewed = reviewed_charts(database_url, db_schema)
-        except Exception as exc:
-            logger.warning("chart_review lookup failed: %s", exc)
-            reviewed = {}
-        on_disk = {row.id for row in disk_rows}
-        merged = [
-            row.model_copy(update={
-                "ground_truth_available": row.name in have,
-                "qa_ground_truth_available": row.name in have_qa,
-                "on_disk": row.id in on_disk,
-                **_review_fields(reviewed.get(row.name)),
-            })
-            for row in merged
-        ]
-        try:
-            tags = chart_tags_map(database_url, db_schema)
-        except Exception as exc:
-            logger.warning("chart_tag lookup failed: %s", exc)
-            tags = {}
-        merged = [row.model_copy(update={"tags": tags[row.name]}) if row.name in tags else row for row in merged]
-        return filter_sort_page(with_metadata(merged), params, _chart_confidence(database_url, db_schema))
-
-    # No DB — use caller-provided full local scan (existing behaviour).
-    rows = list(full_local_rows or [])
-    if not rows and data_root is not None:
-        rows = list_disk_folder_names_light(data_root)
-    return filter_sort_page(with_metadata(rows), params)
+    return _cosmos_folder_list(params, metadata_dir)
 
 
 def _cosmos_folder_list(params: FolderListParams, metadata_dir: Path | None) -> FolderListResult:
     store = backend.cosmos()
-    metadata = chart_metadata_map(None, metadata_dir=metadata_dir)
+    metadata = chart_metadata_map(metadata_dir=metadata_dir)
     try:
         rows = store.repo.list_folders()
     except Exception as exc:
         logger.warning("Cosmos chart list failed: %s", exc)
         rows = []
-    have = charts_with_ground_truth(None)
+    have = charts_with_ground_truth()
     from app.services.qa_ground_truth import charts_with_qa
 
-    have_qa = charts_with_qa("", "public")
+    have_qa = charts_with_qa()
     try:
-        reviewed = reviewed_charts(None)
+        reviewed = reviewed_charts()
     except Exception as exc:
         logger.warning("chart_review lookup failed: %s", exc)
         reviewed = {}
     try:
-        tags = chart_tags_map(None)
+        tags = chart_tags_map()
     except Exception as exc:
         logger.warning("chart_tag lookup failed: %s", exc)
         tags = {}
@@ -600,17 +409,15 @@ def _cosmos_folder_list(params: FolderListParams, metadata_dir: Path | None) -> 
         })
         for row in rows
     ]
-    return filter_sort_page(rows, params, _chart_confidence(None, "public"))
+    return filter_sort_page(rows, params, _chart_confidence())
 
 
-def _chart_confidence(database_url: Optional[str], db_schema: str) -> ChartConfidenceFn:
+def _chart_confidence() -> ChartConfidenceFn:
     """Chart confidence by name for the Confidence filter, as /folders-confidence reads it."""
     def read(names: list[str]) -> dict[str, dict]:
         from app.services import chart_confidence
 
-        if backend.reads_cosmos():
-            return chart_confidence.for_charts_cosmos(names)
-        return chart_confidence.for_charts_postgres(database_url, db_schema, names)
+        return chart_confidence.for_charts_cosmos(names)
     return read
 
 

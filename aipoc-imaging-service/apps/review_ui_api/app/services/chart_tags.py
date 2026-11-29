@@ -8,7 +8,6 @@ from __future__ import annotations
 import re
 
 from app.services import backend
-from app.services.db import connection
 
 MAX_TAG_CHARS = 60
 MAX_TAGS = 20
@@ -30,24 +29,11 @@ def clean_tags(tags: list[str]) -> list[str]:
     return out
 
 
-def chart_tags_map(database_url: str, db_schema: str = "public") -> dict[str, list[str]]:
+def chart_tags_map() -> dict[str, list[str]]:
     """chart name -> its tags. Read through to_jsonb, so a database without the column
     (before schema/migrations/2026-11-07.sql) answers no tags instead of failing. On Cosmos:
     the chart documents' ``tags`` (charts container, id "chart")."""
-    if backend.reads_cosmos():
-        return _tag_map(backend.cosmos().chart_tags().items())
-    with connection(database_url, db_schema) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT c.chart_name, to_jsonb(c) -> 'tags'
-                  FROM chart_list c
-                 WHERE jsonb_typeof(to_jsonb(c) -> 'tags') = 'array'
-                   AND jsonb_array_length(to_jsonb(c) -> 'tags') > 0
-                """
-            )
-            rows = cur.fetchall()
-    return _tag_map(rows)
+    return _tag_map(backend.cosmos().chart_tags().items())
 
 
 def _tag_map(rows) -> dict[str, list[str]]:

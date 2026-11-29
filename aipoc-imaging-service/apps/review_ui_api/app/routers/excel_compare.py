@@ -12,7 +12,6 @@ from app.store.factory import get_repository
 from app.core.config import Settings, get_settings
 from app.core.schemas import ImagingDocumentResponse
 from app.services import backend
-from app.services.chart_run_batch import database_url_usable
 from app.services import excel_compare
 from app.services import qa_ground_truth
 from app.services.auth import SignedInUser
@@ -50,11 +49,9 @@ class _PipelineCharts:
         self._repo = repo
         self._settings = settings
         self._order = list(pdf_ids)
-        self._use_db = database_url_usable(settings.database_url)
         # DB_BACKEND=cosmos: each chart through the repository (its page docs, cached).
-        self._cosmos = backend.reads_cosmos() if settings is get_settings() else getattr(settings, "db_backend", "postgres") == "cosmos"
         self._docs: dict[str, ImagingDocumentResponse | None] = {}
-        self._runs: dict[str, datetime | None] | None = {} if self._use_db else None
+        self._runs: dict[str, datetime | None] | None = None
         self._calibration: dict | None = None
 
     def calibration(self) -> dict:
@@ -63,52 +60,21 @@ class _PipelineCharts:
             from app.services import confidence_calibration
 
             self._calibration = (
-                confidence_calibration.load(self._settings.database_url, self._settings.db_schema)
-                if self._use_db or self._cosmos else {}
+                confidence_calibration.load()
             )
         return self._calibration
 
-    def _fetch_from(self, pdf_id: str) -> None:
-        """This chart and the next unfetched ones, one query."""
-        start = self._order.index(pdf_id) if pdf_id in self._order else 0
-        batch = [pdf_id] + [
-            name for name in self._order[start + 1:] if name not in self._docs and name != pdf_id
-        ][: excel_compare.database_algo.BATCH - 1]
-        docs, runs = excel_compare.database_algo.fetch(
-            self._settings.database_url, self._settings.db_schema, batch
-        )
-        for name in batch:
-            self._docs[name] = docs.get(name)
-        self._runs.update(runs)
-
     def load(self, pdf_id: str) -> bytes | None:
         """None when there is no output for the chart."""
-        if self._cosmos:
-            doc = self._cosmos_doc(pdf_id)
-            return excel_compare.database_system.system_csv([(pdf_id, doc)], self.calibration()) if doc else None
-        if not self._use_db:
-            return None  # the database is the only source (2026-11-07)
-        if pdf_id not in self._docs:
-            self._fetch_from(pdf_id)
-        doc = self._docs.get(pdf_id)
-        if isinstance(doc, excel_compare.database_algo.FailedChart):
-            # This chart is skipped, the comparison goes on (2026-11-25, user).
-            raise ValueError(f"its pipeline output could not be read ({doc.detail})")
+        doc = self._cosmos_doc(pdf_id)
         return excel_compare.database_system.system_csv([(pdf_id, doc)], self.calibration()) if doc else None
 
     def last_run(self, pdf_id: str) -> str | None:
         """ISO time of the chart's last pipeline run; None when never run."""
-        if self._cosmos:
-            from app.store.cosmos.repository import _as_datetime
+        from app.store.cosmos.repository import _as_datetime
 
-            chart = backend.cosmos().repo._chart_doc(pdf_id) or {}
-            moment = _as_datetime((chart.get("chart") or {}).get("updated_at"))
-            return moment.isoformat() if moment else None
-        if not self._use_db:
-            return None
-        if pdf_id not in self._docs:
-            self._fetch_from(pdf_id)
-        moment = self._runs.get(pdf_id)
+        chart = backend.cosmos().repo._chart_doc(pdf_id) or {}
+        moment = _as_datetime((chart.get("chart") or {}).get("updated_at"))
         return moment.isoformat() if moment else None
 
 
@@ -153,12 +119,12 @@ def _ground_from_database(
     """page_ground_truth as a Ground Truth sheet: for ``pdf_ids``, or every
     chart that has ground truth when None. ``allow_empty``: None instead of an
     error when there is none (the three-way review goes on without it)."""
-    if not backend.store_usable(settings, database_url_usable):
+    if not backend.store_usable(settings):
         raise HTTPException(status_code=503, detail="Database is not configured")
     try:
         if pdf_ids is None:
-            pdf_ids = ground_truth_charts(settings.database_url, settings.db_schema)
-        rows = ground_truth_labels(settings.database_url, pdf_ids, ground_truth, settings.db_schema)
+            pdf_ids = ground_truth_charts()
+        rows = ground_truth_labels(pdf_ids, ground_truth)
     except Exception as exc:
         logger.warning("manual review ground truth lookup failed: %s", exc)
         raise HTTPException(status_code=502, detail="Could not read ground truth") from exc
@@ -252,10 +218,10 @@ def _source_label(label: str, upload: UploadFile | None, source: str) -> str:
 
 def _store_qa(settings: Settings, qa: tuple[bytes, str], filename: str | None, user: SignedInUser | None) -> None:
     """2026-11-25 (user): upsert the QA file's rows into qa_ground_truth (Cosmos on DB_BACKEND=cosmos)."""
-    if not backend.store_usable(settings, database_url_usable):
+    if not backend.store_usable(settings):
         return
     written = qa_ground_truth.store_sheet(
-        settings.database_url, settings.db_schema, *qa, source_file=filename,
+        *qa, source_file=filename,
         user_id=user.id if user is not None else None,
     )
     logger.info("manual review: %d QA ground truth rows upserted", written)

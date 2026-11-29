@@ -18,7 +18,6 @@ from typing import Any
 
 from app.services import backend
 from app.services.chart_run_batch import with_run_batch_default
-from app.services.db import connection
 
 MIN_QUERY = 2
 # Pages per answer: the screen asks for the next ``offset`` as the reader scrolls
@@ -30,38 +29,6 @@ SNIPPET_CONTEXT = 60  # characters either side of a hit
 
 logger = logging.getLogger(__name__)
 
-# Headers kept per page: the pipeline's accepted ones, else the Final OCR JSON's (one
-# row per header; the same header from both engines is counted once, in Python).
-_HEADERS_SQL = """
-SELECT c.chart_name, c.run_id, c.batch_id, p.page_number, p.page_name, h->>'text'
-  FROM additional_page_details a
-  JOIN page_list p ON p.id = a.page_id
-  JOIN chart_list c ON c.id = a.chart_id
- CROSS JOIN LATERAL jsonb_array_elements(a.section_headers) h
- WHERE jsonb_typeof(a.section_headers) = 'array' AND h->>'text' ~* %s{filters}
- LIMIT %s
-"""
-_OCR_JSON_HEADERS_SQL = """
-SELECT c.chart_name, c.run_id, c.batch_id, p.page_number, p.page_name, h->>'text'
-  FROM ocr_results o
-  JOIN page_list p ON p.id = o.page_id
-  JOIN chart_list c ON c.id = o.chart_id
- CROSS JOIN LATERAL jsonb_array_elements(
-       CASE WHEN jsonb_typeof(o.raw_text::jsonb -> 'section_headers') = 'array'
-            THEN o.raw_text::jsonb -> 'section_headers' ELSE '[]'::jsonb END) h
- WHERE o.ocr_type IN ('docling', 'azuredocintel')
-   AND left(ltrim(o.raw_text), 1) = '{' AND o.raw_text ILIKE %s
-   AND NOT EXISTS (SELECT 1 FROM additional_page_details a WHERE a.page_id = o.page_id)
-   AND h->>'text' ~* %s{filters}
- LIMIT %s
-"""
-_PAGE_COUNT_SQL = """
-SELECT c.chart_name, count(p.id)
-  FROM chart_list c
-  LEFT JOIN page_list p ON p.chart_id = c.id
- WHERE c.chart_name = ANY(%s)
- GROUP BY c.chart_name
-"""
 
 
 class SearchError(ValueError):
@@ -78,7 +45,7 @@ def _words(query: str) -> list[str]:
 
 
 def _pg_literal(word: str) -> str:
-    """A word as a literal inside a Postgres (ARE) regular expression."""
+    """A word as a literal inside a database (ARE) regular expression."""
     return "".join(ch if ch.isalnum() else "\\" + ch for ch in word)
 
 
@@ -87,7 +54,7 @@ def _like_literal(word: str) -> str:
 
 
 def patterns(query: str, *, whole_word: bool) -> tuple[str, str, re.Pattern[str]]:
-    """(ILIKE prefilter, Postgres regex, Python regex) for the query."""
+    """(ILIKE prefilter, database regex, Python regex) for the query."""
     words = _words(query)
     longest = max(words, key=len)
     pg = r"\s+".join(_pg_literal(w) for w in words)
@@ -114,8 +81,6 @@ def snippets(text: str, pattern: re.Pattern[str], limit: int = SNIPPETS_PER_PAGE
 
 
 def search_tesseract(
-    database_url: str,
-    db_schema: str,
     query: str,
     *,
     whole_word: bool = True,
@@ -131,63 +96,9 @@ def search_tesseract(
     if len(query) < MIN_QUERY:
         raise SearchError(400, f"Search for at least {MIN_QUERY} characters")
     like, regex, pattern = patterns(query, whole_word=whole_word)
-    if backend.reads_cosmos():
-        return _search_cosmos(query, whole_word, pattern, max(_words(query), key=len),
-                              run_id=(run_id or "").strip() or None, batch_id=(batch_id or "").strip() or None,
-                              max_pages=max_pages, offset=offset)
-
-    filters, filter_params = "", []
-    if (run_id or "").strip():
-        filters += " AND c.run_id = %s"
-        filter_params.append(run_id.strip())
-    if (batch_id or "").strip():
-        filters += " AND c.batch_id = %s"
-        filter_params.append(batch_id.strip())
-    where = [
-        "  FROM ocr_results o",
-        "  JOIN page_list p ON p.id = o.page_id",
-        "  JOIN chart_list c ON c.id = o.chart_id",
-        " WHERE o.ocr_type = 'tesseract' AND o.raw_text ILIKE %s AND o.raw_text ~* %s" + filters,
-    ]
-    sql = [
-        "SELECT c.chart_name, c.run_id, c.batch_id, p.page_number, p.page_name, o.raw_text",
-        *where,
-        " ORDER BY c.run_id NULLS LAST, c.batch_id NULLS LAST, c.chart_name, p.page_number, p.id",
-        " LIMIT %s OFFSET %s",
-    ]
-    header_rows: list = []
-    matching_pages = None
-    with connection(database_url, db_schema) as conn, conn.cursor() as cur:
-        cur.execute("\n".join(sql), [like, regex, *filter_params, max_pages + 1, offset])
-        rows = cur.fetchall()
-        if offset == 0:
-            if len(rows) > max_pages:
-                cur.execute("SELECT count(*)\n" + "\n".join(where), [like, regex, *filter_params])
-                matching_pages = int(cur.fetchone()[0])
-            else:
-                matching_pages = len(rows)
-            cur.execute(_HEADERS_SQL.replace("{filters}", filters), [regex, *filter_params, MAX_HEADERS + 1])
-            header_rows = list(cur.fetchall())
-    if offset == 0:
-        try:  # older pages: headers only in the OCR JSON, which may not all parse as JSON
-            with connection(database_url, db_schema) as conn, conn.cursor() as cur:
-                cur.execute(_OCR_JSON_HEADERS_SQL.replace("{filters}", filters),
-                            [like, regex, *filter_params, MAX_HEADERS + 1])
-                header_rows += cur.fetchall()
-        except Exception as exc:  # noqa: BLE001 — the words and the stored headers still answer
-            logger.warning("OCR search: headers from the OCR JSON skipped: %s", exc)
-
-    more = len(rows) > max_pages
-    truncated = len(header_rows) > MAX_HEADERS
-
-    def page_counts(names: list[str]) -> dict[str, int]:
-        with connection(database_url, db_schema) as conn, conn.cursor() as cur:
-            cur.execute(_PAGE_COUNT_SQL, [names])
-            return {chart_name: int(total) for chart_name, total in cur.fetchall()}
-
-    found = _assemble(query, whole_word, pattern, rows, header_rows, truncated, max_pages, page_counts)
-    return {**found, "offset": offset, "next_offset": offset + max_pages if more else None,
-            "matching_pages": matching_pages}
+    return _search_cosmos(query, whole_word, pattern, max(_words(query), key=len),
+                          run_id=(run_id or "").strip() or None, batch_id=(batch_id or "").strip() or None,
+                          max_pages=max_pages, offset=offset)
 
 
 def _assemble(query: str, whole_word: bool, pattern: re.Pattern[str], rows: list, header_rows: list,

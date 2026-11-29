@@ -9,7 +9,7 @@ is measured on the page as it will be saved.
 Stage 2 (``modules/image_preprocess/stage.py``) is the only caller. The Azure blob
 batch CLI that used to sit at the bottom of this file was removed: it crawled a
 blob prefix and wrote corrected images and a CSV report to the operator's
-Desktop, which is exactly what stage 2 now does properly, into Postgres and the
+Desktop, which is exactly what stage 2 now does properly, into the database and the
 chart workspace. It was also the only thing that needed the package's config
 module, and the only reason a storage account name was hardcoded here.
 

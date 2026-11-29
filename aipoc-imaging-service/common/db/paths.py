@@ -96,7 +96,7 @@ def clear_chart_workspace(chart_name: str) -> dict[str, int]:
     """Delete on-disk outputs under outputs/charts/<chart>/ for a re-submit.
 
     Clears ``pages/``, ``ocr/``, ``imaging/``, and ``corrected-pages/`` files.
-    Does not touch Postgres — callers reset result tables separately and keep
+    Does not touch the database — callers reset result tables separately and keep
     ``chart_list`` / ``page_list`` rows.
     """
     return clear_chart_subdirs(

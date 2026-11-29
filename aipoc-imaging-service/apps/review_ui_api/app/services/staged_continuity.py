@@ -16,28 +16,6 @@ from app.core.schemas import StagedEncounter
 logger = logging.getLogger(__name__)
 
 
-# Each encounter from its pages' encounter_type_results rows (every page of an encounter
-# carries the same decision): the pages in order, the first page's document, family and DOS.
-_ENCOUNTERS_SQL = """
-    SELECT e.encounter_seq,
-           array_agg(p.page_name ORDER BY p.page_number, p.id) AS pages,
-           (array_agg(to_jsonb(e) ORDER BY p.page_number, p.id))[1] AS decision,
-           (array_agg(k.document_seq ORDER BY p.page_number, p.id))[1] AS document_seq,
-           (array_agg(pc.axes ->> 'l1' ORDER BY p.page_number, p.id)
-               FILTER (WHERE coalesce(pc.axes ->> 'l1', '') NOT IN ('', 'Unknown')))[1] AS page_family,
-           (array_agg(d.date_of_service_from ORDER BY p.page_number, p.id))[1] AS dos_from,
-           (array_agg(d.date_of_service_to ORDER BY p.page_number, p.id))[1] AS dos_to
-    FROM encounter_type_results e
-    JOIN page_list p ON p.id = e.page_id
-    JOIN chart_list c ON c.id = e.chart_id
-    LEFT JOIN page_continuity_results k ON k.page_id = e.page_id
-    LEFT JOIN page_classification pc ON pc.page_id = e.page_id
-    LEFT JOIN dos_extraction_results d ON d.page_id = e.page_id
-    WHERE c.chart_name = %s AND e.encounter_seq IS NOT NULL
-    GROUP BY e.encounter_seq
-    ORDER BY e.encounter_seq
-"""
-
 # encounter_type_results.encounter_type -> the label review-ui shows.
 _LABELS = {
     "outpatient_f2f": "Outpatient (F2F)",
@@ -48,46 +26,14 @@ _LABELS = {
 }
 
 
-def load_encounters_from_db(database_url: str, db_schema: str, folder_id: str) -> list[StagedEncounter]:
+def load_encounters_from_db(folder_id: str) -> list[StagedEncounter]:
     """Production Mode: the encounter grouping from ``encounter_type_results`` (its
     ``encounter_seq`` and decision columns); [] when the columns are missing or the
     database cannot be read (logged, never raises)."""
     from app.services import backend
-    from app.services.db import connection
 
-    if backend.reads_cosmos():
-        try:
-            return backend.cosmos().encounters(folder_id, _LABELS)
-        except Exception as exc:
-            logger.warning("encounter grouping unreadable for %s: %s", folder_id, exc)
-            return []
     try:
-        with connection(database_url, db_schema) as conn:
-            with conn.cursor() as cur:
-                cur.execute(_ENCOUNTERS_SQL, (folder_id,))
-                rows = cur.fetchall()
+        return backend.cosmos().encounters(folder_id, _LABELS)
     except Exception as exc:
         logger.warning("encounter grouping unreadable for %s: %s", folder_id, exc)
         return []
-    out: list[StagedEncounter] = []
-    for seq, pages, decision, document, family, dos_from, dos_to in rows:
-        decision = decision if isinstance(decision, dict) else {}
-        setting = str(decision.get("encounter_type") or "")
-        try:
-            out.append(StagedEncounter(
-                seq=int(seq),
-                document=document,
-                page_family=family,
-                pages=[str(name) for name in pages or []],
-                dos_from=str(dos_from) if dos_from else None,
-                dos_to=str(dos_to) if dos_to else None,
-                encounter_type=setting or None,
-                encounter_label=_LABELS.get(setting, setting) or None,
-                confidence=decision.get("confidence"),
-                decided_by=decision.get("decided_by"),
-                reason=decision.get("reason"),
-                matched_keyword=decision.get("matched_keyword"),
-            ))
-        except ValueError:
-            continue
-    return out

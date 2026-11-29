@@ -53,7 +53,8 @@ from common.db import (
 )
 from common.db.paths import imaging_csv, write_csv
 from apps.worker.stages._support import (
-    INVOICE_DECIDED_BY, INVOICE_PAGE_SUBTYPE, INVOICE_PAGE_TYPE, blank_junk_weights, mark_completed, stage_run,
+    INVOICE_DECIDED_BY, INVOICE_PAGE_SUBTYPE, INVOICE_PAGE_TYPE, SIGNATURE_LOG_DECIDED_BY, SIGNATURE_LOG_PAGE_SUBTYPE,
+    SIGNATURE_LOG_PAGE_TYPE, blank_junk_weights, mark_completed, stage_run,
 )
 from modules import confidence as conf
 from modules.continuity.engine import document_finals
@@ -94,7 +95,7 @@ def has_specialty(page_type: Optional[str], page_subtype: Optional[str] = None) 
 CONTENT_MARK = "duplicate_content_of_page_id:"
 DOS_NOTE = "blocked by date of service"
 
-FINAL_COLS = ["chart_name", "page_name", "page_number", *IMAGING_FINAL_COLUMNS]
+FINAL_COLS = ["chart_name", "page_name", "page_number", *(c for c in IMAGING_FINAL_COLUMNS if c != "readability_rule")]
 
 # What a duplicate page takes from the page it duplicates. Every stage after
 # blank/junk skips duplicates, so these are empty on the duplicate itself. It
@@ -478,12 +479,19 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 verdict = replace(verdict, page_type=INVOICE_PAGE_TYPE, page_subtype=INVOICE_PAGE_SUBTYPE,
                                   codability="Non-Codable", source="page", continuation_rule="invoice_page",
                                   needs_review=False)
+            signature_log = kind.get("decided_by") == SIGNATURE_LOG_DECIDED_BY
+            if signature_log:
+                # 2026-11-28 (user): a filled Signature Log stays Signature Page / Signature Log in any
+                # document, Non-Codable, with no specialty.
+                verdict = replace(verdict, page_type=SIGNATURE_LOG_PAGE_TYPE, page_subtype=SIGNATURE_LOG_PAGE_SUBTYPE,
+                                  codability="Non-Codable", source="page", continuation_rule="signature_log",
+                                  needs_review=False)
             # DOS and encounter type: the document's (first dated page / first page) when
             # the page belongs to one, else its own.
             document = carried.get(page_id)
             dates = document or own[page_id]
             dos_origin = "document" if document else "page"
-            with_specialty = has_specialty(verdict.page_type, verdict.page_subtype)
+            with_specialty = has_specialty(verdict.page_type, verdict.page_subtype) and not signature_log
             # 2026-11-01 (user): a Codable page is Non-Codable when every provider credential
             # in its *document* is a non-codable one (RN, LPN, MA, PharmD ...): one nurse's
             # line on a page of a physician's note does not change that page.
@@ -506,6 +514,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 "printed_or_handwritten": q.get("printed_or_handwritten"),
                 "handwritten_area_pct": _number(q.get("handwritten_area_pct")),
                 "is_visible": q.get("is_visible"),
+                # 2026-11-28 (user): Yes / No; NULL on a page routed before it (shown as visibility).
+                # Readability v2: R0 -- a Blank page is Not Applicable (NULL, rule R0, the Blank
+                # verdict's confidence).
+                "is_readable": None if (flag == "blank" and q.get("readability_rule")) else q.get("is_readable"),
+                "readability_confidence": (
+                    _number((blank_junk.get(page_id) or {}).get("confidence"))
+                    if (flag == "blank" and q.get("readability_rule")) else _number(q.get("readability_confidence"))),
+                "readability_rule": "R0" if (flag == "blank" and q.get("readability_rule")) else q.get("readability_rule"),
                 "quality_tag": q.get("quality_tag"),
                 "orientation_angle": _number(q.get("orientation_angle")),
                 "tilt_angle": _number(q.get("tilt_angle")),

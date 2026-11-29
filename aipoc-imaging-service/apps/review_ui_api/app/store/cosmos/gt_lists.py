@@ -1,10 +1,9 @@
 """Ground truth with several values on Cosmos (2026-11-14, user).
 
 Provider Name (``rendering_provider``) and Provider Credentials (``provider_credentials``) are
-stored comma separated in Postgres ("MD, NP"). In a Cosmos ``ground_truth`` document several
+stored comma separated ("MD, NP"). In a Cosmos ``ground_truth`` document several
 values are a JSON array (["MD", "NP"]); one value, and Not Found, stay text. Written by review-ui
-(here), db-utilities (``dbutil/cosmos.py``) and the migration (``utilities/
-migrate_postgres_to_cosmos.py``), each with the same small rule; read back as "MD, NP".
+(here), db-utilities (``dbutil/cosmos.py``), each with the same small rule; read back as "MD, NP".
 """
 from __future__ import annotations
 

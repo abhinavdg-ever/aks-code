@@ -67,7 +67,7 @@ def main() -> None:
             dest="test_mode",
             action="store_true",
             default=False,
-            help="Local only: no Postgres; write workspace under "
+            help="Local only: no database; write workspace under "
                  "outputs/charts/<chart>-test for review-ui. Env TEST_MODE=true.",
         )
         parser_obj.add_argument(
@@ -316,7 +316,7 @@ def main() -> None:
             if resume:
                 parser.error(
                     "--test-mode cannot resume by --chart-id/--chart-name "
-                    "(no Postgres); pass --local-read-path + --folder-name"
+                    "(no database); pass --local-read-path + --folder-name"
                 )
 
         if resume:

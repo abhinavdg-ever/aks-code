@@ -84,7 +84,3 @@ def similarity(a: str, b: str) -> Optional[float]:
     return round(sum(x * y for x, y in zip(va, vb)), 4)
 
 
-def best_similarity(expected: list[str], actual: list[str]) -> Optional[float]:
-    """The highest similarity between any expected and any actual label."""
-    scores = [s for e in expected for a in actual if (s := similarity(e, a)) is not None]
-    return max(scores) if scores else None
