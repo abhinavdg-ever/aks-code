@@ -1,4 +1,5 @@
-"""Admins' user management in review-ui: create a user, or reset a user's password.
+"""Admins' user management in review-ui: create a user, reset a user's password, or change a
+user's role (2026-11-29).
 
 The same table and hash format as utilities/create_user.py, but the two actions are
 kept apart: creating never touches an existing username (any case), and a reset
@@ -60,4 +61,18 @@ def reset_password(*, username: str, password: str) -> dict[str, Any]:
     doc = backend.cosmos().set_password((username or "").strip(), hash_password(password))
     if doc is None:
         raise UserError(404, f"No user named {username}: create it instead")
+    return {"username": doc.get("username"), "name": doc.get("name"), "role": doc.get("role")}
+
+
+def set_role(*, username: str, role: str, by: str) -> dict[str, Any]:
+    """A new role for an existing user (2026-11-29, user: upgrade a reviewer / viewer). 404 when
+    there is no such user; an admin cannot change their own role (so nobody locks themselves out)."""
+    username = (username or "").strip()
+    if role not in ROLES:
+        raise UserError(400, f"The role must be one of {', '.join(ROLES)}")
+    if username.casefold() == (by or "").strip().casefold():
+        raise UserError(400, "You cannot change your own role: ask another admin")
+    doc = backend.cosmos().set_role(username, role)
+    if doc is None:
+        raise UserError(404, f"No user named {username}")
     return {"username": doc.get("username"), "name": doc.get("name"), "role": doc.get("role")}
