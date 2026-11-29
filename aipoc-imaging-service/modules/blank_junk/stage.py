@@ -639,7 +639,7 @@ def _in_order_share(mine: list[str], theirs: list[str]) -> float:
 # S-A5 S2, S-A6 S3), tier 2 keeps (S-K1 S11, S-K2 S12, S-K3 S7, S-K4 S8, S-K5 S9), tier 3 weak junk
 # (S-W1 S10, S-W2 S13, S-W3 S16 tiny page, S-W4 S14), then the model.
 SHORT_ORDER = method.SHORT_CHECKS[:-1]  # S15 is the "no rule fired" outcome
-SHORT_V2_TIER = {"S4": 1, "S5": 1, "S6": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2, "S12": 2, "S7": 2, "S8": 2,
+SHORT_V2_TIER = {"S4": 1, "S5": 1, "S6": 1, "S17": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2, "S12": 2, "S7": 2, "S8": 2,
                  "S9": 2, "S10": 3, "S13": 3, "S16": 3, "S14": 3}
 
 # 2026-11-28 (user): a page is compared with its neighbour on one OCR engine, in this order.
@@ -870,6 +870,23 @@ def short_verdict(
                                           "(running header / footer only) -> Junk / Others", 1.0)
         return None
 
+    def check_S17() -> Optional[dict[str, Any]]:
+        # S-A9 (2026-11-29, user): the previous / next page's header block plus a title bar
+        # ("Scanned Administrative Forms") -- 3+ lines shared with a neighbour, and of its own nothing
+        # or one title-like line. Not with its own Electronic Signature or a handwritten region; a
+        # date, name or provider inside the shared header never keeps it.
+        cfg = _short_canon().get("header_plus_title") or {}
+        least = int(cfg.get("min_shared_lines", 3))
+        shared = sum(theirs_flags)
+        if shared < least or (pid in signed and not repeated) or method.handwriting_found(own.hw_area_pct):
+            return None
+        left = [line for line in own_lines if not running_marker_line(line)]
+        if len(left) > 1 or (left and not header_title_line(left[0], cfg)):
+            return None
+        what = "and a title" if left else "and nothing else"
+        return out(CODE_OTHERS, "S17", f"{shared} lines shared with the previous / next page {what} -> Junk / Others",
+                   evidence.past_cut(shared, least - 1, least + 4))
+
     def check_S7() -> Optional[dict[str, Any]]:
         if prev_id is not None and len(added) >= ADDED_WORDS_TO_CARRY:
             prev_text = texts.get(prev_id) or ""
@@ -935,6 +952,10 @@ def short_verdict(
         # (region and name) on the previous / next page is a running line, not this page's own.
         # Without a provider position, a provider the neighbours do not have at all.
         neighbour_inputs = [inputs.get(n) for n in (prev_id, next_id) if n is not None]
+        # 2026-11-29 (user): a "Provider:" field inside a document details box is not the page's
+        # provider (the box names who the document was filed under).
+        if own.provider and provider_in_cover_box(own_lines):
+            return None
         if own.provider:
             if own.provider_spot is not None:
                 repeated_provider = any(same_spot(own.provider_spot, getattr(n, "provider_spot", None)) for n in neighbour_inputs)
@@ -1134,6 +1155,35 @@ def _plain_words(line: str) -> set[str]:
     return {w for w in unique_words(text) if not any(ch.isdigit() for ch in w)}
 
 
+TITLE_SMALL_WORDS = {"of", "and", "the", "for", "to", "in", "on", "a", "an", "or", "by", "with", "&"}
+
+
+def header_title_line(line: str, cfg: Optional[dict[str, Any]] = None) -> bool:
+    """S-A9's title (2026-11-29, user): at most title_max_words (6) words, each capitalised (small
+    words aside), no date, number, sign-off word or clinical term (canon
+    short.header_plus_title.clinical_terms, or a Progress Note section name)."""
+    from modules.blank_junk.pn_headers import clinical_sections_on
+
+    cfg = cfg if cfg is not None else (_short_canon().get("header_plus_title") or {})
+    text = re.sub(r"[#*|_=\-]", " ", line or "").strip()
+    words = re.findall(r"[A-Za-z']+", text)
+    if not words or len(words) > int(cfg.get("title_max_words", 6)) or text.endswith((".", "?", "!", ":")):
+        return False
+    if re.search(r"\d", text) or method.ANY_DATE.search(text) or method.sign_off_word(text):
+        return False
+    # The more specific short rules keep theirs: End of Report (S2, Cover Page), a next-page pointer
+    # (S3), a label / value field (S1).
+    if method.END_OF_REPORT.search(text) or NEXT_PAGE_NOTE.search(text) or META_FIELD.search(text):
+        return False
+    if not all(w[0].isupper() or w.lower() in TITLE_SMALL_WORDS for w in words):
+        return False
+    low = " ".join(w.lower() for w in words)
+    terms = [str(t).lower() for t in cfg.get("clinical_terms") or ()]
+    if any(re.search(rf"(?<![a-z]){re.escape(t)}(?![a-z])", low) for t in terms):
+        return False
+    return not clinical_sections_on(text, ())
+
+
 def _title_like(line: str) -> bool:
     """A section title rather than content (2026-11-20, user: "EKG/Stress Test" alone under the
     running header is junk): 1-5 words, no digits, every word capitalised, no sentence end."""
@@ -1178,6 +1228,37 @@ def _line_on(key: str, theirs: set[str], joined: Optional[str] = None) -> bool:
         diff = [(a, b) for a, b in zip(words, other_words) if a != b]
         if len(diff) == 1 and _number_pair(*diff[0]):
             return True
+    return _fuzzy_on(key, theirs)
+
+
+def _short_canon() -> dict[str, Any]:
+    return method.canon().raw.get("short") or {}
+
+
+def _fuzzy_key(key: str) -> str:
+    return re.sub(r"\d", "#", key or "")
+
+
+def _fuzzy_on(key: str, theirs: Any) -> bool:
+    """2026-11-29 (user): an OCR-noisy copy of the neighbour's line -- the _line_keys with digits as
+    '#' match at canon short.line_match_at (0.85, difflib ratio) or more; lines of at least
+    short.line_match_min_chars letters / digits only."""
+    from difflib import SequenceMatcher
+
+    cfg = _short_canon()
+    at = float(cfg.get("line_match_at", 0.85))
+    least = int(cfg.get("line_match_min_chars", 8))
+    if at >= 1.0 or len(_compact(key)) < least:
+        return False
+    mine = _fuzzy_key(key)
+    matcher = SequenceMatcher(None, autojunk=False)
+    matcher.set_seq2(mine)
+    for other in theirs:
+        if len(_compact(other)) < least:
+            continue
+        matcher.set_seq1(_fuzzy_key(other))
+        if matcher.real_quick_ratio() >= at and matcher.quick_ratio() >= at and matcher.ratio() >= at:
+            return True
     return False
 
 
@@ -1191,13 +1272,26 @@ def _line_key(line: str) -> str:
 # 2026-11-21 (user): a document cover sheet -- an EHR's "Document Details" page: label / value
 # fields only (Date, Type, Subject, Approved By, Comments ...), at least 3, one of them naming
 # the document (Type / Document Type / Subject / Category), each value a few words.
-META_LABEL = (r"(?:document\s+type|document\s+date|type|subject|category|description|approved\s+by|reviewed\s+by"
-              r"|author|created\s+by|status|comments?|received(?:\s+date)?|scanned\s+(?:by|date)|uploaded\s+by"
+# 2026-11-29 (user): an upload details box -- Document Name, Provider, Upload(ed) Date, Size, File
+# Name, Pages -- is a cover sheet too (70071191 p20).
+META_LABEL = (r"(?:document\s+name|document\s+type|document\s+date|file\s+name|type|subject|category|description"
+              r"|approved\s+by|reviewed\s+by|author|created\s+by|status|comments?|received(?:\s+date)?"
+              r"|scanned\s+(?:by|date)|uploaded\s+by|uploaded\s+date|upload\s+date|provider|size|pages"
               r"|filed\s+by|date)")
 META_FIELD = re.compile(rf"(?:^|(?<=\s)){META_LABEL}\s*:", re.IGNORECASE)
-META_NAMING = {"type", "document type", "subject", "category"}
+META_NAMING = {"type", "document type", "subject", "category", "document name"}
 META_MIN_FIELDS = 3
 META_MAX_VALUE_WORDS = 6
+
+
+def provider_in_cover_box(lines: list[str]) -> bool:
+    """A "Provider:" label / value field among the page's own lines that sit in a document details
+    box: META_MIN_FIELDS+ label fields on those lines, one naming the document (2026-11-29, user)."""
+    labels: list[str] = []
+    for line in lines or ():
+        body = line.strip().strip("#*|").strip()
+        labels += [" ".join(m.group(0).rstrip(": ").lower().split()) for m in META_FIELD.finditer(body)]
+    return "provider" in labels and len(labels) >= META_MIN_FIELDS and bool(META_NAMING & set(labels))
 
 
 def cover_sheet_fields(lines: list[str]) -> Optional[list[str]]:
@@ -1346,13 +1440,96 @@ def repeated_lines(mine_text: str, other_text: str,
     their_keys = [_line_key(line) for line in their_lines]
     pairs = set(zip(their_keys, their_keys[1:]))
     out = [False] * len(mine)
+    # Which of the neighbour's lines each line matches (_line_on: exact, spacing, a number, or
+    # 2026-11-29 fuzzy at canon short.line_match_at).
+    matches = [{j for j, theirs in enumerate(their_keys) if _line_on(key, {theirs})} for key in keys]
     for i in range(len(mine) - 1):
-        if (keys[i], keys[i + 1]) in pairs:
+        if (keys[i], keys[i + 1]) in pairs or any(j + 1 in matches[i + 1] for j in matches[i]):
             out[i] = out[i + 1] = True
     _edge_walk(keys, their_keys, out)
     bottom = [False] * len(mine)
     _edge_walk(keys[::-1], their_keys[::-1], bottom)
     return [a or b for a, b in zip(out, bottom[::-1])]
+
+
+UNDO_REASON = "pass1_undone_signed"
+UNDO_ENGINES = ("docling", "azuredocintel")  # (a): Final OCR 1, then Final OCR 2
+
+
+def text_neighbours(order: list[int], pid: int, engine_texts: dict[int, dict[str, str]]) -> list[int]:
+    """The previous and the next page (in page order) with any OCR text."""
+    at = order.index(pid)
+    has_text = lambda other: any((t or "").strip() for t in (engine_texts.get(other) or {}).values())  # noqa: E731
+    before = next((o for o in reversed(order[:at]) if has_text(o)), None)
+    after = next((o for o in order[at + 1:] if has_text(o)), None)
+    return [o for o in (before, after) if o is not None]
+
+
+def signed_undo(
+    pid: int,
+    *,
+    engine_texts: dict[int, dict[str, str]],
+    neighbours: list[int],
+    hw_area_pct: Optional[float],
+) -> Optional[dict[str, Any]]:
+    """U1 (2026-11-29, user): should pass 2 undo pass 1's Blank / Junk on this page? Fires when
+    (a) a sign-off phrase (canon signed_undo.phrases) is on a line of the page's own in Final OCR 1
+        or Final OCR 2 -- a line not on the previous / next page (_line_on, any of their engines),
+        so a running "Electronically signed by ..." footer does not count; or
+    (b) stage 1 found handwriting on the page and a sign-off phrase is anywhere on it, in any
+        engine's text (Tesseract too).
+    Returns {"condition": "a" | "b", "engine", "phrase"[, "handwritten_area_pct"]}, else None.
+    No page text is returned: the phrase is one of the canon's."""
+    mine = engine_texts.get(pid) or {}
+    pattern = method.sign_off_pattern()
+    their_keys: set[str] = set()
+    for other in neighbours:
+        for other_text in (engine_texts.get(other) or {}).values():
+            their_keys.update(k for k in (_line_key(line) for line in (other_text or "").splitlines()) if k)
+    joined = _joined(their_keys)
+    for engine in UNDO_ENGINES:
+        for line in (mine.get(engine) or "").splitlines():
+            found = pattern.search(line)
+            key = _line_key(line)
+            if found and key and not _line_on(key, their_keys, joined):
+                return {"condition": "a", "engine": engine, "phrase": found.group(0).lower()}
+    if method.handwriting_found(hw_area_pct):
+        for engine in (*UNDO_ENGINES, "tesseract"):
+            phrase = method.sign_off_word(mine.get(engine))
+            if phrase:
+                return {"condition": "b", "engine": engine, "phrase": phrase.lower(),
+                        "handwritten_area_pct": float(hw_area_pct or 0.0)}
+    return None
+
+
+def undo_row(page: dict[str, Any], hit: dict[str, Any]) -> dict[str, Any]:
+    """The pass-2 row of a page U1 undid: Main, review, canon confidence (0.80)."""
+    confidence = float(method.signed_undo_canon().get("confidence", 0.80))
+    why = (f"'{hit['phrase']}' on a line of its own ({hit['engine']})" if hit["condition"] == "a"
+           else f"handwriting ({hit['handwritten_area_pct']:g}%) and '{hit['phrase']}' ({hit['engine']})")
+    undid = hit.get("undid") or "pass 1"
+    votes = {"rule": "U1", "route": "pass-1 undo", "review_required": True, "signed_undo": hit,
+             "checks": [{"check": "U1", "result": f"fired: {why}"}]}
+    return _row_for(page, code=CODE_MAIN, reason=f"{UNDO_REASON}: {undid} undone, {why} -> Main, review",
+                    confidence=confidence, votes=votes, strength=confidence)
+
+
+def _pass1_rules(chart_name: str, reasons: dict[int, str], names: dict[int, str]) -> dict[int, str]:
+    """page_id -> the rule pass 1 decided by (blank_junk.json pass_1.rule; else the reason's tag)."""
+    try:
+        pages = json.loads(votes_path(chart_name).read_text(encoding="utf-8")).get("pages") or {}
+    except (OSError, ValueError, AttributeError):
+        pages = {}
+    out: dict[int, str] = {}
+    for pid, name in names.items():
+        entry = (pages.get(name) or {}).get("pass_1")
+        rule = entry.get("rule") if isinstance(entry, dict) else None
+        if not rule:
+            tag = re.match(r"[A-Za-z0-9]+", reasons.get(pid) or "")
+            rule = tag.group(0) if tag else None
+        if rule:
+            out[pid] = str(rule)
+    return out
 
 
 def _line_position(page_inputs: Optional["method.PageInputs"], line: str) -> Optional[float]:
@@ -1942,7 +2119,8 @@ def _pass_entry(row: dict[str, Any], pass_no: int) -> dict[str, Any]:
         "card", "card_near_miss", "index_page", "fax_cover", "signature_log", "edge_lines", "keep_veto",
         "flipped_model", "not_blank_provider", "not_blank_date", "stage1_blank_overruled", "llm",
         "r4_not_alone", "r4_overruled", "protocol_keep_overruled", "fax_unsigned", "invoice_kept",
-        "invoice_not_kept", "signature_repeated", "short_page_confidence_cap") if votes.get(k)}
+        "invoice_not_kept", "signature_repeated", "short_page_confidence_cap", "signed_undo", "pass1_signed_guard",
+        "review_required") if votes.get(k)}
     if extra:
         entry["notes"] = extra
     return entry
@@ -1960,6 +2138,7 @@ BLANK_JUNK_ABOUT = {
         "decided_in": "pass 1 (Tesseract text) or pass 2 (final OCR text), and the pass-2 route",
         "model_says": "the blank/junk model's chance that the page is a keep / junk / blank",
         "why": "the reason text stored with the page",
+        "undid": "U1 only: the pass-1 rule (e.g. R1d) a signed page's undo overturned",
         "features": "the page measurements the checks look at",
     },
 }
@@ -2046,6 +2225,8 @@ def _summary_rows(pages: dict[str, Any]) -> list[dict[str, Any]]:
                 f"closest page {dup['closest_page']} ({pct(dup.get('similarity'))} alike)"
                 if dup.get("closest_page") and dup.get("similarity") is not None else None),
             "why": why,
+            # U1 (2026-11-29, user): the pass-1 rule a signed page's undo overturned.
+            "undid": ((entry.get("notes") or {}).get("signed_undo") or {}).get("undid"),
             "features": _page_features(page.get("stats") or {}),
         }))
     return out
@@ -2165,6 +2346,7 @@ def _run_pass(
             # Final OCR 1 page objects, so the model reads them as b_jnk v3 does.
             docling_pages: dict[int, dict[str, Any]] = {}
             engine_texts: dict[int, dict[str, str]] = {}
+            undone: dict[int, dict[str, Any]] = {}  # U1: page_id -> what fired (pass 2)
 
             if pass_no == 1:
                 ocr_source = "tesseract"
@@ -2224,10 +2406,23 @@ def _run_pass(
                 # Eligible: non-printed + low-quality (never judged in pass 1),
                 # plus printed pages pass 1 did not already rule out.
                 not_eligible = sorted(pass1_ruled_out(conn, chart_id) & ctx.todo)
+                reasons = get_blank_junk_reasons(conn, chart_id, pass_no=1)
+                # U1 (2026-11-29, user): the one exception to the pass-1 lock -- a page pass 1 made
+                # Blank / Junk (never Duplicate) that is signed is undone: Main, review.
+                order = [page["id"] for page in ctx.pages]
+                rules_p1 = _pass1_rules(ctx.chart_name, reasons, {pid: names_by_id[pid] for pid in not_eligible})
+                for pid in not_eligible:
+                    if pass1.get(pid) == "duplicate":
+                        continue
+                    area = (quality.get(pid) or {}).get("handwritten_area_pct")
+                    hit = signed_undo(pid, engine_texts=engine_texts, neighbours=text_neighbours(order, pid, engine_texts),
+                                      hw_area_pct=float(area) if area is not None else None)
+                    if hit:
+                        undone[pid] = {**hit, "undid": rules_p1.get(pid) or "pass 1"}
+                not_eligible = [pid for pid in not_eligible if pid not in undone]
                 mark_skipped(conn, ctx, not_eligible, "blank_junk_pass1")
                 # DistilBERT was sure in pass 1 that the page is a keep (R5 keep, final):
                 # pass 2 does not judge it again.
-                reasons = get_blank_junk_reasons(conn, chart_id, pass_no=1)
                 kept = [pid for pid in ctx.todo if method.is_final_keep(reasons.get(pid))]
                 # 2026-11-02 (user): a final keep with Fax in its header and no signature is
                 # judged again, so the fax rule (method.fax_unsigned) can junk it.
@@ -2279,7 +2474,7 @@ def _run_pass(
             details = signature_details(ctx.chart_name)
             signatures = {page["id"]: details[page["page_name"]] for page in ctx.pages if page["page_name"] in details}
         classified = _classify(
-            ctx.pages, texts, ctx.todo, prior_main_ids=prior_mains,
+            ctx.pages, texts, ctx.todo - set(undone), prior_main_ids=prior_mains,
             inputs=inputs, docling_pages=docling_pages, best_matches=best_matches,
             signed_ids=signed_ids, signatures=signatures,
             needs_image=needs_image, image_paths=image_paths,
@@ -2289,6 +2484,8 @@ def _run_pass(
             engine_texts=engine_texts,
             chart_id=chart_id,
         )
+        pages_by_id = {page["id"]: page for page in ctx.pages}
+        classified.extend(undo_row(pages_by_id[pid], hit) for pid, hit in undone.items())
 
         with connect() as conn:
             for row in classified:

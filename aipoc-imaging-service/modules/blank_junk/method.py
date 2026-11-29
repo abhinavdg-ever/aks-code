@@ -584,6 +584,38 @@ def signature_keeps(signed: bool, p_junk: Optional[float], neighbour_signed: boo
     return p_junk is None or float(p_junk) < _thresholds()["signature_overruled_above"]
 
 
+_SIGN_OFF_CACHE: dict[tuple[str, ...], re.Pattern[str]] = {}
+
+
+def signed_undo_canon() -> dict[str, Any]:
+    """canon ``signed_undo`` (2026-11-29, user): the sign-off phrases, the handwriting share that
+    counts as a handwritten region, and U1's confidence."""
+    return canon().raw.get("signed_undo") or {}
+
+
+def sign_off_pattern() -> re.Pattern[str]:
+    """The canon sign-off phrases as one regex: whole words, any spacing / hyphen between words."""
+    phrases = tuple(str(p) for p in signed_undo_canon().get("phrases") or ())
+    if phrases not in _SIGN_OFF_CACHE:
+        parts = sorted({r"[\s\-]*".join(re.escape(w) for w in re.split(r"[\s\-]+", p.strip()) if w)
+                        for p in phrases if p.strip()}, key=len, reverse=True)
+        _SIGN_OFF_CACHE[phrases] = re.compile(
+            rf"(?<![A-Za-z])(?:{'|'.join(parts)})(?![A-Za-z])" if parts else r"(?!x)x", re.IGNORECASE)
+    return _SIGN_OFF_CACHE[phrases]
+
+
+def sign_off_word(text: Optional[str]) -> Optional[str]:
+    """The first sign-off phrase in ``text`` (signed, signature, attested by ...), else None."""
+    found = sign_off_pattern().search(text or "")
+    return found.group(0) if found else None
+
+
+def handwriting_found(hw_area_pct: Optional[float]) -> bool:
+    """Stage 1 measured a handwritten region on the page (canon signed_undo.min_hw_area_pct)."""
+    limit = float(signed_undo_canon().get("min_hw_area_pct", 0.0))
+    return hw_area_pct is not None and float(hw_area_pct) > limit
+
+
 def page_p_junk(inputs: "PageInputs") -> Optional[float]:
     """The raw p(junk) of a page's model scores, None when the model did not run."""
     return float(inputs.bert["p_junk"]) if inputs.bert else None
@@ -822,20 +854,23 @@ CHECK_NAMES = {
     "S9": "note header + words", "S10": "fax routing", "S11": "signature / provider of its own",
     "S12": "measurements / doses", "S13": "same words as a neighbour", "S14": "words of its own",
     "S15": "5+ own words: to the model", "S16": "tiny page (under 15 characters, no date / provider)",
+    "S17": "header plus a title (S-A9)",
     "V1": "card", "V2": "visual, under 20 words: keep",
     "G1": "card (visual-typed page or strong evidence)", "G2": "handwriting > 30%", "G3": "signature",
     "G4": "lab result", "G5": "medication list", "G6": "clinical content", "G7": "card", "G8": "fax header, unsigned",
     "O1": "model classifier", "O2": "invoice kept (Page Type Invoice)", "O3": "model p(keep) >= 99% veto",
     "O4": "LLM judge",
+    "U1": "signed page: pass 1's Blank / Junk undone",
 }
 PASS1_CHECKS = ("R1a", "R1b", "R1c", "R1d", "R1e", "R1f", "R2a", "R2b", "R0")
-PASS2_COMMON = ("R1a", "R1b", "R1c", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e")
+# U1 (2026-11-29, user): the pass-1 undo runs first in pass 2, on pages pass 1 locked.
+PASS2_COMMON = ("U1", "R1a", "R1b", "R1c", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e")
 PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"),
                 "others": ("O1",)}
 PASS2_CHECKS = (PASS2_COMMON + PASS2_ROUTES["short"] + PASS2_ROUTES["visual"] + PASS2_ROUTES["general"]
                 + PASS2_ROUTES["others"])
 # The Short route's checks in the order they run (stage.SHORT_ORDER, then S15 "to the model").
-SHORT_CHECKS = ("S4", "S5", "S6", "S1", "S2", "S3", "S11", "S12", "S7", "S8", "S9", "S10", "S13", "S16", "S14", "S15")
+SHORT_CHECKS = ("S4", "S5", "S6", "S17", "S1", "S2", "S3", "S11", "S12", "S7", "S8", "S9", "S10", "S13", "S16", "S14", "S15")
 # Old tags (still passed to ``ruled`` for the strength) -> the ID shown when no step is open.
 RULE_IDS = {"KEEP99": "O3", "LLM": "O4", "INVOICE": "O2", "R5": "O1"}
 KEEP99_ID = "O3"
@@ -1042,6 +1077,17 @@ def decide(inputs: PageInputs) -> Verdict:
     if dated and not provider:
         provider = f"date '{dated.group(0)}'"
         votes["not_blank_date"] = dated.group(0)
+    # 2026-11-29 (user): pass 1's guard -- R1c, R1d, R1e / R1f, R2a and R2b never fire on a page where
+    # stage 1 found handwriting or the Tesseract text has a sign-off word (a signed page, even when
+    # Tesseract read only its header): pass 2 judges it on the final OCR.
+    signed_guard = None
+    if not pass2:
+        if handwriting_found(inputs.hw_area_pct):
+            signed_guard = f"handwriting {inputs.hw_area_pct:g}%"
+        elif sign_off_word(text):
+            signed_guard = f"sign-off word '{sign_off_word(text).lower()}'"
+        if signed_guard:
+            votes["pass1_signed_guard"] = signed_guard
     step("R1a")
     if inputs.no_ink and not provider:
         return ruled(CODE_BLANK, "R1", "R1 blank: no ink", confidence=conf.measured())
@@ -1054,7 +1100,7 @@ def decide(inputs: PageInputs) -> Verdict:
     if inputs.document_type == "blank":
         votes["stage1_blank_overruled"] = f"{chars} characters of text"
     step("R1c")
-    if not visual and chars == 0 and not provider:
+    if not visual and chars == 0 and not provider and not signed_guard:
         return ruled(CODE_BLANK, "R1", "R1 blank: no text", confidence=conf.measured())
 
     # ---- R1d (2026-11-28, user): a page with only one line at the top and / or one at the bottom
@@ -1062,7 +1108,7 @@ def decide(inputs: PageInputs) -> Verdict:
     # pass 2 (the pages pass 2 judges). Two lines at an edge ("DME Orders / None recorded.") is not.
     if True:
         step("R1d")
-        edge = edge_line_blank(inputs, text)
+        edge = edge_line_blank(inputs, text) if not signed_guard else None
         if edge:
             votes["edge_lines"] = inputs.edge_lines
             return ruled(CODE_BLANK, "EB", f"EB blank: {edge} -> Blank", confidence=conf.measured())
@@ -1073,7 +1119,7 @@ def decide(inputs: PageInputs) -> Verdict:
     # credential or Electronic Signature.
     v2_guarded = (visual or (inputs.hw_area_pct or 0.0) >= V2_TEXT_RULE_MAX_HW or inputs.provider
                          or inputs.signed or bool(CREDENTIAL.search(text)))
-    if (not pass2 or inputs.pass1_skipped) and not v2_guarded:
+    if (not pass2 or inputs.pass1_skipped) and not v2_guarded and not signed_guard:
         step("R1e")
         if not visual and chars < BLANK_WORD_MAX_CHARS and BLANK_WORD.search(text):
             return ruled(CODE_BLANK, "R1", f"R1 blank: the word 'blank' in < {BLANK_WORD_MAX_CHARS} characters",
