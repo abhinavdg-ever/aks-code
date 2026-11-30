@@ -1027,6 +1027,8 @@ const CONF_LEVELS: Level[] = ["high", "medium", "low"];
 const METRIC_FEATURE: Record<MetricId, string> = {
   member: "member", dos: "dos", blankJunk: "blank_junk", pageType: "page_type",
   codeable: "codability", signature: "provider", orientation: "orientation",
+  // 2026-11-30: no confidence feature yet (not one of the page confidence's seven).
+  readability: "readability",
 };
 
 type LevelScore = { pages: number; yes: number; maybe: number; no: number };
@@ -1169,20 +1171,15 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
   const data = useMemo(() => {
     if (!open) return null;
     const pageLevels: Record<Level, number> = { high: 0, medium: 0, low: 0 };
-    const scored: { level: Level; critical: boolean }[] = [];
+    const scored: { level: Level; value: number; critical: boolean }[] = [];
     // 2026-11-23 (user): pages by their own confidence band, against Match = every metric matching.
     const pageBands: LevelScore[] = Array.from({ length: BANDS.length }, emptyScore);
     // 2026-11-23 (user): per metric, its accuracy on the pages of each PAGE confidence band.
     const pageMetricBands = new Map<MetricId, LevelScore[]>();
     for (const metric of LIVE_METRICS) pageMetricBands.set(metric.id, Array.from({ length: BANDS.length }, emptyScore));
-    // 2026-11-25 (user): the same two tables by Page Score (the average of the page's metrics).
-    const scoreBands: LevelScore[] = Array.from({ length: BANDS.length }, emptyScore);
     // 2026-11-25 (user): per band, pages by how many streams match (0/7 .. 7/7).
     const streamRow = () => new Array<number>(OVERALL_STREAMS + 1).fill(0);
     const pageStreams = Array.from({ length: BANDS.length }, streamRow);
-    const scoreStreams = Array.from({ length: BANDS.length }, streamRow);
-    const scoreMetricBands = new Map<MetricId, LevelScore[]>();
-    for (const metric of LIVE_METRICS) scoreMetricBands.set(metric.id, Array.from({ length: BANDS.length }, emptyScore));
     const perFeature = new Map<string, Record<Level, number>>();
     const cross: Record<Level, LevelScore> = { high: emptyScore(), medium: emptyScore(), low: emptyScore() };
     const byMetric = new Map<MetricId, Record<Level, LevelScore>>();
@@ -1217,7 +1214,7 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
         const pc = page.confidence;
         if (pc?.level && pc.value != null) {
           pageLevels[pc.level] += 1;
-          scored.push({ level: pc.level, critical: Boolean(page.critical) });
+          scored.push({ level: pc.level, value: pc.value ?? 0, critical: Boolean(page.critical) });
           if (page.overall) addVerdict(pageBands[bandIndex(pc.value)], page.overall);
           if (page.overall && page.matches != null) pageStreams[bandIndex(pc.value)][page.matches] += 1;
           for (const metric of LIVE_METRICS) {
@@ -1225,15 +1222,6 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
             if (verdict != null) addVerdict(pageMetricBands.get(metric.id)![bandIndex(pc.value)], verdict);
           }
           addVerdict(cross[pc.level], page.overall);
-        }
-        if (pc?.score != null) {
-          const i = bandIndex(pc.score);
-          if (page.overall) addVerdict(scoreBands[i], page.overall);
-          if (page.overall && page.matches != null) scoreStreams[i][page.matches] += 1;
-          for (const metric of LIVE_METRICS) {
-            const verdict = page.scores[metric.id];
-            if (verdict != null) addVerdict(scoreMetricBands.get(metric.id)![i], verdict);
-          }
         }
         // Each metric on every page the accuracy scores it (2026-11-19, user): Blank / Junk
         // pages included, with that metric's own confidence.
@@ -1252,7 +1240,7 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
       }
     }
     const total = pageLevels.high + pageLevels.medium + pageLevels.low;
-    // 2026-11-23 (user): weighted page levels (High 1, Medium 0.6, Low 0; critical pages x2), banded.
+    // 2026-11-30 (user): the average of the pages' scores (critical pages x2), banded.
     const score = chartScore(scored);
     // Every metric pooled, per level (each metric on each page it scores counts once).
     const pooled: Record<Level, LevelScore> = { high: emptyScore(), medium: emptyScore(), low: emptyScore() };
@@ -1278,7 +1266,7 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
       }
     }
     const chartMean = chartValues.length ? Math.round((100 * chartValues.reduce((s, x) => s + x, 0)) / chartValues.length) : null;
-    return { pageLevels, total, level: score?.level ?? null, reason: score?.reason ?? null, pageBands, pageMetricBands, scoreBands, scoreMetricBands, pageStreams, scoreStreams, chartBands, chartMetricBands, chartMean,
+    return { pageLevels, total, level: score?.level ?? null, reason: score?.reason ?? null, pageBands, pageMetricBands, pageStreams, chartBands, chartMetricBands, chartMean,
              mean: score ? Math.round(100 * score.value) : null, perFeature, cross, byMetric, pooled, deciles, agreement };
   }, [open, rows]);
 
@@ -1365,17 +1353,14 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
                 })() : (
                 <>
                 <BandTables title="Chart Confidence"
-                  note="The chart's confidence (its pages' levels, weighted). Pages counted under their chart's band."
+                  note="The chart's confidence (the average of its pages' confidences, critical pages twice). Pages counted under their chart's band."
                   unit="Chart"
                   bands={data.chartBands.map((b) => ({ ...emptyScore(), pages: b.pages, yes: b.yes, no: b.pages - b.yes }))}
                   charts={data.chartBands.map((b) => b.charts)}
                   metricBands={data.chartMetricBands} streams={data.chartBands.map((b) => b.streams)} />
-                <BandTables title="Page Confidence (basis level)" unit="Page"
-                  note="The page's level from how many of its metrics are High / Medium / Low. Colours everywhere follow this."
+                <BandTables title="Page Confidence" unit="Page"
+                  note="The average of the page's metric confidences, banded (High 80%+, Medium 50-80%, Low under 50%). Colours everywhere follow this."
                   bands={data.pageBands} metricBands={data.pageMetricBands} streams={data.pageStreams} />
-                <BandTables title="Page Score (basis average)" unit="Page"
-                  note="The plain average of the page's metric confidences. A number only: no colour or level comes from it."
-                  bands={data.scoreBands} metricBands={data.scoreMetricBands} streams={data.scoreStreams} />
                 </>
                 )}
               </div>
@@ -1828,6 +1813,7 @@ function rowRatesFor(row: ChartAccuracy, id: MetricId): ClassRates | undefined {
   if (id === "blankJunk") return row.blankJunkRates;
   if (id === "member") return row.memberRates;
   if (id === "orientation") return row.orientationRates;
+  if (id === "readability") return row.readabilityRates;
   if (id === "signature") return row.signatureRates;
   if (id === "dos") return row.dosRates;
   return undefined;
@@ -2313,6 +2299,10 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     () => sumRates(filtered.map((row) => row.orientationRates)),
     [filtered],
   );
+  const readabilityRates = useMemo(
+    () => sumRates(filtered.flatMap((row) => (row.readabilityRates ? [row.readabilityRates] : []))),
+    [filtered],
+  );
   const extra = useMemo(() => sumExtras(filtered.map((row) => row.extra)), [filtered]);
   /** Class 1 counts across all files. */
   const ratesFor = (id: MetricId) =>
@@ -2322,17 +2312,21 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
         ? memberRates
         : id === "orientation"
           ? orientationRates
-          : id === "signature"
-            ? signatureRates
-            : id === "dos"
-              ? dosRates
-              : undefined;
+          : id === "readability"
+            ? readabilityRates
+            : id === "signature"
+              ? signatureRates
+              : id === "dos"
+                ? dosRates
+                : undefined;
   const ratesLabelFor = (id: MetricId) =>
     id === "member"
       ? "Name & DOB = Yes"
       : id === "orientation"
         ? "Rotated (not 0°) = Yes"
-        : id === "signature"
+        : id === "readability"
+          ? "Not readable = Yes"
+          : id === "signature"
           ? "Signature = Yes"
           : id === "dos"
             ? "Date = Yes"
@@ -2500,7 +2494,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
                         overallByMetric[metric.id],
                         Boolean(metric.binary),
                         // DOS has its own Yes view (page counts), above.
-                        ["blankJunk", "orientation", "signature"].includes(metric.id) ? ratesFor(metric.id) : undefined,
+                        ["blankJunk", "orientation", "signature", "readability"].includes(metric.id) ? ratesFor(metric.id) : undefined,
                         ratesLabelFor(metric.id),
                         metric.id === "codeable" ? codableTables(codableMatrix) : [],
                       ).concat(metric.id === "signature" ? [credentialSection(signatureRates)] : [])}

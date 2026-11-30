@@ -27,7 +27,8 @@ export type MetricId =
   | "pageType"
   | "codeable"
   | "signature"
-  | "orientation";
+  | "orientation"
+  | "readability";
 
 /** ``inOverall: false`` = scored, but not part of the page's overall match.
  * ``binary`` = Match or No Match only, never Partial (only Page Type has a Partial).
@@ -70,7 +71,7 @@ export const METRICS: {
     label: "Codable / Non-Codable",
     tableLabel: "Codability",
     binary: true,
-    rule: "Codable / Non-Codable equals the Final or Extracted value. A Blank / Junk page is Non-Codable on either side, so a page both call Blank / Junk is a Match. The pipeline's Discharge against a ground-truth Codable is a Match; any other Discharge (either side) is not scored.",
+    rule: "Pipeline Codable vs ground truth Codable = Match; pipeline Discharge vs ground truth Codable = Match; pipeline Non-Codable vs ground truth Non-Codable = Match; anything else = No Match. The better of Final and Extracted. A Blank / Junk page is Non-Codable on either side. Unlabelled pages are not scored.",
   },
   {
     id: "signature",
@@ -83,6 +84,16 @@ export const METRICS: {
     label: "Orientation",
     binary: true,
     rule: "Text angle (0 / 90 / 180 / 270) equals the ground truth; NA = 0°.",
+  },
+  {
+    // 2026-11-30 (user): Readability as a dimension, Yes / No like the others; not one of Overall's
+    // seven streams.
+    id: "readability",
+    label: "Readability",
+    tableLabel: "Readable",
+    binary: true,
+    inOverall: false,
+    rule: "Is Readable? Yes / No equals the ground truth's. A blank page is Not Applicable (not scored), and so is a page either side leaves unlabelled. Not part of Overall.",
   },
 ];
 
@@ -148,6 +159,8 @@ export type ChartAccuracy = {
   blankJunkRates: ClassRates;
   /** Class 1 = a rotated page (not 0°). */
   orientationRates: ClassRates;
+  /** Class 1 = a page that is not readable (2026-11-30, user). */
+  readabilityRates?: ClassRates;
   /** Class 1 = both the member's Name and DOB are on the page. */
   memberRates: ClassRates;
   /** Member Stats: ground truth x pipeline counts (2026-11-14). */
@@ -373,6 +386,7 @@ const VALUE_COLUMNS: { name: string; extracted?: boolean }[] = [
   { name: "Provider Signature" },
   { name: "Provider Credentials" },
   { name: "Orientation" },
+  { name: "Readable" },
 ];
 
 const MEMBER_SIDE_TEXT: Record<MemberSide, string> = {
@@ -427,6 +441,8 @@ function pageValues(
     "Algo_Provider Credentials": text(raw.providerCredentials),
     "GT_Orientation": `${turns.expected}`,
     "Algo_Orientation": `${turns.actual}`,
+    "GT_Readable": readableText(readabilityTruth(raw)),
+    "Algo_Readable": readableText(readabilityAlgo(raw)),
   };
   return out;
 }
@@ -480,6 +496,41 @@ function orientationTurns(page: ImagingPageResult): { expected: number; actual: 
     expected: noValue(label) ? 0 : quarterTurn(label) ?? 0,
     actual: quarterTurn(page.orientationAngle) ?? 0,
   };
+}
+
+/** Readability (2026-11-30, user): the ground truth's Is Readable? (stored as is_visible): Yes / No;
+ * Not Applicable, a blank page or no label -> null (not scored). */
+export function readabilityTruth(page: ImagingPageResult): "yes" | "no" | null {
+  const gt = page.groundTruth;
+  if (!gt) return null;
+  if ((blankJunkTruth(gt) ?? "").toLowerCase().startsWith("yes (blank")) return null;
+  const t = text(gt.isVisible).toLowerCase();
+  if (!t || /not\s*applicable|^n\/?a$/.test(t)) return null;
+  if (/^(no|n|false|0)\b|not\s*(visible|readable)|non[-\s]?visible|unreadable/.test(t)) return "no";
+  if (/^(yes|y|true|1)\b|visible|readable/.test(t)) return "yes";
+  return null;
+}
+
+/** The pipeline's Is Readable?: its readability (older runs: stage 1's visibility); a blank page
+ * (Blank / Junk "Yes (Blank)", or rule R0) is Not Applicable -> null. */
+export function readabilityAlgo(page: ImagingPageResult): "yes" | "no" | null {
+  if ((page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes (blank")) return null;
+  if (page.readabilityRule === "R0") return null;
+  const value = page.isReadable ?? page.isVisible;
+  return value === true ? "yes" : value === false ? "no" : null;
+}
+
+function readableText(value: "yes" | "no" | null): string {
+  return value === "yes" ? "Yes" : value === "no" ? "No" : "Not Applicable";
+}
+
+/** Class 1 = a page that is not readable: not readable on both sides = TP, ground truth readable
+ * but the pipeline says not = FP, and so on. Pages not scored are left out. */
+function addReadabilityRates(rates: ClassRates, page: ImagingPageResult): void {
+  const expected = readabilityTruth(page);
+  const predicted = readabilityAlgo(page);
+  if (expected == null || predicted == null) return;
+  addRates(rates, expected === "no", predicted === "no");
 }
 
 /** Class 1 = a rotated page (not 0°). Rotated in the ground truth and found at
@@ -844,8 +895,8 @@ function pageScores(
   const pageTypeLabelled = labeled(bits.pageType) || labeled(finalBits.pageType);
   const typeOut = pageTypeOut(page);
 
-  // Codability on every labelled page; Discharge is Codable. A page the
-  // pipeline called blank / junk carries no codability: it is Non-Codable.
+  // Codability on every labelled page. A page the pipeline called blank / junk carries no
+  // codability: it is Non-Codable.
   // 2026-11-14 (user): a Blank / Junk page is Non-Codable on either side -- the pipeline's
   // whatever value it carries, the ground truth's when its Codable label is empty -- so a page
   // both call Blank / Junk matches; one only one side calls Blank / Junk is compared as usual.
@@ -853,48 +904,30 @@ function pageScores(
     page.groundTruth && blankOrJunk && noValue(page.groundTruth.codeable)
       ? { ...page.groundTruth, codeable: "Non-Codable" }
       : page.groundTruth;
-  const codeableBits = (value: string | null | undefined) =>
-    groundTruthBits({
-      ...input,
-      gt: gtForCodable,
-      isCodeable: pipelineBlankJunk ? "Non-Codable" : value,
-      codeableKnown: input.codeableKnown || pipelineBlankJunk,
-    }).codeable;
-  // A ground-truth Discharge page type is a Match for now.
-  // Codability Discharge (or a page type of exactly "Discharge"); not a Discharge Summary.
-  const gtDischarge = /^discharge$/i.test(text(page.groundTruth?.pageType)) || /discharge/i.test(text(page.groundTruth?.codeable));
-  // 2026-11-14 (user): Discharge is not scored (either side); a page both call Blank / Junk matches.
-  const pipelineDischarge = !pipelineBlankJunk && /discharge/i.test(text(page.finalCodeable) || text(page.isCodeable));
-  // 2026-11-28 (user): the pipeline's Discharge against a ground-truth Codable is a Match; against
-  // anything else it is still not scored.
-  const gtSaysCodable = (() => {
-    const t = text(gtForCodable?.codeable).toLowerCase();
-    return /cod/.test(t) && !/non|not/.test(t) && !/discharge/.test(t);
-  })();
-  const codeable = gtDischarge
-    ? null
-    : pipelineDischarge
-    ? (gtSaysCodable ? "yes" : null)
-    : blankOrJunk && pipelineBlankJunk
-    ? "yes"
-    : finalOrExtractedMatch(
-        single(codeableBits(text(page.finalCodeable) || page.isCodeable)),
-        single(codeableBits(page.isCodeable)),
-      );
-  // Codability Stats (2026-11-14, user): ground truth x pipeline. The pipeline's side is the
-  // value that matched (Final or Extracted), else the Final; a Blank / Junk page is Non-Codable.
+  // 2026-11-30 (user): plainly -- pipeline Codable vs ground truth Codable = Match; pipeline Discharge
+  // vs ground truth Codable = Match; pipeline Non-Codable vs ground truth Non-Codable = Match;
+  // anything else = No Match (a ground-truth Discharge too). An unlabelled page is not scored; the
+  // better of Final and Extracted counts (Final only when the view scores Final only).
   const codableSide = (value: string | null | undefined): string => {
     const t = text(value).toLowerCase();
     if (!t) return "none";
     if (/discharge/.test(t)) return "discharge";
-    return /non/.test(t) ? "non_codable" : /cod/.test(t) ? "codable" : "none";
+    return /non|not/.test(t) ? "non_codable" : /cod/.test(t) ? "codable" : "none";
   };
-  const gtCodable = gtDischarge ? "discharge" : codableSide(gtForCodable?.codeable);
-  const pipeCodable = pipelineBlankJunk
-    ? "non_codable"
-    : codeable === "yes" && gtCodable !== "none"
-      ? gtCodable
-      : codableSide(text(page.finalCodeable) || page.isCodeable);
+  const gtCodable = codableSide(gtForCodable?.codeable);
+  const pipeSide = (value: string | null | undefined): string => (pipelineBlankJunk ? "non_codable" : codableSide(value));
+  const finalSide = pipeSide(text(page.finalCodeable) || page.isCodeable);
+  const ownSide = pipeSide(page.isCodeable);
+  const codableVerdict = (side: string): Verdict | null => {
+    if (side === "none" && !(input.codeableKnown || pipelineBlankJunk)) return null;
+    const right = (gtCodable === "codable" && (side === "codable" || side === "discharge"))
+      || (gtCodable === "non_codable" && side === "non_codable");
+    return right ? "yes" : "no";
+  };
+  const codeable = gtCodable === "none" ? null : finalOrExtractedMatch(codableVerdict(finalSide), codableVerdict(ownSide));
+  // Codability Stats (2026-11-14, user): ground truth x pipeline. The pipeline's side is the value
+  // that matched (Final or Extracted), else the Final; a Blank / Junk page is Non-Codable.
+  const pipeCodable = codableVerdict(finalSide) !== "yes" && codableVerdict(ownSide) === "yes" ? ownSide : finalSide;
   // No "None" column (2026-11-14, user): a page the pipeline gave no codability is left out.
   const codableCell = gtCodable !== "none" && pipeCodable !== "none" ? `cod|${gtCodable}|${pipeCodable}` : null;
 
@@ -925,6 +958,12 @@ function pageScores(
       // Every page: a ground truth of NA (or none) is upright (0°), as is a page the rotation
       // stage left alone. Equal angles = Match, else No Match.
       orientation: orientationTurns(page).expected === orientationTurns(page).actual ? "yes" : "no",
+      // 2026-11-30 (user): Readability, Yes / No; Not Applicable / unlabelled on either side: not scored.
+      readability: (() => {
+        const expected = readabilityTruth(page);
+        const predicted = readabilityAlgo(page);
+        return expected == null || predicted == null ? null : expected === predicted ? "yes" : "no";
+      })(),
     },
     invoiceCall: page.groundTruth ? { expected: gtInvoice(page), predicted: algoInvoice(page) } : null,
     dupCell: dupTruth ? `dup|${dupTruth === "yes" ? "yes" : "no"}|${dupAlgo === "yes" ? "yes" : "no"}` : null,
@@ -1062,6 +1101,7 @@ export function scoreChart(
   >;
   const blankJunkRates = emptyRates();
   const orientationRates = emptyRates();
+  const readabilityRates = emptyRates();
   const memberRates = emptyRates();
   const memberMatrix: MemberMatrix = { cells: {}, excluded: 0 };
   const dosMatrix: MemberMatrix = { cells: {}, excluded: 0 };
@@ -1113,6 +1153,7 @@ export function scoreChart(
       addRates(blankJunkRates, scored.blankJunk.expected, scored.blankJunk.predicted);
     }
     addOrientationRates(orientationRates, page);
+    addReadabilityRates(readabilityRates, page);
     addExtra(extra, raw);
     // Class 1: both Name and DOB on the page (by the ground truth or the pipeline). A page
     // that is not scored for Member (both call it Blank / Junk, or nothing labelled) is left out.
@@ -1133,6 +1174,7 @@ export function scoreChart(
     overall,
     blankJunkRates,
     orientationRates,
+    readabilityRates,
     memberRates,
     memberMatrix,
     dosMatrix,
@@ -1170,7 +1212,7 @@ export function pageAccuracyTable(charts: ChartAccuracy[], withValues = false): 
   const header = ["Chart Name", "Page Number", "File Name",
     ...live.map((metric) => metric.label), "Overall", "Streams Matched",
     // Confidence (2026-11-19, user): the page's level and %, then each metric's.
-    "Page Confidence", "Page Confidence %", "Page Score %",
+    "Page Confidence", "Page Confidence %",
     ...CONFIDENCE_FIELDS.map(([, label]) => `Conf ${label}`), ...values];
   const rows: (string | number)[][] = [];
   for (const chart of charts) {
@@ -1187,9 +1229,9 @@ export function pageAccuracyTable(charts: ChartAccuracy[], withValues = false): 
         // "6 of 7", not "6/7": Excel reads that as a date (2026-11-09, user).
         page.matches == null ? "" : `${page.matches} of ${OVERALL_STREAMS}`,
         page.confidence ? levelLabel(page.confidence.level) : "",
+        // 2026-11-30 (user): the average of the page's metric confidences (the Page Score column is
+        // gone: it is this number).
         pct1(page.confidence?.value),
-        // 2026-11-25 (user): the average of the page's metric confidences.
-        pct1(page.confidence?.score),
         // 2026-11-23 (user: the download must match the Confidence Analysis): each metric's
         // confidence as the analysis reads it (page.features, on every scored page, Blank / Junk
         // pages included), to one decimal so a page sits in the same band (94.6% is 90-95%).
