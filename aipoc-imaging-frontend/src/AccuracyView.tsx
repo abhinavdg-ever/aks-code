@@ -595,9 +595,9 @@ function PrecisionRecallTable({ tp, fp, fn }: { tp: number; fp: number; fn: numb
   );
 }
 
-/** "Additional Metrics": a link at the top right of By metric (above Orientation) opening
- * Visibility Match % and Invoice Accuracy for the charts shown. Not part of the seven streams. */
-function AdditionalMetrics({ extra }: { extra: ExtraCounts }) {
+/** "Additional Metrics": a link at the top right of By metric (above Orientation) opening Invoice,
+ * Readability (2026-11-30, user) and Duplicate for the charts shown. Not part of the seven streams. */
+function AdditionalMetrics({ extra, readability }: { extra: ExtraCounts; readability: ClassRates }) {
   const [place, setPlace] = useState<{ top: number; right: number } | null>(null);
   const linkRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -662,6 +662,17 @@ function AdditionalMetrics({ extra }: { extra: ExtraCounts }) {
                 <p className="accuracy-extra-rule">
                   Pages where the ground truth or the pipeline says Invoice. Ground truth: Is Invoice = Yes or 1, or
                   Invoice as its Page Type (an invoice is a Main page, not Junk). Pipeline: its Final Page Type is Invoice (Invoice Page).
+                </p>
+              </section>
+              <section className="accuracy-info-section">
+                <h4>Readability</h4>
+                <PrecisionRecallTable tp={readability.tp} fn={readability.fn} fp={readability.fp} />
+                <p className="accuracy-extra-rule">
+                  Not readable = Yes: pages where the ground truth or the pipeline says Is Readable? = No.
+                  Match on every scored page: {readability.tp + readability.tn} of {readability.tp + readability.tn + readability.fp + readability.fn}
+                  {readability.tp + readability.tn + readability.fp + readability.fn
+                    ? ` (${Math.round((100 * (readability.tp + readability.tn)) / (readability.tp + readability.tn + readability.fp + readability.fn))}%)`
+                    : ""}. A blank page, Not Applicable or an unlabelled page is not scored.
                 </p>
               </section>
               <section className="accuracy-info-section">
@@ -1027,8 +1038,6 @@ const CONF_LEVELS: Level[] = ["high", "medium", "low"];
 const METRIC_FEATURE: Record<MetricId, string> = {
   member: "member", dos: "dos", blankJunk: "blank_junk", pageType: "page_type",
   codeable: "codability", signature: "provider", orientation: "orientation",
-  // 2026-11-30: no confidence feature yet (not one of the page confidence's seven).
-  readability: "readability",
 };
 
 type LevelScore = { pages: number; yes: number; maybe: number; no: number };
@@ -1516,7 +1525,8 @@ type Range = { min: number; max: number };
 
 /** What a column can be filtered on: its Accuracy, and Precision / Recall / F1 of Class Yes
  * (Cred. Match in place of F1 for Provider Signature). */
-type Measure = "accuracy" | "precision" | "recall" | "f1" | "credMatch" | "invoiceMatch" | "duplicateMatch";
+type Measure = "accuracy" | "precision" | "recall" | "f1" | "credMatch" | "invoiceMatch" | "duplicateMatch"
+  | "readableAccuracy";
 type ColumnRanges = Partial<Record<Measure, Range>>;
 const RATE_MEASURES = [
   { key: "precision", label: "Precision", percent: precisionPercent },
@@ -1538,6 +1548,20 @@ function yesMatchPercent(rates: ClassRates | undefined): number | null {
 const BJ_EXTRA_MEASURES = [
   { key: "invoiceMatch", label: "Invoice Match", percent: (row: ChartAccuracy) => yesMatchPercent(row.invoiceRates) },
   { key: "duplicateMatch", label: "Duplicate Match", percent: (row: ChartAccuracy) => yesMatchPercent(row.duplicateRates) },
+] as const;
+
+/** Readable accuracy (2026-11-30, user): a chart's Readability match on its scored pages (matching /
+ * scored; blank, Not Applicable and unlabelled pages left out). Null when no page is scored. */
+function readableAccuracyPercent(row: ChartAccuracy): number | null {
+  const r = row.readabilityRates;
+  const total = r ? r.tp + r.tn + r.fp + r.fn : 0;
+  return r && total ? Math.round((100 * (r.tp + r.tn)) / total) : null;
+}
+
+/** Beside Orientation (2026-11-30, user): a slider for Readable Accuracy (Readability is an
+ * Additional Metric, not a column). */
+const ORIENTATION_EXTRA_MEASURES = [
+  { key: "readableAccuracy", label: "Readable Accuracy", percent: readableAccuracyPercent },
 ] as const;
 
 /** The rate measures a column offers: F1, or Cred. Match on Provider Signature. */
@@ -1567,7 +1591,7 @@ function passesFilters(row: ChartAccuracy, filters: Filters): boolean {
     for (const measure of RATE_MEASURES) {
       if (f[measure.key] && !inRange(rates ? measure.percent(rates) : null, f[measure.key])) return false;
     }
-    for (const measure of BJ_EXTRA_MEASURES) {
+    for (const measure of [...BJ_EXTRA_MEASURES, ...ORIENTATION_EXTRA_MEASURES]) {
       if (f[measure.key] && !inRange(measure.percent(row), f[measure.key])) return false;
     }
   }
@@ -1736,6 +1760,16 @@ function ColumnFilter({
                 />
               ))
             : null}
+          {column === "orientation"
+            ? ORIENTATION_EXTRA_MEASURES.map((measure) => (
+                <RangeSliders
+                  key={measure.key}
+                  label={`${measure.label} (scored pages)`}
+                  range={value?.[measure.key] ?? FULL_RANGE}
+                  onChange={(r) => set(measure.key, r)}
+                />
+              ))
+            : null}
           <button type="button" className="column-filter-clear" disabled={!active} onClick={() => onChange(undefined)}>
             Clear
           </button>
@@ -1813,7 +1847,6 @@ function rowRatesFor(row: ChartAccuracy, id: MetricId): ClassRates | undefined {
   if (id === "blankJunk") return row.blankJunkRates;
   if (id === "member") return row.memberRates;
   if (id === "orientation") return row.orientationRates;
-  if (id === "readability") return row.readabilityRates;
   if (id === "signature") return row.signatureRates;
   if (id === "dos") return row.dosRates;
   return undefined;
@@ -2312,21 +2345,17 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
         ? memberRates
         : id === "orientation"
           ? orientationRates
-          : id === "readability"
-            ? readabilityRates
-            : id === "signature"
-              ? signatureRates
-              : id === "dos"
-                ? dosRates
-                : undefined;
+          : id === "signature"
+            ? signatureRates
+            : id === "dos"
+              ? dosRates
+              : undefined;
   const ratesLabelFor = (id: MetricId) =>
     id === "member"
       ? "Name & DOB = Yes"
       : id === "orientation"
         ? "Rotated (not 0°) = Yes"
-        : id === "readability"
-          ? "Not readable = Yes"
-          : id === "signature"
+        : id === "signature"
           ? "Signature = Yes"
           : id === "dos"
             ? "Date = Yes"
@@ -2456,7 +2485,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
               <span className="accuracy-extra-links">
                 <TruthToggle value={truth} onChange={changeTruth} />
                 <ConfidenceMetrics rows={filtered} />
-                <AdditionalMetrics extra={extra} />
+                <AdditionalMetrics extra={extra} readability={readabilityRates} />
               </span>
             </div>
             <p className="accuracy-compared">
@@ -2494,7 +2523,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
                         overallByMetric[metric.id],
                         Boolean(metric.binary),
                         // DOS has its own Yes view (page counts), above.
-                        ["blankJunk", "orientation", "signature", "readability"].includes(metric.id) ? ratesFor(metric.id) : undefined,
+                        ["blankJunk", "orientation", "signature"].includes(metric.id) ? ratesFor(metric.id) : undefined,
                         ratesLabelFor(metric.id),
                         metric.id === "codeable" ? codableTables(codableMatrix) : [],
                       ).concat(metric.id === "signature" ? [credentialSection(signatureRates)] : [])}
