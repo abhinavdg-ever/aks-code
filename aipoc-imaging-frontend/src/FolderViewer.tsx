@@ -58,6 +58,8 @@ import { prepareOcrLines } from "./ocrFormat";
 import FullscreenPageChrome from "./FullscreenPageChrome";
 import ChartDetails from "./ChartDetails";
 import { CONFIDENCE_FIELDS, levelLabel, pageConfidence, type Level } from "./confidenceLevel";
+import { LIVE_METRICS, matchBand, scoreChart, type PageAccuracy } from "./accuracy";
+import { isScoringAdmin } from "./clientView";
 import PageJump from "./PageJump";
 import { blankJunkTruth } from "./groundTruth";
 import { useImagePan } from "./useImagePan";
@@ -118,6 +120,14 @@ function findImagingPage(
 
 /** A corrected file exists only when orientation or tilt was actually applied. */
 /** How stage 1 corrected the page: turned (orientation) wins over straightened (tilt). */
+/** Is Readable? = No on the page (2026-11-30, user): its readability, else an older run's visibility;
+ * a blank page (Not Applicable) never is. */
+function isNonReadable(page: ImagingPageResult | null | undefined): boolean {
+  if (!page) return false;
+  if ((page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes (blank") || page.readabilityRule === "R0") return false;
+  return (page.isReadable ?? page.isVisible) === false;
+}
+
 function correctionKind(page: ImagingPageResult | null | undefined): "orientation" | "tilt" | null {
   if (!page) return null;
   const orient = Number(page.orientationAngle);
@@ -245,11 +255,15 @@ export default function FolderViewer({
   const [showCorrected, setShowCorrected] = useState(false);
   const [highlightBlankJunk, setHighlightBlankJunk] = useState(false);
   const [highlightDuplicate, setHighlightDuplicate] = useState(false);
+  const [highlightNonReadable, setHighlightNonReadable] = useState(false);
   // 2026-11-19 (user): the ☰ menu can colour the thumbnails by page confidence.
   const [colorByConfidence, setColorByConfidence] = useState(false);
   // 2026-11-25 (user): colour by the page's confidence or by one metric's (e.g. Orientation:
   // High from 90%, Low under 60%), each by its own cuts.
   const [confidenceBasis, setConfidenceBasis] = useState("page");
+  // 2026-11-30 (user): Color by Accuracy -- pages with ground truth, as the Accuracy View scores them.
+  const [colorByAccuracy, setColorByAccuracy] = useState(false);
+  const [accuracyBasis, setAccuracyBasis] = useState("overall");
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const viewMenuRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState<{ w: number; h: number } | null>(null);
@@ -491,6 +505,34 @@ export default function FolderViewer({
   // The stored Blank / Junk verdict, as every other view shows it (2026-10-31, user: a blank
   // page read "Yes (Blank)" here until the section headers loaded, then "Yes (Junk)").
   const displayImagingDoc = imagingDoc;
+
+  /** Each page's accuracy against its ground truth (the Accuracy View's scoreChart), by file name;
+   * pages without ground truth are absent. */
+  const pageAccuracy = useMemo<Map<string, PageAccuracy>>(() => {
+    const out = new Map<string, PageAccuracy>();
+    if (!imagingDoc) return out;
+    try {
+      for (const p of scoreChart(folderId, folderId, imagingDoc).pages) out.set(p.fileName.toLowerCase(), p);
+    } catch {
+      /* a chart the scorer cannot read: no colours */
+    }
+    return out;
+  }, [folderId, imagingDoc]);
+  const accuracyAvailable = pageAccuracy.size > 0 && isScoringAdmin();
+
+  /** A page's accuracy colour: Overall by its streams (Good 5-7 / Fair 3-4 / Bad 0-2), a metric by
+   * Match / Partial / No Match; null with no ground truth or nothing scored. */
+  function accuracyColour(fileName: string | undefined): "high" | "medium" | "low" | null {
+    const acc = fileName ? pageAccuracy.get(fileName.toLowerCase()) : undefined;
+    if (!acc) return null;
+    if (accuracyBasis === "overall") {
+      if (acc.matches == null) return null;
+      const band = matchBand(acc.matches);
+      return band === "good" ? "high" : band === "fair" ? "medium" : "low";
+    }
+    const verdict = acc.scores[accuracyBasis as keyof typeof acc.scores];
+    return verdict === "yes" ? "high" : verdict === "maybe" ? "medium" : verdict === "no" ? "low" : null;
+  }
   const imagingPage = useMemo(
     () => findImagingPage(displayImagingDoc, page),
     [displayImagingDoc, page],
@@ -528,7 +570,10 @@ export default function FolderViewer({
       else if (ours) marks.push("mark-blank-junk mark-bj-ours");
       else if (truth) marks.push("mark-blank-junk mark-bj-truth");
     }
-    // Show Corrected Images: the pages stage 1 corrected, an orientation fix darker than a tilt.
+    // 2026-11-30 (user): Highlight Non-Readable -- Is Readable? = No (older runs: not visible); a
+    // blank page is Not Applicable, never marked.
+    if (highlightNonReadable && isNonReadable(imaging)) marks.push("mark-non-readable");
+    // Show Corrected Orientation: the pages stage 1 corrected, an orientation fix darker than a tilt.
     const corrected = showCorrected ? correctionKind(imaging) : null;
     if (corrected) marks.push(corrected === "orientation" ? "mark-corrected mark-orient" : "mark-corrected mark-tilt");
     return marks.join(" ");
@@ -1387,13 +1432,14 @@ export default function FolderViewer({
                   </button>
                   {viewMenuOpen ? (
                     <div className="viewer-menu-panel" role="menu">
+                      {/* 2026-11-30 (user): in this order. */}
                       <label>
                         <input
                           type="checkbox"
                           checked={showCorrected}
                           onChange={() => setShowCorrected((on) => !on)}
                         />
-                        Show Corrected Images
+                        Show Corrected Orientation
                       </label>
                       {showCorrected ? (
                         <div className="viewer-menu-key" aria-label="Corrected page marks">
@@ -1420,10 +1466,39 @@ export default function FolderViewer({
                       <label>
                         <input
                           type="checkbox"
-                          checked={colorByConfidence}
-                          onChange={() => setColorByConfidence((on) => !on)}
+                          checked={highlightDuplicate}
+                          onChange={() => setHighlightDuplicate((on) => !on)}
                         />
-                        Colour by Confidence
+                        Highlight Duplicate
+                      </label>
+                      {highlightDuplicate ? (
+                        <div className="viewer-menu-key" aria-label="Duplicate highlight colour">
+                          <span><i className="key-swatch key-duplicate" /> Duplicate</span>
+                        </div>
+                      ) : null}
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={highlightNonReadable}
+                          onChange={() => setHighlightNonReadable((on) => !on)}
+                        />
+                        Highlight Non-Readable
+                      </label>
+                      {highlightNonReadable ? (
+                        <div className="viewer-menu-key" aria-label="Non-readable highlight colour">
+                          <span><i className="key-swatch key-non-readable" /> Is Readable? = No</span>
+                        </div>
+                      ) : null}
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={colorByConfidence}
+                          onChange={() => {
+                            setColorByConfidence((on) => !on);
+                            setColorByAccuracy(false);
+                          }}
+                        />
+                        Color by Confidence
                       </label>
                       {colorByConfidence ? (
                         <div className="viewer-menu-key" aria-label="Confidence colours">
@@ -1443,17 +1518,48 @@ export default function FolderViewer({
                           <span><i className="key-swatch key-conf-low" /> Low</span>
                         </div>
                       ) : null}
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={highlightDuplicate}
-                          onChange={() => setHighlightDuplicate((on) => !on)}
-                        />
-                        Highlight Duplicate
-                      </label>
-                      {highlightDuplicate ? (
-                        <div className="viewer-menu-key" aria-label="Duplicate highlight colour">
-                          <span><i className="key-swatch key-duplicate" /> Duplicate</span>
+                      {isScoringAdmin() ? (
+                        <label className={accuracyAvailable ? undefined : "is-disabled"}
+                          title={accuracyAvailable ? undefined : "No page of this chart has ground truth"}>
+                          <input
+                            type="checkbox"
+                            checked={colorByAccuracy && accuracyAvailable}
+                            disabled={!accuracyAvailable}
+                            onChange={() => {
+                              setColorByAccuracy((on) => !on);
+                              setColorByConfidence(false);
+                            }}
+                          />
+                          Color by Accuracy
+                        </label>
+                      ) : null}
+                      {colorByAccuracy && accuracyAvailable ? (
+                        <div className="viewer-menu-key" aria-label="Accuracy colours">
+                          <select
+                            className="viewer-menu-select"
+                            aria-label="Accuracy to colour by"
+                            value={accuracyBasis}
+                            onChange={(event) => setAccuracyBasis(event.target.value)}
+                          >
+                            <option value="overall">Overall</option>
+                            {LIVE_METRICS.map((metric) => (
+                              <option key={metric.id} value={metric.id}>{metric.label}</option>
+                            ))}
+                          </select>
+                          {accuracyBasis === "overall" ? (
+                            <>
+                              <span><i className="key-swatch key-conf-high" /> Good (5-7 match)</span>
+                              <span><i className="key-swatch key-conf-medium" /> Fair (3-4)</span>
+                              <span><i className="key-swatch key-conf-low" /> Bad (0-2)</span>
+                            </>
+                          ) : (
+                            <>
+                              <span><i className="key-swatch key-conf-high" /> Match</span>
+                              <span><i className="key-swatch key-conf-medium" /> Partial</span>
+                              <span><i className="key-swatch key-conf-low" /> No Match</span>
+                            </>
+                          )}
+                          <span>No ground truth: no colour</span>
                         </div>
                       ) : null}
                     </div>
@@ -1592,9 +1698,12 @@ export default function FolderViewer({
               <div className="filmstrip" role="listbox" aria-label="Page thumbnails">
                 {folder.pages.map((p, idx) => {
                   const level = pageLevels[idx];
+                  const accLevel = colorByAccuracy && accuracyAvailable
+                    ? accuracyColour(findImagingPage(displayImagingDoc, p)?.fileName ?? p.filename) : null;
                   const marks = [
                     pageMarkClass(findImagingPage(displayImagingDoc, p)),
                     colorByConfidence && level ? `mark-conf mark-conf-${level}` : "",
+                    accLevel ? `mark-conf mark-conf-${accLevel}` : "",
                   ].filter(Boolean).join(" ");
                   return (
                   <button
