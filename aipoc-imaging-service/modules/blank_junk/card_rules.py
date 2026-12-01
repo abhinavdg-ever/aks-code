@@ -33,7 +33,6 @@ MAX_WORDS = 150
 #   the name kv_extract found) -- waived on strong evidence (2026-11-10, user, below);
 #   its text over at most 75% of the page (the box round every OCR word, share of the page;
 #   2026-11-07, user: was half).
-CARD_WORD = re.compile(r"\bcards?\b", re.I)
 NAME_WORD = re.compile(r"\bname\b|\bcard\s*holder\b|\bLN\b|\bFN\b", re.I)
 MAX_TEXT_AREA = 0.75
 # Enough evidence to need no name (2026-11-10, user: a card's back carries none): this many
@@ -50,63 +49,84 @@ def _rx(*patterns: str) -> list[re.Pattern]:
 # ---------------------------------------------------------------------------
 # Insurance card groups. Each group counts once, however many of its words match.
 # ---------------------------------------------------------------------------
-INSURANCE_GROUPS: dict[str, list[re.Pattern]] = {
-    "member id": _rx(
-        r"\bmember\s*(?:id|#|number|no\b)",
-        r"\bsubscriber\s*(?:id|#|number|no\b)",
-        r"\bid\s*card\s*#",
-        r"\bmbr\s*(?:id|#)",
-    ),
-    "group number": _rx(
-        r"\bgroup\s*(?:number|no\b|#|num\b|id\b)",
-        r"\bgrp\s*(?:#|no\b|number)",
-    ),
-    "payer id": _rx(r"\bpayer\s*(?:id|#)", r"\bpayor\s*(?:id|#)"),
-    # OCR often cuts the first letter: "ixBIN", "xBIN".
-    "pharmacy codes": _rx(r"[a-z]?x\s?(?:bin|pcn|grp)\b", r"\brx\s*(?:id|group)\b"),
-    "payer name": _rx(
-        r"united\s*health\s*care", r"\buhc\b", r"\baetna\b", r"\bcigna\b", r"\bhumana\b",
-        r"blue\s*cross", r"blue\s*shield", r"\bbcbs\b", r"\banthem\b", r"\bkaiser\b",
-        r"\bmolina\b", r"\bambetter\b", r"\bwellcare\b", r"\bcentene\b", r"\bhighmark\b",
-        r"\btricare\b", r"\boptum\s*rx\b", r"express\s*scripts", r"\bcaremark\b",
-        r"\bpresbyterian\s*health\s*plan", r"\bblue\s*care\b", r"\bcarefirst\b",
-        r"\bwellpoint\b", r"\bcarelon\b", r"\bdevoted\s*health", r"\bclover\s*health",
-        r"\bscan\s*health", r"\bcaresource\b", r"\bamerigroup\b", r"\bmeridian\b",
-    ),
-    "plan words": _rx(
-        r"\((?:hmo|ppo|epo|pos|hmo-pos|hmo\s*pos|pffs|d-snp|snp)\)",
-        r"medicare\s*advantage",
-        r"medicare\s*r\s*x",
-        r"prescription\s*drug\s*coverage",
-        r"\bpcp\s*:?\s*\$\s*\d",
-        r"\bspecialist\s*:?\s*\$\s*\d",
-        r"\b(?:er|urgent\s*care|office\s*visit)\s*:?\s*\$\s*\d",
-        r"\bcopay\b",
-        r"\beffective\s*date\b",
-        r"\bplan\s*(?:code|id)\b",
-    ),
-    "card back": _rx(
-        r"\bfor\s*members\b",
-        r"\bfor\s*(?:pharmacists|pharmacy)\b",
-        r"\bproviders\s*:",
-        r"\bprovider\s*authorization",
-        r"\bmed(?:ical)?\s*claims\s*:",
-        r"\brx\s*claims\s*:",
-        r"submit\s*claims\s*to",
-        r"\btty\s*:?\s*711\b",
-        r"this\s*card\s*(?:does\s*not|is\s*not\s*a)\s*(?:guarantee|proof)",
-        r"benefit\s*award\s*card",
-        r"present\s*this\s*card",
-        r"possession\s*of\s*this\s*card",
-        r"pharmacist\s*use\s*only",
-        r"\bmember\s*services\s*:",
-        # 2026-11-19 (user): the lost-card line on a card's back.
-        r"if\s*found\s*,?\s*(?:please\s*)?return",
-        r"please\s*return\s*(?:this\s*card\s*)?to",
-        r"\bcustomer\s*service\s*:",
-        r"\bpharmacist\s*(?:help\s*desk|use)",
-    ),
-}
+# Insurance card words (2026-12-01, user: canon only, English and Spanish in the same groups):
+# resources/canon/card_words_canon.json -- per group its "terms" (literal, whole words) and its
+# "patterns" (regexes), all matched on the folded text (accents and case ignored).
+
+
+def fold(text: str) -> str:
+    """Lower case, accents off ("Núm. Contrato" -> "num. contrato"); same length as far as it can."""
+    import unicodedata
+
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text or "") if not unicodedata.combining(ch)).lower()
+
+
+def _term_rx(term: str) -> re.Pattern:
+    """A literal term as a whole-word regex on folded text: spaces match any spacing, '.' is optional."""
+    words = [re.escape(w).replace(r"\.", r"\.?") for w in fold(term).split()]
+    return re.compile(r"(?<![a-z0-9])" + r"\s*".join(words) + r"(?![a-z0-9])")
+
+
+def _build_card_words(raw: dict) -> dict:
+    groups = {}
+    for name, entry in (raw.get("groups") or {}).items():
+        pats = [_term_rx(t) for t in entry.get("terms") or () if str(t).strip()]
+        pats += [re.compile(p, re.I) for p in entry.get("patterns") or ()]
+        groups[name] = pats
+    card_terms = (raw.get("card_word") or {}).get("terms") or ["card", "cards"]
+    spec = raw.get("card_specific") or {}
+    copay = spec.get("copay_table") or {}
+    words = sorted((fold(w) for w in copay.get("service_words") or () if str(w).strip()), key=len, reverse=True)
+    copay_rx = re.compile(
+        r"(?<![a-z0-9])(?:" + "|".join(r"\s*".join(re.escape(p) for p in w.split()) for w in words)
+        + r")(?![a-z0-9])[^\n$]{0,24}\$\s*\d") if words else None
+    specific = {name: [re.compile(p, re.I) for p in pats] for name, pats in (spec.get("patterns") or {}).items()}
+    return {"groups": groups, "card_word": [_term_rx(t) for t in card_terms],
+            "logic": str(raw.get("card_logic") or "v1").strip().lower(),
+            "copay_rx": copay_rx, "copay_min": int(copay.get("min_lines", 3)), "specific": specific,
+            "counts_as": {k: v for k, v in (spec.get("counts_as") or {}).items() if k != "note"},
+            "shape": {k: v for k, v in (raw.get("card_shape") or {}).items() if k != "note"}}
+
+
+def _card_canon():
+    from modules.canon_store import CANON_DIR, CanonFile
+
+    global _CARD_CANON
+    if _CARD_CANON is None:
+        _CARD_CANON = CanonFile(CANON_DIR / "card_words_canon.json", _build_card_words)
+    return _CARD_CANON.get()
+
+
+_CARD_CANON = None
+
+
+def insurance_groups() -> dict[str, list[re.Pattern]]:
+    return _card_canon()["groups"]
+
+
+def card_logic() -> str:
+    """canon card_logic (2026-12-01, user): v1 | shadow | v2."""
+    value = _card_canon()["logic"]
+    return value if value in ("v1", "shadow", "v2") else "v1"
+
+
+def card_specific(text: str) -> list[str]:
+    """The card-specific kinds on the page (2026-12-01, user, step 2): a copay table (3+ service lines
+    with a $ amount), a Medicare number, an RxBIN, RxPCN / RxGrp, a member ID with a letter prefix, a
+    plan type, a Puerto Rico payer. Names only."""
+    canon = _card_canon()
+    folded = fold(text)
+    found = []
+    if canon["copay_rx"] is not None and len(canon["copay_rx"].findall(folded)) >= canon["copay_min"]:
+        found.append("copay table")
+    found += [name for name, pats in canon["specific"].items() if any(p.search(folded) for p in pats)]
+    return found
+
+
+def card_word(text: str) -> bool:
+    folded = fold(text)
+    return any(p.search(folded) for p in _card_canon()["card_word"])
+
 
 # Red, white and blue Medicare card: its own words are enough with one more group.
 MEDICARE_GROUP = _rx(
@@ -221,6 +241,19 @@ class CardResult:
     # Strong card evidence (a licence, 3+ insurance groups, a card back, a Medicare / other ID, a
     # barcode with card words): method.decide decides such a card before the keeps (2026-11-21).
     strong: bool = False
+    # 2026-12-01 (user, near-miss report): what the rule saw, in names and numbers only -- never
+    # page text. {"groups", "n_groups", "kind", "strong", "gates", "card_word", "name", "barcode",
+    # "stamp", "back_lines", "words", "text_area_pct"}; empty when no card word of any kind is on it.
+    profile: dict = field(default_factory=dict)
+
+
+# Gate / blocker codes of the profile (2026-12-01): the blocked_by entries by their start.
+GATE_CODES = (("form:", "form_words"), ("letter / statement:", "letter_words"), ("too long", "too_long"),
+              ("no word 'card'", "no_card_word"), ("no name", "no_name"), ("text over", "text_area"))
+
+
+def _gate_codes(blocked: list[str]) -> list[str]:
+    return [code for entry in blocked for start, code in GATE_CODES if entry.startswith(start)]
 
 
 def _hits(patterns: list[re.Pattern], text: str) -> list[str]:
@@ -260,7 +293,7 @@ def cards_on_page(text: str, kind: str, n_ins: int, back_lines: int) -> int:
 
 def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] = (),
            text_area: float | None = None, visual: bool = False, name_found: bool = False,
-           barcode: str | None = None) -> CardResult:
+           barcode: str | None = None, specific: bool = False) -> CardResult:
     """``headings``: the page's section headers (stage 6; no longer read, kept for callers);
     ``text_area``: the share of the page
     the text covers (None = not measured, the rule is then off); ``visual``: the page-tag model
@@ -270,8 +303,20 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
     stamp = DOCUMENT_STAMP.search(text)
 
     # Card words, by kind.
-    ins = {name: _hits(pats, text) for name, pats in INSURANCE_GROUPS.items()}
+    folded = fold(text)
+    ins = {name: _hits(pats, folded) for name, pats in insurance_groups().items()}
     ins = {name: h for name, h in ins.items() if h}
+    spec = card_specific(text)
+    if specific:
+        # v2 (2026-12-01, user): each card-specific kind is one more card group.
+        # A kind that belongs to a group fills that group when it is missing -- never a second count.
+        counts_as = _card_canon()["counts_as"]
+        for kind_ in spec:
+            group = counts_as.get(kind_)
+            if group:
+                ins.setdefault(group, [kind_])
+            else:
+                ins[f"card-specific: {kind_}"] = [kind_]
     medicare = _hits(MEDICARE_GROUP, text)
     lic_title = _hits(LICENSE_TITLE, text)
     id_title = _hits(STATE_ID_TITLE, text)
@@ -324,8 +369,22 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
     for kind, h in other.items():
         candidates.append((kind, [f"{kind}: {', '.join(h)}"]))
 
+    def profile(kind_: str, strong_: bool, gates: list[str]) -> dict:
+        groups = sorted(ins) + (["stamp"] if stamp else [])
+        any_word = bool(groups or spec or medicare or lic_title or id_title or fields or back or other)
+        if not any_word:
+            return {}
+        return {
+            "groups": groups, "n_groups": len(ins) + (1 if stamp else 0), "kind": kind_, "strong": strong_,
+            "specific": spec,
+            "gates": gates, "card_word": card_word(text), "name": bool(NAME_WORD.search(text)) or name_found,
+            "barcode": bool(barcode), "stamp": bool(stamp), "back_lines": len(ins.get("card back", [])),
+            "medicare_lines": len(medicare), "licence_fields": len(fields), "words": words,
+            "text_area_pct": None if text_area is None else round(100 * float(text_area), 1),
+        }
+
     if not candidates:
-        return CardResult(False, words=words)
+        return CardResult(False, words=words, profile=profile("", False, ["under_2_groups"]))
 
     kind, matched = max(candidates, key=lambda c: len(c[1]))
     if stamp:
@@ -345,13 +404,14 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
         hits = {name: h for name, h in hits.items() if name == "form" and len(h) >= STRONG_FORM_HITS}
     blocked = [f"{name}: {', '.join(h)}" for name, h in hits.items()]
     if visual and kind in LICENSE_KINDS:
-        return CardResult(not blocked, kind, matched, blocked, words, strong=True)
+        return CardResult(not blocked, kind, matched, blocked, words, strong=True,
+                          profile=profile(kind, True, _gate_codes(blocked)))
     # 2026-11-21 (user): a page of several cards (two licences and an insurance card's front and
     # back) -- the word limit is per card.
     cards = cards_on_page(text, kind, n_ins, back_lines)
     if words > max_words * cards:
         blocked.append(f"too long: {words} words" + (f" for {cards} cards" if cards > 1 else ""))
-    if not strong and not CARD_WORD.search(text):
+    if not strong and not card_word(text):
         blocked.append("no word 'card'")
     # A name must be on it (2026-11-05, user): a name label, or the member name kv_extract found
     # on the page -- unless the card words alone are strong evidence (2026-11-10, user).
@@ -365,5 +425,6 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
     if text_area is not None and text_area > MAX_TEXT_AREA and not visual and not strong:
         blocked.append(f"text over {text_area:.0%} of the page (> {MAX_TEXT_AREA:.0%})")
     if blocked:
-        return CardResult(False, kind, matched, blocked, words, strong=strong)
-    return CardResult(True, kind, matched, [], words, strong=strong)
+        return CardResult(False, kind, matched, blocked, words, strong=strong,
+                          profile=profile(kind, strong, _gate_codes(blocked)))
+    return CardResult(True, kind, matched, [], words, strong=strong, profile=profile(kind, strong, []))
