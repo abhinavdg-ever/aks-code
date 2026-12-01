@@ -35,5 +35,7 @@ def signed_page_names(chart_name: str) -> set[str]:
             str(row.get("page_name") or "").strip()
             for row in csv.DictReader(handle)
             if str(row.get("signature_present") or "").strip().casefold() == "y"
+            # 2026-12-01 (user): a signature read from credentials alone (no Electronic Signature,
+            # source credentials / credentials_bottom) is a signed page too.
             and str(row.get("page_name") or "").strip()
         }
