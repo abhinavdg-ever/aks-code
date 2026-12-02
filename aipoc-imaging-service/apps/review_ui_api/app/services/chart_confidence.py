@@ -191,7 +191,8 @@ def for_charts_cosmos(names: list[str]) -> dict[str, dict[str, Any]]:
         document = summaries.document(summary)
         out[name] = chart_level(
             page_level(page.finalConfidences or {},
-                       page.isDuplicate is True or str(page.blankOrJunk or "").strip().lower().startswith("yes"),
+                       page.isDuplicate is True or (str(page.blankOrJunk or "").strip().lower().startswith("yes")
+                                                    and not str(page.finalPageType or page.pageType or "").strip().lower().startswith("invoice")),
                        page.measuredConfidences or {}, page.finalPageType, calibration, page.reviewFields)
             for page in document.pages
         )
