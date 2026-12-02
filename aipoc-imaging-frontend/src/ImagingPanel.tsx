@@ -20,7 +20,7 @@ import {
   type StagedEncounter,
   savePageSequences,
 } from "./api";
-import { asManifestMember, credentialsVerdict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
+import { asManifestMember, credentialsVerdict, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
 import { MEMBER_NOT_FOUND, NOT_FOUND_CONFIDENCE, levelLabel, pageConfidence } from "./confidenceLevel";
 import {
   duplicateDisplayConfidence,
@@ -2229,6 +2229,8 @@ function PageDetails({
   // Scored against the manifest: a name or DOB that is not the member's counts as none
   // (2026-10-27, user). The values shown stay as read.
   const scoredPage = asManifestMember(page, manifest);
+  // 2026-12-02 (user): the member and the model's other person, both shown; scored as No.
+  const nameConflict = memberShownSkip ? null : memberNameConflict(page, manifest);
   const bits = pageBits(scoredPage, sections);
   // A value read is followed by whether it is the manifest member's: "Carl Rogers (Yes)",
   // "Trelegy Ellipta (No)" (2026-10-27, user). Nothing is added to Not Found / Skipped.
@@ -2544,7 +2546,9 @@ function PageDetails({
         title="Member Extraction"
         toolbar={saveBar}
         rows={[
-          sameValue(withMemberMatch(fmt(page.memberName && memberDisplayName(page.memberName), sections.member, memberShownSkip), page.memberName, scoredPage.memberName), memberConfOf("member_name"), {
+          sameValue(nameConflict
+            ? `${memberDisplayName(page.memberName ?? "")} (Yes)\n${memberDisplayName(nameConflict)} (No)`
+            : withMemberMatch(fmt(page.memberName && memberDisplayName(page.memberName), sections.member, memberShownSkip), page.memberName, scoredPage.memberName), memberConfOf("member_name"), {
             id: "name",
             label: "Member Name",
             truth: bits.memberName,
@@ -2674,7 +2678,7 @@ function PageDetails({
             }),
             processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.family, pageTypeKnown),
             // A page Blank / Junk or Duplicate (Yes) on both sides is a Match whatever its type;
-            // on one side only, a No Match (pageTypeOut).
+            // on one side only, the types are compared (2026-12-02, user; pageTypeOut).
             // Not Found only while empty: the reviewer can still type a type over it.
             // Page Type / Subtype offer the Final value like every other row (2026-11-16, user);
             // a duplicate (Yes) reads Not Found while empty.
@@ -2685,9 +2689,9 @@ function PageDetails({
             // Subtype lists the L2s of the L1 picked, not saved yet; Specialty has no
             // entry yet (2026-10-26, user).
             compare: (truth: string) => {
-              if (typeOut.gt && pageTypeKnown) return typeOut.pipeline ? "match" : "mismatch";
+              // 2026-12-02 (user): both sides out = Match; one side only: compared as any page.
+              if (typeOut.gt && typeOut.pipeline && pageTypeKnown) return "match";
               if (!truth.trim() || !pageTypeKnown) return null;
-              if (typeOut.pipeline) return "mismatch";
               const final = pageTypeVerdict(truth, finalParts.family, finalParts.subtype, page.pageTypeSemantic);
               if (scoreFinalOnly()) return final === "match" || final === "partial" || final === "mismatch" ? final : null;
               const own = pageTypeVerdict(truth, pageParts.family, pageParts.subtype, page.pageTypeSemantic);
@@ -3202,7 +3206,10 @@ function MemberVerificationTable({
   const dobMatch = (p: ImagingPageResult) => dobMatchesManifest(p.memberDob, manifest?.dob);
   const idMatch = (p: ImagingPageResult) =>
     Boolean(read(p.memberId)) && Boolean(manifest?.memberId) && folded(read(p.memberId)) === folded(manifest?.memberId ?? "");
-  const nameMatch = (p: ImagingPageResult) => isMember(read(p.memberName));
+  // 2026-12-02 (user): a page whose model picked another person (accepted, selected, model_score
+  // > 0.9) is that person's: a wrong-member page, a candidate for rejection.
+  const conflictOf = (p: ImagingPageResult) => memberNameConflict(p, manifest);
+  const nameMatch = (p: ImagingPageResult) => isMember(read(p.memberName)) && !conflictOf(p);
   const overall = (p: ImagingPageResult) => nameMatch(p) && (dobMatch(p) || idMatch(p));
 
   type NameRow = { name: string; member: boolean; pages: ImagingPageResult[] };
@@ -3212,7 +3219,7 @@ function MemberVerificationTable({
   // page.
   const others = new Map<string, NameRow>();
   for (const page of checked) {
-    const shown = read(page.memberName);
+    const shown = conflictOf(page) ?? read(page.memberName);
     const key = folded(shown);
     if (!key || nameMatch(page)) continue;
     const row = others.get(key) ?? { name: memberDisplayName(shown) || shown, member: false, pages: [] };

@@ -63,14 +63,14 @@ export const METRICS: {
   {
     id: "pageType",
     label: "Page Type",
-    rule: "The client label mapped to our L1 > L2 > L3. Match = our Final or Extracted path starts with it; Partial (0.5) = same L1 or a listed neighbour. A page Blank / Junk or Duplicate = Yes (not Partial) on both sides is a Match whatever its type; Blank / Junk on one side only, No Match. A pipeline duplicate carries its original page's type and is scored on it.",
+    rule: "The client label mapped to our L1 > L2 > L3. Match = our Final or Extracted path starts with it; Partial (0.5) = same L1 or a listed neighbour. A page Blank / Junk or Duplicate = Yes (not Partial) on both sides is a Match whatever its type; on one side only, the types are compared as on any page. A pipeline duplicate carries its original page's type and is scored on it.",
   },
   {
     id: "codeable",
     label: "Codable / Non-Codable",
     tableLabel: "Codability",
     binary: true,
-    rule: "Pipeline Codable vs ground truth Codable = Match; pipeline Discharge vs ground truth Codable = Match; pipeline Non-Codable vs ground truth Non-Codable = Match; anything else = No Match. The better of Final and Extracted. A Blank / Junk page is Non-Codable on either side. Unlabelled pages are not scored.",
+    rule: "Pipeline Codable vs ground truth Codable = Match; pipeline Discharge vs ground truth Codable = Match; pipeline Non-Codable vs ground truth Non-Codable = Match; anything else = No Match. The better of Final and Extracted. A Blank / Junk page with no codability of its own is Non-Codable (both sides Blank / Junk: Non-Codable). Unlabelled pages are not scored.",
   },
   {
     id: "signature",
@@ -211,24 +211,16 @@ export function notScoredForPeople(page: ImagingPageResult): boolean {
 }
 
 /** Page Type (2026-11-16, user): a page Blank / Junk = Yes or Duplicate = Yes (not Partial) on
- * both sides is a Match whatever type each gives (a Blank / Junk page keeps its type, e.g.
- * Letter/Fax); on one side only, a No Match. Since 2026-11-29 the pipeline's duplicate shows its
- * original's type and is scored on it unless the ground truth calls it a duplicate too. */
+ * both sides is a Match whatever type each gives. 2026-12-02 (user): on one side only, the types
+ * are still compared as on any page (no longer a No Match by itself); the pipeline's duplicate and
+ * Blank / Junk page carry their own Page Type. ``gt`` and ``pipeline`` are both true only when both
+ * sides leave the page out. */
 export function pageTypeOut(page: ImagingPageResult): { gt: boolean; pipeline: boolean } {
   const gt = page.groundTruth;
   const gtBlankJunk = gt ? (blankJunkTruth(gt) ?? "").toLowerCase().startsWith("yes") : false;
   const pipelineBlankJunk = (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
-  const gtOut = gtBlankJunk || gtDuplicate(gt?.isDuplicate) === "yes";
-  // 2026-11-29 (user): the pipeline's duplicate carries its original's Page Type (Extracted and
-  // Final) and is scored on it against a typed ground-truth page; it is "out" only where the
-  // ground truth leaves the page out too (Blank / Junk or Duplicate: a Match whatever the type).
-  // So is a Junk / Invoice page: its type reads Invoice (= Administrative > Billing & Invoices), a
-  // ground-truth Invoice Page matches it.
-  const invoiceJunk = pipelineBlankJunk && /^invoice\b/i.test(text(page.pageType));
-  return {
-    gt: gtOut,
-    pipeline: (pipelineBlankJunk && (!invoiceJunk || gtOut)) || (page.isDuplicate === true && gtOut),
-  };
+  const both = (gtBlankJunk || gtDuplicate(gt?.isDuplicate) === "yes") && (pipelineBlankJunk || page.isDuplicate === true);
+  return { gt: both, pipeline: both };
 }
 
 function gtDuplicate(value: string | null | undefined): DupState | null {
@@ -387,7 +379,8 @@ function pageValues(
   manifest?: ImagingManifestDetails | null,
 ): Record<string, string> {
   const gt = raw.groundTruth;
-  const nameIsMember = !manifest?.member || nameMatchesManifest(raw.memberName, manifest.member);
+  const nameIsMember = (!manifest?.member || nameMatchesManifest(raw.memberName, manifest.member))
+    && !memberNameConflict(raw, manifest);
   const dobIsMember = !manifest?.dob || dobMatchesManifest(raw.memberDob, manifest.dob);
   const gtMember = (value: string | null | undefined) => {
     const side = memberTruth(value);
@@ -586,7 +579,8 @@ function memberCall(
   manifest?: ImagingManifestDetails | null,
 ): MemberCall {
   const gt = page.groundTruth;
-  const nameIsMember = !manifest?.member || nameMatchesManifest(page.memberName, manifest.member);
+  const nameIsMember = (!manifest?.member || nameMatchesManifest(page.memberName, manifest.member))
+    && !memberNameConflict(page, manifest);
   const dobIsMember = !manifest?.dob || dobMatchesManifest(page.memberDob, manifest.dob);
   // 2026-11-14 (user): a blank (or Skipped) member label is Not Found, and Not Found =
   // Not Found is a match that counts. A page with no ground truth row is not scored.
@@ -902,6 +896,8 @@ function pageScores(
   // 2026-11-14 (user): a Blank / Junk page is Non-Codable on either side -- the pipeline's
   // whatever value it carries, the ground truth's when its Codable label is empty -- so a page
   // both call Blank / Junk matches; one only one side calls Blank / Junk is compared as usual.
+  // 2026-12-02 (user): Blank / Junk on one side only: both sides' own values are compared; the
+  // Non-Codable default applies to a side with no value of its own.
   const gtForCodable =
     page.groundTruth && blankOrJunk && noValue(page.groundTruth.codeable)
       ? { ...page.groundTruth, codeable: "Non-Codable" }
@@ -917,7 +913,10 @@ function pageScores(
     return /non|not/.test(t) ? "non_codable" : /cod/.test(t) ? "codable" : "none";
   };
   const gtCodable = codableSide(gtForCodable?.codeable);
-  const pipeSide = (value: string | null | undefined): string => (pipelineBlankJunk ? "non_codable" : codableSide(value));
+  const pipeSide = (value: string | null | undefined): string => {
+    const own = codableSide(value);
+    return pipelineBlankJunk && (own === "none" || blankOrJunk) ? "non_codable" : own;
+  };
   const finalSide = pipeSide(text(page.finalCodeable) || page.isCodeable);
   const ownSide = pipeSide(page.isCodeable);
   const codableVerdict = (side: string): Verdict | null => {
@@ -1076,11 +1075,22 @@ function yesNo(value: string | null | undefined): "yes" | "no" | null {
 /** Member accuracy counts a name or DOB as found only when it is the manifest member's
  * (2026-10-27, user): ground truth Yes against the member found is a match, No / Not Found
  * against none (or someone else) too. Without a manifest the values count as read. */
+/** 2026-12-02 (user): the page's name is the manifest member's (found by the manifest search) but
+ * the model chose another person, kept beside it (memberOtherNames; a member page lists no other
+ * names otherwise): both are shown, the member (Yes) and that name (No), and the name is scored
+ * as No. The other name, else null. */
+export function memberNameConflict(page: ImagingPageResult, manifest: ImagingManifestDetails | null | undefined): string | null {
+  const other = (page.memberOtherNames ?? []).map((n) => n.trim()).find(Boolean);
+  if (!other || !manifest?.member || !nameMatchesManifest(page.memberName, manifest.member)) return null;
+  return other;
+}
+
 export function asManifestMember(page: ImagingPageResult, manifest: ImagingManifestDetails | null | undefined): ImagingPageResult {
   if (!manifest?.member && !manifest?.dob) return page;
   return {
     ...page,
-    memberName: manifest.member && !nameMatchesManifest(page.memberName, manifest.member) ? null : page.memberName,
+    memberName: manifest.member && (!nameMatchesManifest(page.memberName, manifest.member) || memberNameConflict(page, manifest))
+      ? null : page.memberName,
     memberDob: manifest.dob && !dobMatchesManifest(page.memberDob, manifest.dob) ? null : page.memberDob,
   };
 }

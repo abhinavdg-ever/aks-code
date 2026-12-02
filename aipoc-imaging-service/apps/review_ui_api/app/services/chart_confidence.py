@@ -39,6 +39,12 @@ MEMBER_NOT_FOUND = NOT_FOUND
 # 2026-12-01 (user): 5 points off the page's average for each feature below 75%.
 PENALTY_BELOW = 0.75
 PENALTY_EACH = 0.05
+# 2026-12-02 (user): Blank / Junk is penalised from below 95% (not 75%).
+PENALTY_BELOW_FEATURE = {"blank_junk": 0.95}
+# 2026-12-02 (user): never High -- a short page, or a DOS below 75% -- the page reads at most Medium.
+MEDIUM_CAP = 0.79
+DOS_CAP_BELOW = 0.75
+SHORT_PAGE = "short_page"
 FEATURES = ["member", "dos", "blank_junk", "page_type", "codability", "provider", "orientation"]
 BLANK_JUNK_FEATURES = {"blank_junk", "codability"}
 
@@ -86,7 +92,8 @@ def is_discharge_summary(page_type: Any) -> bool:
 
 def page_level(confidences: Any, blank_junk_or_duplicate: bool,
                measured: Any = None, page_type: Any = None,
-               calibration: Optional[dict[str, Any]] = None) -> Optional[tuple[str, float, bool]]:
+               calibration: Optional[dict[str, Any]] = None,
+               review_fields: Any = None) -> Optional[tuple[str, float, bool]]:
     """(level, mean) of one page, or None when it has no feature with a confidence. ``measured``:
     stage 1's measured confidences, for Orientation when the Final ones lack it (as the
     frontend's fieldValue)."""
@@ -125,8 +132,13 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
         return None
     # 2026-11-30 (user): the Page Score (the features' average) is the value; its band the level.
     # 2026-12-01 (user): less 5 points for each feature below 75%.
-    low = sum(1 for v in values.values() if v < PENALTY_BELOW)
+    # 2026-12-02 (user): Blank / Junk from below 95%.
+    low = sum(1 for k, v in values.items() if v < PENALTY_BELOW_FEATURE.get(k, PENALTY_BELOW))
     score = round(max(FLOOR, sum(values.values()) / len(values) - PENALTY_EACH * low), 4)
+    # 2026-12-02 (user): a short page, or a DOS below 75%, is never High.
+    short = isinstance(review_fields, list) and SHORT_PAGE in review_fields
+    if short or (values.get("dos") is not None and values["dos"] < DOS_CAP_BELOW):
+        score = min(score, MEDIUM_CAP)
     return band(score), score, is_critical(page_type)
 
 
@@ -180,7 +192,7 @@ def for_charts_cosmos(names: list[str]) -> dict[str, dict[str, Any]]:
         out[name] = chart_level(
             page_level(page.finalConfidences or {},
                        page.isDuplicate is True or str(page.blankOrJunk or "").strip().lower().startswith("yes"),
-                       page.measuredConfidences or {}, page.finalPageType, calibration)
+                       page.measuredConfidences or {}, page.finalPageType, calibration, page.reviewFields)
             for page in document.pages
         )
     return out
