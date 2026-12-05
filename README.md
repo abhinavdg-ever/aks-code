@@ -241,7 +241,7 @@ The orc-api, ui-api and frontend load no models. The worker's weights are never 
 | `blank-junk/` | `BLANK_JUNK_MODEL_DIR` | stages 3 and 8: blank / junk | keywords alone |
 | `page-family/page-leaf/` | `PAGE_LEAF_MODEL_DIR` | stage 10: page type | keywords alone |
 | `encounter/` | `ENCOUNTER_MODEL_DIR` | stage 13: encounter type | rules alone |
-| `continuity/clue_model/`, `continuity/text_model/` | `CONTINUITY_MODEL_DIR`, `TEXT_MODEL_DIR` | stage 12: document continuity | rules alone |
+| `continuity/clue_model/`, `continuity/text_model/` | `CONTINUITY_MODEL_DIR`, `TEXT_MODEL_DIR` | stage 13: document continuity (always the hybrid) | rules alone |
 | `sequencing/pair_model/` | `SEQUENCING_MODEL_DIR` | stage 14: page sequencing | rules alone |
 
 In total that is about 3-5 GB. A missing model never fails a chart: the stage falls back, and the run records which path it took.
