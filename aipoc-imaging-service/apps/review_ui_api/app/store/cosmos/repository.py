@@ -469,16 +469,21 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                     chart.names.get(int(original)) if original is not None else None,
                     jt(b.get("duplicate_confidence")), b.get("reason"),
                 ))
+        # Extracted = Extracted (LLM assist) when the pipeline's llm_assist ran, unless this browser
+        # asked for No LLM (2026-12-05, app.services.extracted_mode).
+        from app.services import extracted_mode as em
+
         for name, m in chart.each("member_extraction"):
             out["member"].append((
-                name, m.get("extracted_name"), m.get("extracted_dob"), m.get("extracted_member_id"),
-                m.get("confidence"), m.get("page_status"), m.get("other_names"),
+                name, em.row_value(m, "llm_name", "extracted_name"), em.row_value(m, "llm_dob", "extracted_dob"),
+                m.get("extracted_member_id"), em.row_confidence(m), m.get("page_status"), m.get("other_names"),
             ))
         for name, r in chart.each("dos"):
             out["dos"].append((
-                name, r.get("date_of_service_from"), r.get("date_of_service_to"),
+                name, em.row_value(r, "llm_dos_from", "date_of_service_from"),
+                em.row_value(r, "llm_dos_to", "date_of_service_to"),
                 r.get("date_of_service_from_doclevel"), r.get("date_of_service_to_doclevel"),
-                r.get("confidence"),
+                em.row_confidence(r),
             ))
         for name, pc in chart.each("classification"):
             axes = pc.get("axes")
@@ -500,10 +505,15 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
         for name, k in chart.each("continuity"):
             out["continuity"].append((name, k))
         for name, s in chart.each("provider_signature"):
+            # Extracted (LLM assist) unless No LLM (2026-12-05).
+            llm_name = em.row_value(s, "llm_provider_name", "provider_name")
+            signers = s.get("signers")
+            if em.llm() and s.get("llm_method") == "llm" and llm_name != s.get("provider_name"):
+                signers = [{"name": llm_name, "credentials": s.get("llm_provider_credentials")}] if llm_name else []
             out["provider_signature"].append((
-                name, s.get("provider_name"), s.get("signature_present"),
-                jt(s.get("provider_credentials")), s.get("signers"), jt(s.get("provider_version")),
-                s.get("confidence"),
+                name, llm_name, em.row_value(s, "llm_signature_present", "signature_present"),
+                jt(em.row_value(s, "llm_provider_credentials", "provider_credentials")), signers,
+                jt(s.get("provider_version")), em.row_confidence(s),
             ))
         for name, f in chart.each("imaging_final"):
             out["imaging_final"].append((

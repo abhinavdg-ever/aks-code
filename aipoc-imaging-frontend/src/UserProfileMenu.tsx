@@ -1,6 +1,7 @@
 import { SCORING_MODES, type ScoringMode } from "./clientView";
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, FlaskConical, Layers, LogOut, Search, Users } from "lucide-react";
+import { Bot, ClipboardList, FlaskConical, Layers, LogOut, Search, Users } from "lucide-react";
+import { type ExtractedMode } from "./extractedMode";
 import { roleLabel } from "./UsersView";
 
 type Props = {
@@ -24,6 +25,9 @@ type Props = {
   /** Admins only: given, the menu's Yes / No can be switched; otherwise it shows the setting. */
   onChangeScoringMode?: (mode: ScoringMode) => void;
   /** Admins only (2026-11-14): the store this browser reads, and the ones it can switch to. */
+  /** 2026-12-05 (user): Extracted shows Extracted (LLM assist) (default) or the raw value. */
+  extractedMode?: ExtractedMode;
+  onChangeExtractedMode?: (mode: ExtractedMode) => void;
   onLogout: () => void;
 };
 
@@ -38,6 +42,8 @@ export default function UserProfileMenu({
   onOpenReviewLog,
   scoringMode = "both",
   onChangeScoringMode,
+  extractedMode = "llm",
+  onChangeExtractedMode,
   onLogout,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -111,6 +117,33 @@ export default function UserProfileMenu({
               ))}
             </span>
           </div>
+
+          {onChangeExtractedMode ? (
+            <div
+              className="user-menu-item include-extracted-row"
+              role="group"
+              aria-label="Extracted"
+              title="This browser only: Extracted DOS, member name and DOB as the LLM assist left them (LLM, the default) or as extraction read them (No LLM)."
+            >
+              <Bot size={14} aria-hidden="true" />
+              <span className="user-menu-switch-label">Extracted</span>
+              <span className="include-extracted">
+                {(["llm", "raw"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`include-extracted-option${extractedMode === mode ? " is-active" : ""}`}
+                    aria-pressed={extractedMode === mode}
+                    onClick={() => {
+                      if (extractedMode !== mode) onChangeExtractedMode(mode);
+                    }}
+                  >
+                    {mode === "llm" ? "LLM" : "No LLM"}
+                  </button>
+                ))}
+              </span>
+            </div>
+          ) : null}
 
           {/* 2026-12-02 (user): Calibrate Confidence removed from the menu. */}
           {onOpenReviewLog && currentView !== "review-log" ? (

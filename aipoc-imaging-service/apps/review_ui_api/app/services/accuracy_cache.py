@@ -72,7 +72,10 @@ def load_report(
     ``fresh`` is not asked for. On Cosmos (2026-11-08) it is built chart by chart from the
     same imaging document the chart view reads (_build_report_cosmos)."""
 
-    key = ('cosmos', source)
+    from app.services import extracted_mode
+
+    # Extracted: LLM or No LLM (2026-12-05) builds its own report.
+    key = ('cosmos', source, extracted_mode.mode())
     asked = time.monotonic()
     if not fresh:
         with _reports_lock:
@@ -92,10 +95,10 @@ def load_report(
         return report
 
 
-_build_locks: dict[tuple[str, str, str], threading.Lock] = {}
+_build_locks: dict[tuple, threading.Lock] = {}
 
 
-def _build_lock(key: tuple[str, str, str]) -> threading.Lock:
+def _build_lock(key: tuple) -> threading.Lock:
     with _reports_lock:
         return _build_locks.setdefault(key, threading.Lock())
 

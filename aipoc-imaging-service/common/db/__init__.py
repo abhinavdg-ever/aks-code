@@ -556,6 +556,55 @@ def upsert_dos(
     return conn.upsert_dos(chart_id=chart_id, page_id=page_id, date_of_service_from=date_of_service_from, date_of_service_to=date_of_service_to, date_of_service_from_doclevel=date_of_service_from_doclevel, date_of_service_to_doclevel=date_of_service_to_doclevel, confidence=confidence, all_dates=all_dates, extraction_method=extraction_method)
 
 
+
+
+def set_dos_llm_assist(
+    conn: Any,
+    *,
+    chart_id: int,
+    page_id: int,
+    llm_dos_from: Optional[str],
+    llm_dos_to: Optional[str],
+    llm_confidence: Optional[float],
+    llm_method: str,
+    llm_detail: Optional[dict[str, Any]] = None,
+) -> None:
+    """A page's Extracted (LLM assist) DOS (modules/llm_assist): ``llm_method`` 'llm' when the LLM
+    answered, 'extracted' when the page was not sent (or the call failed): a copy of Extracted."""
+    return conn.set_dos_llm_assist(chart_id=chart_id, page_id=page_id, llm_dos_from=llm_dos_from, llm_dos_to=llm_dos_to, llm_confidence=llm_confidence, llm_method=llm_method, llm_detail=llm_detail)
+
+
+def set_member_llm_assist(
+    conn: Any,
+    *,
+    chart_id: int,
+    page_id: int,
+    llm_name: Optional[str],
+    llm_dob: Optional[str],
+    llm_confidence: Optional[float],
+    llm_method: str,
+    llm_detail: Optional[dict[str, Any]] = None,
+) -> None:
+    """A page's Extracted (LLM assist) member name / DOB (as set_dos_llm_assist)."""
+    return conn.set_member_llm_assist(chart_id=chart_id, page_id=page_id, llm_name=llm_name, llm_dob=llm_dob, llm_confidence=llm_confidence, llm_method=llm_method, llm_detail=llm_detail)
+
+
+def set_provider_llm_assist(
+    conn: Any,
+    *,
+    chart_id: int,
+    page_id: int,
+    llm_signature_present: Optional[bool],
+    llm_provider_name: Optional[str],
+    llm_provider_credentials: Optional[str],
+    llm_confidence: Optional[float],
+    llm_method: str,
+    llm_detail: Optional[dict[str, Any]] = None,
+) -> None:
+    """A page's Extracted (LLM assist) provider signature (as set_dos_llm_assist)."""
+    return conn.set_provider_llm_assist(chart_id=chart_id, page_id=page_id, llm_signature_present=llm_signature_present, llm_provider_name=llm_provider_name, llm_provider_credentials=llm_provider_credentials, llm_confidence=llm_confidence, llm_method=llm_method, llm_detail=llm_detail)
+
+
 # ---------------------------------------------------------------------------
 # Page classification (codeable) + encounter type + page sequencing
 # ---------------------------------------------------------------------------

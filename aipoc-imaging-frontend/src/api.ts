@@ -1,3 +1,4 @@
+import { extractedModeHeader } from "./extractedMode";
 import { groundTruthQuery, readGroundTruthSource } from "./groundTruthSource";
 import { readSession, type Session } from "./session";
 import { setCalibration, type Calibration } from "./confidenceLevel";
@@ -454,6 +455,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      // Extracted = Extracted (LLM assist) or the raw value (2026-12-05).
+      ...extractedModeHeader(),
       ...init?.headers,
     },
   });

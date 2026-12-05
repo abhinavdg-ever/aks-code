@@ -11,6 +11,7 @@ import ReviewLogView from "./ReviewLogView";
 import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
 import { getAppConfig, loadCalibration, type AppConfig, type OutputMode } from "./api";
+import { readExtractedMode, writeExtractedMode } from "./extractedMode";
 import { ClientViewContext, isClientCopy, scoreFinalOnly, scoringMode, setScoreFinalOnly, setScoringAdmin, setScoringModeChoice } from "./clientView";
 import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
 
@@ -208,6 +209,11 @@ export default function App() {
                   }
                 : undefined
             }
+            extractedMode={readExtractedMode()}
+            onChangeExtractedMode={(mode) => {
+              writeExtractedMode(mode);
+              setScoring((n) => n + 1); // the views reload with the other Extracted values
+            }}
             onLogout={handleLogout}
           />
         </div>

@@ -222,6 +222,16 @@ MEMBER_NER_ENABLED = _flag("MEMBER_NER_ENABLED", True)
 # 2026-11-23 (user): the LLM judge for short pages in blank / junk pass 2 (modules/blank_junk/
 # llm_judge.py). Off by default; Azure OpenAI in the client's tenant only. Tokens go to run_usage.
 BLANK_JUNK_LLM = _flag("BLANK_JUNK_LLM", False)
+# 2026-12-05 (user): LLM modes. LLM_ENABLED is the master switch (false: no module calls the LLM);
+# each module has its own: BLANK_JUNK_LLM (above, the short-page judge in blank / junk pass 2),
+# LLM_DOS, LLM_MEMBER and LLM_PROVIDER (the LLM assist stage, modules/llm_assist: Extracted (LLM assist) before
+# Final). A module calls only when the master and its own switch are on and Azure OpenAI is set.
+# LLM_ASSIST_INPUT: both (OCR text + image) | image | text.
+LLM_ENABLED = _flag("LLM_ENABLED", True)
+LLM_DOS = _flag("LLM_DOS", True)
+LLM_MEMBER = _flag("LLM_MEMBER", True)
+LLM_PROVIDER = _flag("LLM_PROVIDER", True)
+LLM_ASSIST_INPUT = (os.environ.get("LLM_ASSIST_INPUT") or "both").strip().lower()
 AZURE_OPENAI_ENDPOINT = (os.environ.get("AZURE_OPENAI_ENDPOINT") or "").strip()
 AZURE_OPENAI_KEY = (os.environ.get("AZURE_OPENAI_KEY") or "").strip()
 AZURE_OPENAI_DEPLOYMENT = (os.environ.get("AZURE_OPENAI_DEPLOYMENT") or "").strip()
@@ -323,7 +333,7 @@ PAGE_LEAF_MODEL_DIR = _path_under_core(
 )
 # Continuity (Brief 3, 2026-11-22): "ml" (default since 2026-11-22, user) = the clue model decides every
 # meeting point (hard rules, visual rule, clue model with the text model, whole-chart pass), written in
-# the same format, and its disagreements with the rules still go to staging/continuity_shadow.json;
+# the same format, and its disagreements with the rules still go to staging/continuity.json (model_check);
 # "shadow" = both run, the rules output is written; "rules" = the rules engine alone. A missing model
 # folder: the rules decide.
 CONTINUITY_MODE = (os.environ.get("CONTINUITY_MODE") or "ml").strip().lower()
