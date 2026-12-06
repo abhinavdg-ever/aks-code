@@ -114,6 +114,20 @@ COPIED_FROM_REFERENCE = (
 )
 
 
+def readability_llm(quality_row: dict[str, Any]) -> dict[str, Any]:
+    """The LLM stage's readability answer (``quality_detail.readability_llm``, method llm), else {}."""
+    detail = (quality_row or {}).get("quality_detail")
+    if isinstance(detail, str):
+        try:
+            detail = json.loads(detail)
+        except ValueError:
+            detail = None
+    found = (detail or {}).get("readability_llm") if isinstance(detail, dict) else None
+    if not isinstance(found, dict) or found.get("method") != "llm" or not isinstance(found.get("is_readable"), bool):
+        return {}
+    return {k: found[k] for k in ("is_readable", "confidence") if k in found}
+
+
 def _iso(value: Any) -> Optional[str]:
     if isinstance(value, date):
         return value.isoformat()
@@ -181,17 +195,33 @@ MIDDLE_SIGNATURE_FACTOR = 0.90
 
 def progress_note_signatures(signatures: dict[int, dict[str, Any]], documents: dict[int, list[int]],
                              verdicts: dict[int, Any], short: frozenset[int] | set[int] = frozenset(),
+                             sections: Optional[dict[int, dict[str, Any]]] = None,
                              ) -> dict[int, dict[str, Any]]:
     """2026-12-03 (user): in a Progress Note document of three pages or more, the first page, the
     last page and the last page that is not short keep their signature's confidence; every other
     page's reads x MIDDLE_SIGNATURE_FACTOR. Nothing is dropped; other documents are unchanged.
-    provider_signature_results keeps every signature as extracted."""
+    provider_signature_results keeps every signature as extracted.
+
+    2026-12-05 (user): when continuity found the note-end page (``sections``: page id -> its
+    continuity row, ``pn_section`` / ``is_note_end``), the note's signature is the note-end page's:
+    the first page and the note-end page keep theirs, the Note pages between read x the factor, and
+    the Additional pages after it (attachments, signed by their own authors) keep theirs."""
     out = dict(signatures)
+    sections = sections or {}
     for pages in documents.values():
         if len(pages) < 3:
             continue
         first = verdicts.get(pages[0])
         if first is None or path_of(first.page_type, first.page_subtype)[0] != "Progress Note":
+            continue
+        end = next((pid for pid in pages if (sections.get(pid) or {}).get("is_note_end")), None)
+        if end is not None:
+            for page_id in pages[1:pages.index(end)]:
+                row = signatures.get(page_id) or {}
+                if row.get("provider_confidence") is None:
+                    continue
+                out[page_id] = {**row, "provider_confidence": round(
+                    float(row["provider_confidence"]) * MIDDLE_SIGNATURE_FACTOR, 4)}
             continue
         last_full = next((pid for pid in reversed(pages) if pid not in short), None)
         for page_id in pages[1:-1]:
@@ -267,15 +297,18 @@ def final_confidences(
     blank_junk: dict[int, dict[str, Any]],
     quality: dict[int, dict[str, Any]],
     replaced: bool = False,
+    replaced_into_others: bool = False,
+    join: Optional[float] = None,
     member_fields: Optional[dict[str, Optional[float]]] = None,
     member_raw: Optional[dict[str, tuple[Optional[float], str]]] = None,
 ) -> dict[str, Any]:
     """Each Final value's confidence (2026-11-14, user; CONFIDENCE_LOGIC.md section 12),
     from the page that decided it (the anchor): the anchor keeps its own; every other page
     of the document carries the anchor's x ``carried_factor`` (0.90). Page type and
-    codability from the page whose type the document took (``decider``); a page rules 7 / 8
-    re-placed under the document's L1 (``replaced``: a lab page inside a Progress Note) reads
-    ``confidence.flipped``. Specialty and encounter type from the encounter's first page; DOS
+    codability from the page whose type the document took (``decider``); 2026-12-06: a page of the
+    same family reads min(anchor x 0.90, own), a page re-placed under the document's L1
+    (``replaced``: a lab page inside a Progress Note) join x own (into Others: join x min(own,
+    0.50)), ``confidence.final_page_type``. Specialty and encounter type from the encounter's first page; DOS
     from the document's dated page (none for a default date). Member name, DOB and member ID
     each their own (``member_fields``; a row without them: the page's single member
     confidence for each value it has). Provider, blank / junk and handwriting from the page
@@ -283,17 +316,15 @@ def final_confidences(
     left out."""
     out: dict[str, Optional[float]] = {}
     if page_type:
-        if replaced:
-            out["page_type"] = conf.flipped()
-        else:
-            out["page_type"] = _own_or_carried(
-                page_id, decider, _number((classification.get(decider) or {}).get("confidence")))
-        # 2026-11-24 (user): codability's own confidence (page_classify/agreement.py: the model's
-        # probability over every type with that codability, checked against the keywords), carried
-        # like the page type's; rows written before it: the page type's.
-        own_cod = _number(page_result.stored(classification.get(decider) or {}).get("codeability_confidence"))
-        out["codability"] = (out["page_type"] if replaced or own_cod is None
-                             else _own_or_carried(page_id, decider, own_cod))
+        # 2026-12-06 (user; Overview stage 12): anchor its own; same family min(anchor x 0.90, own);
+        # re-placed with a mapped sub-type join x own (<= 0.85, >= 0.30); re-placed into Others
+        # join x min(own, 0.50) (>= 0.30). Codability follows the page type.
+        anchor = _number((classification.get(decider) or {}).get("confidence"))
+        own = _number((classification.get(page_id) or {}).get("confidence"))
+        placement = ("others" if replaced and replaced_into_others else "mapped" if replaced
+                     else "anchor" if decider == page_id else "same_family")
+        out["page_type"] = conf.final_page_type(own=own, anchor=anchor, placement=placement, join=join)
+        out["codability"] = out["page_type"]
     if specialty_page is not None:
         out["specialty"] = _own_or_carried(
             page_id, specialty_page,
@@ -406,6 +437,48 @@ def _final_page(page_id: int, kind: dict[str, Any], link: dict[str, Any], *,
     )
 
 
+def member_and_quality(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: dict[int, dict[str, Any]],
+                       members: dict[int, dict[str, Any]], blank_junk: dict[int, dict[str, Any]],
+                       llm_member_fields: dict[int, set[str]], quality: dict[int, Any]) -> tuple[str, Optional[float]]:
+    """Overview stage 13 (2026-12-06, user): the chart's member decision from the Final member values
+    of its Main pages (replaces the member stage's summary) and the chart quality share
+    (modules/member/chart_decision.py). Returns (member final_status, chart quality)."""
+    from common.db import list_manifest_members, set_chart_quality, upsert_member_summary
+    from modules.member import ner_status
+    from modules.member import chart_decision
+    from modules.member.stage import MEMBER_SUMMARY_COLS, _pick_manifest_row
+
+    with connect() as conn:
+        manifest = _pick_manifest_row(list_manifest_members(conn, chart_id=chart_id))
+    ner_ready = bool(ner_status()["ready"])
+    decision = chart_decision.decide(pages=pages, members=members, blank_junk=blank_junk, manifest=manifest,
+                                     llm_changed=llm_member_fields, ner_ready=ner_ready)
+    reasons = {
+        pid: chart_decision.readability_reason(quality.get(pid) or {}, readability_llm(quality.get(pid) or {}),
+                                               row.get("readability_rule"))
+        for pid, row in rows.items() if row.get("is_readable") is False
+    }
+    share, detail = chart_decision.chart_quality(pages, rows, reasons)
+    with connect() as conn:
+        upsert_member_summary(
+            conn, chart_id=chart_id,
+            matched_member_list_id=(manifest or {}).get("id"), matched_name=(manifest or {}).get("member_name"),
+            **decision.summary_fields(),
+        )
+        set_chart_quality(conn, chart_id, chart_quality=share, chart_quality_detail=detail)
+    write_csv(imaging_csv(chart_name, "member_verification"), MEMBER_SUMMARY_COLS, [{
+        "chart_name": chart_name, **decision.summary_fields(),
+        "confidence": "" if decision.confidence is None else decision.confidence,
+        "decision_reason": decision.decision_reason,
+        "matched_name": (manifest or {}).get("member_name") or "", "ner_enabled": ner_ready,
+    }])
+    logger.info("imaging_final chart=%s member=%s (%s) pages_checked=%d verified=%d wrong_member=%d "
+                "chart_quality=%s (%d of %d readable)", chart_name, decision.final_status, decision.decision_reason,
+                decision.pages_checked, decision.pages_verified, decision.pages_wrong_member, share,
+                detail["readable"], detail["answered"])
+    return decision.final_status, share
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
@@ -469,8 +542,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         )
         documents = _documents(ctx.pages, continuity, junk_pages)
         carried: dict[int, dict[str, Any]] = {}
+        # 2026-12-05 (user): a Progress Note document's DOS and encounter type come from its Note pages
+        # (continuity's pn_section); its Additional pages take them.
+        section_of = {pid: (continuity.get(pid) or {}).get("pn_section") for pid in own}
         for document_pages in documents.values():
-            finals = document_finals([own[pid] for pid in document_pages])
+            note_pages = [pid for pid in document_pages if section_of.get(pid) == "note"]
+            finals = document_finals([own[pid] for pid in (note_pages or document_pages)])
             for pid in document_pages:
                 carried[pid] = finals
         specialty_of = encounter_specialties(documents, classification)
@@ -499,7 +576,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             signatures, documents,
             {pid: decide_final(final_pages[pid], [final_pages[q] for q in type_document_of.get(pid, [])] or None)
              for pages in documents.values() for pid in pages},
-            short={page["id"] for page in ctx.pages if page["page_name"] in short_names})
+            short={page["id"] for page in ctx.pages if page["page_name"] in short_names},
+            sections=continuity)
+        # 2026-12-05 (user): a Progress Note's Note pages and its Additional pages are read apart for
+        # the document's credentials (an attachment's nurse line does not change the note).
+        section_pages: dict[int, list[int]] = {}
+        for pages in documents.values():
+            for section in ("note", "additional"):
+                part = [pid for pid in pages if section_of.get(pid) == section]
+                for pid in part:
+                    section_pages[pid] = part
         rows: dict[int, dict[str, Any]] = {}
         non_codable_pages = 0
         # Every row first: a duplicate copies its reference page's, which can
@@ -545,7 +631,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # line on a page of a physician's note does not change that page.
             codability = verdict.codability
             downgraded = codability == "Codable" and only_non_codable(
-                _document_signature(document_of.get(page_id) or [page_id], signatures)
+                _document_signature(section_pages.get(page_id) or document_of.get(page_id) or [page_id], signatures)
             ) is not None
             if downgraded:
                 codability = "Non-Codable"
@@ -555,6 +641,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             blank_or_junk = flag in ("blank", "junk")
             if blank_or_junk:
                 codability = "Non-Codable"
+            # 2026-12-06 (user; Overview stage 9): the LLM stage's readability answer for a Q1 page.
+            readable = readability_llm(q)
             row = {
                 "member_name": member.get("extracted_name") or None,
                 "member_dob": _iso(member.get("extracted_dob")),
@@ -565,11 +653,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 # 2026-11-28 (user): Yes / No; NULL on a page routed before it (shown as visibility).
                 # R0 -- a Blank page is Not Applicable (NULL, rule R0, the Blank verdict's confidence);
                 # 2026-11-29 (user): every Blank page, whether or not stage 5 measured it.
-                "is_readable": None if flag == "blank" else q.get("is_readable"),
+                "is_readable": None if flag == "blank" else readable.get("is_readable", q.get("is_readable")),
                 "readability_confidence": (
                     _number((blank_junk.get(page_id) or {}).get("confidence"))
-                    if flag == "blank" else _number(q.get("readability_confidence"))),
-                "readability_rule": "R0" if flag == "blank" else q.get("readability_rule"),
+                    if flag == "blank" else _number(readable.get("confidence", q.get("readability_confidence")))),
+                "readability_rule": "R0" if flag == "blank" else ("LLM" if readable else q.get("readability_rule")),
                 "quality_tag": q.get("quality_tag"),
                 "orientation_angle": _number(q.get("orientation_angle")),
                 "tilt_angle": _number(q.get("tilt_angle")),
@@ -624,6 +712,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 decider=page_id if verdict.continuation_rule != "agreed" else _anchor(
                     type_pages, verdict.page_type, verdict.page_subtype, classification),
                 replaced=verdict.source in ("continuation", "embedded"),
+                replaced_into_others=verdict.page_subtype == page_result.OTHERS,
+                join=_number((continuity.get(page_id) or {}).get("confidence")),
                 member_fields=_with_llm_member(
                     member_field_confidences(_raw_member(member), staged.page(page["page_name"]))
                     if staged is not None and member else None,
@@ -680,6 +770,15 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             {pid: (to_q or {}).get("document_type") for pid, to_q in quality.items()})
         if any(codability_counts.values()):
             logger.info("chart codability: %s", codability_counts)
+
+        # 2026-12-05 (user): a mid-page signature is dropped; one signature per encounter (the end --
+        # a Progress Note's note-end page -- else the first page, else none); the note-end page is
+        # the Progress Note's Signature page (encounter_signature.py).
+        from modules.imaging_final import encounter_signature
+
+        signature_counts = encounter_signature.apply(rows, documents, continuity)
+        if any(signature_counts.values()):
+            logger.info("encounter signature: %s", signature_counts)
 
         # Duplicates are skipped by every stage after blank/junk, so they have
         # no values of their own: they take the reference page's. Their own
@@ -753,6 +852,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 )
 
         path = write_csv(imaging_csv(ctx.chart_name, "final"), FINAL_COLS, csv_rows)
+        # 2026-12-06 (user; Overview stage 13): the member decision and chart quality, from Final.
+        member_decision, quality_share = member_and_quality(
+            chart_id, ctx.chart_name, ctx.pages, rows, members, blank_junk, llm_member_fields, quality)
         changed = sum(
             1 for r in csv_rows
             if r["page_type_source"] in ("continuation", "embedded")
@@ -768,4 +870,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             "pages_done": ctx.done,
             "page_type_changed": changed,
             "non_codable_by_credentials": non_codable_pages,
+            "member_status": member_decision,
+            "chart_quality": quality_share,
         }

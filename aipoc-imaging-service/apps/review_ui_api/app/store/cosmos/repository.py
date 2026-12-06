@@ -56,10 +56,10 @@ logger = logging.getLogger("review_ui.cosmos")
 # pipeline_stage's phase-1 rows (schema/schema.sql seed; core-pipeline's
 # DEFAULT_PIPELINE_STAGES): a page is done when every one is completed or skipped.
 PHASE1_STAGES: tuple[tuple[str, int], ...] = (
-    ("ocr_quality", 1), ("ocr_prelim", 1), ("blank_junk", 1), ("ocr_final1", 1),
+    ("rotation", 1), ("ocr_quality", 1), ("ocr_prelim", 1), ("ocr_final1", 1),
     ("ocr_final2", 1), ("section_headers", 1), ("kv_extract", 1), ("blank_junk", 2),
-    ("member_verify", 1), ("page_subtype", 1), ("dos_extract", 1), ("continuity", 1),
-    ("encounter_type", 1), ("page_sequencing", 1), ("imaging_final", 1),
+    ("member_verify", 1), ("page_subtype", 1), ("dos_extract", 1), ("llm_assist", 1),
+    ("continuity", 1), ("page_sequencing", 1), ("imaging_final", 1),
 )
 _DONE = frozenset({"completed", "skipped"})
 _FINAL_OCR_STAGE = {"docling": "ocr_final1", "azuredocintel": "ocr_final2"}
@@ -71,7 +71,7 @@ _TRUTH_COLUMNS = (
     "codeable", "blank_page", "junk_page", "is_invoice", "page_sequence", "rotation",
     "is_visible", "rendering_provider", "provider_signature", "member_id",
     "provider_credentials", "page_subtype", "provider_specialty", "encounter_label", "tilt",
-    "quality", "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct",
+    "quality", "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct", "note_section",
 )
 
 CONTAINERS = ("charts", "pages", "manifest", "ground_truth", "runs", "users", "metrics")
@@ -455,8 +455,9 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 detail.get("confidences") if isinstance(detail, dict) else None,
                 detail.get("routing") if isinstance(detail, dict) else None,
                 q.get("is_readable"),
-                {k: q.get(k) for k in ("readability_rule", "readability_score", "readability_confidence",
-                                       "readability_review_required")},
+                {**{k: q.get(k) for k in ("readability_rule", "readability_score", "readability_confidence",
+                                          "readability_review_required")},
+                 "readability_llm": detail.get("readability_llm") if isinstance(detail, dict) else None},
             ))
         for d in chart.pages:
             name = chart.names[int(d["page_id"])]
@@ -541,7 +542,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
         # Unresolved visits write no row, so a finished stage counts even when every page
         # is unresolved.
         flags["encounter"] = has("encounter") or any(
-            key.rsplit("|", 1)[0] == "encounter_type" and (row or {}).get("status") in _DONE
+            key.rsplit("|", 1)[0] in ("encounter_type", "continuity") and (row or {}).get("status") in _DONE
             for d in pages for key, row in (d.get("stages") or {}).items()
         )
         flags["sequencing"] = has("sequencing")

@@ -11,6 +11,7 @@ from __future__ import annotations
 from common.db.backend import StoreBackend
 
 import copy
+import json
 import os
 import threading
 from datetime import datetime, timezone
@@ -48,38 +49,36 @@ def source_record_id(chart_name: str) -> str:
 
 # Seeded to match schema/schema.sql pipeline_stage (phase-1 rows).
 DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
+    {"stage_name": "rotation", "pass_no": 1, "seq": 5,
+     "label": "Rotation", "is_phase1": True},
     {"stage_name": "ocr_quality", "pass_no": 1, "seq": 10,
-     "label": "Rotation + Quality + Handwriting", "is_phase1": True},
+     "label": "Quality + Page Kind", "is_phase1": True},
     {"stage_name": "ocr_prelim", "pass_no": 1, "seq": 20,
-     "label": "Preliminary OCR (Tesseract)", "is_phase1": True},
-    {"stage_name": "blank_junk", "pass_no": 1, "seq": 30,
-     "label": "Blank/Junk/Duplicate — pass 1", "is_phase1": True},
-    {"stage_name": "ocr_final1", "pass_no": 1, "seq": 40,
-     "label": "Final OCR 1 (RapidOCR)", "is_phase1": True},
+     "label": "OCR: Tesseract", "is_phase1": True},
+    {"stage_name": "ocr_final1", "pass_no": 1, "seq": 25,
+     "label": "OCR: Docling", "is_phase1": True},
     {"stage_name": "ocr_final2", "pass_no": 1, "seq": 50,
-     "label": "Final OCR 2 (Azure DocIntel)", "is_phase1": True},
+     "label": "Azure DocIntel + Readability", "is_phase1": True},
     {"stage_name": "section_headers", "pass_no": 1, "seq": 55,
-     "label": "Section Header Match", "is_phase1": True},
+     "label": "Section Headers", "is_phase1": True},
     {"stage_name": "kv_extract", "pass_no": 1, "seq": 56,
      "label": "Key/Value Extraction", "is_phase1": True},
     {"stage_name": "blank_junk", "pass_no": 2, "seq": 60,
-     "label": "Blank/Junk/Duplicate — pass 2", "is_phase1": True},
+     "label": "Blank/Junk (one pass)", "is_phase1": True},
     {"stage_name": "member_verify", "pass_no": 1, "seq": 70,
-     "label": "Member Extraction + Verify", "is_phase1": True},
+     "label": "Member Extraction", "is_phase1": True},
     {"stage_name": "page_subtype", "pass_no": 1, "seq": 75,
-     "label": "Codable / Non Codable (TF)", "is_phase1": True},
+     "label": "Page Type + Encounter Model", "is_phase1": True},
     {"stage_name": "dos_extract", "pass_no": 1, "seq": 80,
-     "label": "Date-of-Service Extraction", "is_phase1": True},
+     "label": "Date of Service", "is_phase1": True},
+    {"stage_name": "llm_assist", "pass_no": 1, "seq": 85,
+     "label": "LLM (flagged pages)", "is_phase1": True},
     {"stage_name": "continuity", "pass_no": 1, "seq": 87,
-     "label": "Document Continuity", "is_phase1": True},
-    {"stage_name": "encounter_type", "pass_no": 1, "seq": 90,
-     "label": "Encounter Type (TF)", "is_phase1": True},
+     "label": "Continuity + Duplicates + Encounter Type", "is_phase1": True},
     {"stage_name": "page_sequencing", "pass_no": 1, "seq": 95,
      "label": "Page Sequencing", "is_phase1": True},
-    {"stage_name": "llm_assist", "pass_no": 1, "seq": 85,
-     "label": "LLM Assist (DOS + Member)", "is_phase1": True},
     {"stage_name": "imaging_final", "pass_no": 1, "seq": 100,
-     "label": "Final Values", "is_phase1": True},
+     "label": "Final + Member Decision + Chart Quality", "is_phase1": True},
 ]
 
 DONE_STATUSES = frozenset({"completed", "skipped"})
@@ -281,6 +280,14 @@ class MemoryStore(StoreBackend):
             if row:
                 row["output_path"] = output_path
                 row["updated_at"] = _now()
+
+    def set_chart_quality(self, chart_id: int, *, chart_quality: Optional[float],
+                          chart_quality_detail: Optional[dict[str, Any]]) -> None:
+        with self._lock:
+            row = self.charts.get(chart_id)
+            if row:
+                row["chart_quality"] = chart_quality
+                row["chart_quality_detail"] = chart_quality_detail
 
     def set_chart_status(
         self,
@@ -555,9 +562,14 @@ class MemoryStore(StoreBackend):
             rows = [j for j in self.jobs.values() if chart_id is None or j.get("chart_id") == chart_id]
             return [self._copy(j) for j in sorted(rows, key=lambda j: j["id"], reverse=True)[:limit]]
 
-    def insert_run_usage(self, row: dict[str, Any], columns: Sequence[str]) -> None:
+    def insert_run_usage(self, row: dict[str, Any], columns: Sequence[str],
+                         page_columns: Sequence[str] = ()) -> None:
         with self._lock:
-            self.run_usage.append({c: copy.deepcopy(row.get(c)) for c in columns})
+            kept = {c: copy.deepcopy(row.get(c)) for c in columns}
+            if page_columns:
+                kept["page_usage"] = [{c: copy.deepcopy(p.get(c)) for c in page_columns}
+                                      for p in row.get("page_usage") or []]
+            self.run_usage.append(kept)
 
     def list_run_usage_daily(self, days: int = 14) -> list[dict[str, Any]]:
         """No daily view in memory: the rows are in ``self.run_usage``."""
@@ -744,6 +756,25 @@ class MemoryStore(StoreBackend):
                 "updated_at": _now(),
             }
 
+    def set_rotation(self, *, chart_id: int, page_id: int, orientation_angle: float, tilt_angle: float,
+                     mirrored: bool, rotation_applied: bool, confidences: dict[str, float],
+                     detail: dict[str, Any]) -> None:
+        with self._lock:
+            row = self.quality.get(page_id)
+            if row is None:
+                row = self.quality[page_id] = {
+                    "chart_id": chart_id, "page_id": page_id, "printed_or_handwritten": None,
+                    "quality_tag": None, "quality_score": None, "quality_detail": {}, "input_dpi": None,
+                    "hw_method": None, "hw_confidence": None, "document_type": None,
+                    "handwritten_probability": None, "is_visible": None, "handwritten_area_pct": None,
+                    "review_required": None,
+                }
+            old = dict(row.get("quality_detail") or {})
+            old["confidences"] = {**(old.get("confidences") or {}), **confidences}
+            old["rotation"] = detail
+            row.update(orientation_angle=orientation_angle, tilt_angle=tilt_angle, mirrored=mirrored,
+                       rotation_applied=rotation_applied, quality_detail=old, updated_at=_now())
+
     def get_quality_map(self, chart_id: int) -> dict[int, dict[str, Any]]:
         with self._lock:
             return {
@@ -761,11 +792,14 @@ class MemoryStore(StoreBackend):
         review_required: Optional[bool],
         is_readable: Optional[bool] = None,
         readability: Optional[dict[str, Any]] = None,
+        quality_score: Optional[float] = None,
     ) -> None:
         with self._lock:
             row = self.quality.get(page_id)
             if row is None:
                 return
+            if quality_score is not None:
+                row["quality_score"] = quality_score
             row.update(
                 quality_tag=quality_tag,
                 quality_detail=quality_detail,
@@ -786,9 +820,9 @@ class MemoryStore(StoreBackend):
         }
 
     def non_printed_page_ids(self, chart_id: int) -> set[int]:
-        from modules.ocr.routing import judged_in_pass2
+        from modules.ocr.routing import text_unsure
 
-        return {pid for pid, row in self.get_quality_map(chart_id).items() if judged_in_pass2(row)}
+        return {pid for pid, row in self.get_quality_map(chart_id).items() if text_unsure(row)}
 
     def low_quality_page_ids(self, chart_id: int) -> set[int]:
         return {
@@ -971,6 +1005,9 @@ class MemoryStore(StoreBackend):
                         "confidence": row.get("confidence"),
                         "duplicate_of_page_id": row.get("duplicate_of_page_id"),
                         "reason": row.get("reason"),
+                        "pass_no": row.get("pass_no"),
+                        "ocr_source": row.get("ocr_source"),
+                        "duplicate_confidence": row.get("duplicate_confidence"),
                     }
             if out:
                 return out
@@ -991,6 +1028,9 @@ class MemoryStore(StoreBackend):
                     "confidence": r.get("confidence"),
                     "duplicate_of_page_id": r.get("duplicate_of_page_id"),
                     "reason": r.get("reason"),
+                    "pass_no": r.get("pass_no"),
+                    "ocr_source": r.get("ocr_source"),
+                    "duplicate_confidence": r.get("duplicate_confidence"),
                 }
                 for pid, r in best.items()
             }
@@ -1107,6 +1147,17 @@ class MemoryStore(StoreBackend):
             row = self.dos.get(page_id)
             if row is not None and row.get("chart_id") == chart_id:
                 row.update(fields, updated_at=_now())
+
+    def set_readability_llm(self, *, chart_id: int, page_id: int, value: dict[str, Any]) -> None:
+        """common.db.set_readability_llm: quality_detail.readability_llm on the page's quality row."""
+        with self._lock:
+            row = self.quality.get(page_id)
+            if row is not None:
+                detail = row.get("quality_detail") or {}
+                if isinstance(detail, str):
+                    detail = json.loads(detail or "{}")
+                row["quality_detail"] = {**detail, "readability_llm": copy.deepcopy(value)}
+                row["updated_at"] = _now()
 
     def set_member_llm_assist(self, *, chart_id: int, page_id: int, **fields: Any) -> None:
         """common.db.set_member_llm_assist: the llm_* fields on the page's member row."""

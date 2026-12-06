@@ -198,6 +198,8 @@ class PageGroundTruth(BaseModel):
     printedOrHandwritten: str | None = None
     isDuplicate: str | None = None
     handwrittenPct: str | None = None
+    # 2026-12-06: Progress Note section: Note / Additional / Signature (the note-end page).
+    noteSection: str | None = None
     # The page's last manual save (page_ground_truth_entry): who, and when (UTC ISO; the
     # UI shows IST). Read only: a save ignores them.
     reviewedBy: str | None = None
@@ -343,6 +345,8 @@ class ImagingPageResult(BaseModel):
     readabilityScore: float | None = None
     readabilityConfidence: float | None = None
     readabilityReview: bool | None = None
+    # 2026-12-06: isReadable is the LLM stage's answer (Extracted (LLM)).
+    readabilityLlm: bool | None = None
     readabilityWhy: str | None = None
     pageQualityConfidence: float | None = None
     dosFrom: str | None = None
@@ -361,6 +365,12 @@ class ImagingPageResult(BaseModel):
     continuityRelation: str | None = None  # new_document | continue
     continuityDecidedBy: str | None = None
     continuityEvidence: str | None = None
+    # 2026-12-05: a Progress Note document's Note / Additional page and its note-end page
+    # (page_continuity_results.pn_section / is_note_end); None outside Progress Notes.
+    noteSection: str | None = None  # note | additional
+    isNoteEnd: bool | None = None
+    noteEndReason: str | None = None
+    noteEndConfidence: float | None = None
     # Final values (imaging_final / <chart>_final.csv). On a page inside a
     # document these are its first page's; pageType / isCodeable / dosFrom-To
     # stay the page's own (Extracted).

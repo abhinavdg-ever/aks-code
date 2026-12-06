@@ -21,6 +21,7 @@ L1_CODEABILITY = {
     "Consent and Authorization": "non_codeable",
     "Administrative": "non_codeable",
     "Demographics": "codeable",  # 2026-12-01 (user): Codable (was Non-Codable)
+    "Growth Chart": "non_codeable",  # 2026-12-06 (user): its own family, no sub-types
 }
 
 # codability label -> page_classification.classification_category
@@ -35,6 +36,14 @@ _TAXONOMY: CanonFile[dict[str, Any]] = CanonFile(CANON_DIR / "page_taxonomy.json
 
 def label_space() -> dict[str, Any]:
     return _TAXONOMY.get()["label_space"]
+
+
+def final_only() -> dict[str, str]:
+    """Final-only path -> what Extracted classifies such a page as (2026-12-06, user): a path set in
+    Final only (Progress Note > Signature from the note end; Progress Note > Medication List and the
+    other final_placement targets from re-placement), never an Extracted answer."""
+    raw = _TAXONOMY.get().get("final_only") or {}
+    return {path: str(target) for path, target in raw.items() if path != "comment" and target}
 
 
 def version() -> str:

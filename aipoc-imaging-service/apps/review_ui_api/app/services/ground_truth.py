@@ -126,7 +126,7 @@ LABEL_COLUMNS = (
     "blank_page", "junk_page", "is_invoice", "page_sequence", "rotation",
     "is_visible", "rendering_provider", "provider_signature", "provider_credentials",
     "page_subtype", "provider_specialty", "encounter_label", "tilt", "quality",
-    "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct",
+    "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct", "note_section",
 )
 
 
@@ -195,6 +195,7 @@ def _ground_truth_from_row(row: tuple) -> PageGroundTruth:
         printedOrHandwritten=row[25] if len(row) > 25 else None,
         isDuplicate=row[26] if len(row) > 26 else None,
         handwrittenPct=row[27] if len(row) > 27 else None,
+        noteSection=row[28] if len(row) > 28 else None,
     )
 
 
@@ -214,7 +215,7 @@ _MANUAL_COLUMNS = (
     "rendering_provider", "provider_signature", "provider_credentials",
     "page_subtype", "provider_specialty",
     "encounter_label", "tilt", "quality",
-    "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct",
+    "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct", "note_section",
 )
 
 
@@ -264,6 +265,7 @@ def upsert_page_ground_truth(
         clean_label(body.printedOrHandwritten),
         clean_label(body.isDuplicate),
         clean_label(body.handwrittenPct),
+        clean_label(body.noteSection),
     )
     values = dict(zip(_MANUAL_COLUMNS, params[3:]))
     return backend.cosmos().upsert_page_ground_truth(chart, body.pageNumber, params[2], values, user_id)
@@ -332,6 +334,7 @@ def _ground_truth_from_labels(
         printedOrHandwritten=get("printed_or_handwritten"),
         isDuplicate=get("is_duplicate"),
         handwrittenPct=get("handwritten_pct"),
+        noteSection=get("note_section"),
     )
 
 

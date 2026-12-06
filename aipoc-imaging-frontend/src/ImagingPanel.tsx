@@ -815,6 +815,7 @@ function storedGroundTruth(gt: PageGroundTruth | null | undefined): Record<strin
     mirrored: (gt?.mirrored ?? "").trim(),
     handwriting: (gt?.printedOrHandwritten ?? "").trim(),
     duplicate: (gt?.isDuplicate ?? "").trim(),
+    note_section: (gt?.noteSection ?? "").trim(),
     dos_from: (gt?.dosFrom ?? "").trim(),
     dos_to: (gt?.dosTo ?? "").trim(),
     blank_junk: blankJunkLabel(gt),
@@ -855,6 +856,7 @@ function groundTruthBody(
     mirrored: cleanGt(values.mirrored),
     printedOrHandwritten: cleanGt(values.handwriting),
     isDuplicate: cleanGt(values.duplicate),
+    noteSection: cleanGt(values.note_section),
     rotation: cleanGt((values.orientation ?? "").replace(/°$/, "")),
     // Page type ground truth is stored in Encounter Type (what accuracy reads).
     encounterType: pageType,
@@ -916,6 +918,7 @@ const PERSISTED_GT = new Set([
   "duplicate",
   "visibility",
   "handwritten_area",
+  "note_section",
 ]);
 
 const UNCOMPARED = new Set(["", "na", "n/a", "not found", "not available", "yet to process", "skipped"]);
@@ -2051,6 +2054,18 @@ function duplicateShown(value: string): string {
   return duplicateSide(value) === "no" ? NOT_FOUND : value;
 }
 
+/** Progress Note section choices (2026-12-06, Overview step 11): Signature = the note-end page. */
+const NOTE_SECTION_CHOICES = ["Note", "Additional", "Signature"];
+
+/** The page's Progress Note section tag: Note / Additional, Signature for the note-end page; Not
+ * Applicable outside a Progress Note document. */
+export function noteSectionLabel(page: Pick<ImagingPageResult, "noteSection" | "isNoteEnd">): string {
+  const section = (page.noteSection ?? "").trim().toLowerCase();
+  if (!section) return "Not Applicable";
+  if (page.isNoteEnd) return "Signature";
+  return section === "additional" ? "Additional" : "Note";
+}
+
 function sameValue(
   value: string,
   confidence: string,
@@ -2718,6 +2733,18 @@ function PageDetails({
             processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.subtype, pageTypeKnown),
             l2Of: "page_type",
           },
+          // 2026-12-06 (Overview step 11): Note / Additional / Signature (the note-end page) in a
+          // Progress Note document; the reviewer's answer is the note-end ground truth.
+          sameValue(noteSectionLabel(page), page.isNoteEnd ? fmtConfidence(page.noteEndConfidence, true) : "", {
+            id: "note_section",
+            label: "Note Section",
+            choices: NOTE_SECTION_CHOICES,
+            compare: (truth: string) => {
+              const expected = truth.trim().toLowerCase();
+              if (!expected || !page.noteSection) return null;
+              return expected === noteSectionLabel(page).toLowerCase() ? "match" : "mismatch";
+            },
+          }),
           {
             ...sameValue(fmtSpecialty(page.specialty, pageParts.family, pageTypeKnown), fmtConfidence(finalOr(page, "specialty", page.specialtyConfidence), pageTypeKnown && SPECIALTY_FAMILIES.has((finalParts.family ?? "").trim().toLowerCase())), {
               id: "specialty",
@@ -2927,9 +2954,10 @@ function MemberDecisionGroundTruth({ folderId, decision }: { folderId: string; d
   );
 }
 
-type RejectionTab = "member" | "quality" | "service";
+type RejectionTab = "member" | "quality" | "service" | "duplicate";
 
-/** Rejection Rules (2026-11-01, user): Member Verification, Image Quality, Service Date. */
+/** Rejection Rules (2026-11-01, user): Member Verification, Image Quality, Service Date,
+ * Duplicates (2026-12-05, user). */
 function RejectionRules({
   member,
   pages,
@@ -2944,10 +2972,12 @@ function RejectionRules({
   const [tab, setTab] = useState<RejectionTab>("member");
   const quality = imageQualityRows(pages);
   const service = serviceDateReview(pages, manifest);
+  const duplicates = duplicateRows(pages);
   const tabs: [RejectionTab, string][] = [
     ["member", "Member Verification"],
     ["quality", `Image Quality (${quality.length})`],
     ["service", `Service Date${service.verdict === "in" || service.verdict === "no_window" ? "" : " ⚠"}`],
+    ["duplicate", `Duplicates (${duplicates.filter((r) => r.kind === "duplicate").length})`],
   ];
   return (
     <div className="rejection-rules">
@@ -2962,6 +2992,7 @@ function RejectionRules({
       {tab === "member" ? member : null}
       {tab === "quality" ? <ImageQualityTable rows={quality} processed={Boolean(sections.quality ?? sections.hw)} /> : null}
       {tab === "service" ? <ServiceDateTable review={service} processed={Boolean(sections.dos)} /> : null}
+      {tab === "duplicate" ? <DuplicateTable rows={duplicates} processed={Boolean(sections.junk)} /> : null}
     </div>
   );
 }
@@ -2981,13 +3012,15 @@ function notReadableReason(page: ImagingPageResult): string {
   const rate = page.ocrMatchRate;
   switch ((page.readabilityRule ?? "").toUpperCase()) {
     case "R1":
-      return `Text match ${rate == null ? "under 50%" : `${Math.round(rate * 100)}%`} across OCR (< 50%)`;
+      return `Text match ${rate == null ? "under 25%" : `${Math.round(rate * 100)}%`} across OCR (< 25%)`;
     case "R3":
       return "Not visible (page-tag model), little text";
     case "R4":
-      return "Text is gibberish";
+      return "Text is gibberish (over 60%)";
     case "R5":
       return "Blurred / faint image";
+    case "E1":
+      return "Text cut at the page edge";
     default:
       return "Not readable";
   }
@@ -3051,6 +3084,75 @@ function ImageQualityTable({ rows, processed }: { rows: QualityRow[]; processed:
               <td>{fmtReadability(page)}</td>
               <td>{page.ocrMatchRate == null ? NOT_FOUND : `${Math.round(page.ocrMatchRate * 100)}%`}</td>
               <td>{reasons.join(", ")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+type DuplicateRow = {
+  page: ImagingPageResult;
+  original: ImagingPageResult | null;
+  originalName: string;
+  /** duplicate: the blank / junk stage marked it a duplicate (Blank / Junk "No", values from the
+   * original); copy: a 100% text match a hard block kept as its own Main page ("Copy of N"). */
+  kind: "duplicate" | "copy";
+};
+
+/** Duplicates in Rejection Rules (2026-12-05, user: "show pages and which it is duplicate of"):
+ * every page the blank / junk stage marked a duplicate, with its original, then the "Copy of N"
+ * pages (same text, kept by a hard block). Display only: the verdicts are the pipeline's
+ * (modules/blank_junk/dup_rules.py). */
+export function duplicateRows(pages: ImagingPageResult[]): DuplicateRow[] {
+  const byName = new Map(pages.map((page) => [page.fileName.trim().toLowerCase(), page]));
+  const rows: DuplicateRow[] = [];
+  for (const page of [...pages].sort((a, b) => a.pageNumber - b.pageNumber)) {
+    const kind = page.isDuplicate === true ? "duplicate" : page.isDuplicateContent === true ? "copy" : null;
+    if (!kind) continue;
+    const originalName = (page.duplicateOf ?? "").trim();
+    rows.push({ page, original: byName.get(originalName.toLowerCase()) ?? null, originalName, kind });
+  }
+  return rows.sort((a, b) => (a.kind === b.kind ? a.page.pageNumber - b.page.pageNumber : a.kind === "duplicate" ? -1 : 1));
+}
+
+function DuplicateTable({ rows, processed }: { rows: DuplicateRow[]; processed: boolean }) {
+  if (!processed) return <div className="ocr-empty">{YET_TO_PROCESS}</div>;
+  if (rows.length === 0) return <div className="ocr-empty">No page is a duplicate of another.</div>;
+  const dups = rows.filter((r) => r.kind === "duplicate");
+  const copies = rows.filter((r) => r.kind === "copy");
+  return (
+    <div className="member-rejection">
+      <p className="rejection-note">
+        Duplicate pages: <strong>{dups.length}</strong>
+        {dups.length ? ` (${pageList(dups.map((r) => r.page.pageNumber))})` : ""}
+        {copies.length ? (
+          <>; same text kept as its own page (Copy of): <strong>{copies.length}</strong> ({pageList(copies.map((r) => r.page.pageNumber))})</>
+        ) : null}
+        .
+      </p>
+      <table className="imaging-summary-table imaging-rejection-table">
+        <thead>
+          <tr>
+            <th scope="col">Page</th>
+            <th scope="col">Duplicate of</th>
+            <th scope="col">Text match</th>
+            <th scope="col">Verdict</th>
+            <th scope="col">Page type (original)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ page, original, originalName, kind }) => (
+            <tr key={`${page.pageNumber}-${page.fileName}`}>
+              <td>{page.pageNumber}</td>
+              <td>
+                {original ? `Page ${original.pageNumber}` : originalName || NOT_FOUND}
+                {original ? <span className="member-rejection-role"> ({original.fileName})</span> : null}
+              </td>
+              <td>{page.duplicateConfidence == null ? NOT_FOUND : `${Math.round(page.duplicateConfidence * 100)}%`}</td>
+              <td>{kind === "duplicate" ? "Duplicate (values from the original)" : "Copy of: kept as its own page (a hard block)"}</td>
+              <td>{(original && (original.finalPageType || original.pageType)) || NOT_FOUND}</td>
             </tr>
           ))}
         </tbody>

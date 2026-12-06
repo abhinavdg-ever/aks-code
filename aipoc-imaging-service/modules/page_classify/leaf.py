@@ -226,6 +226,27 @@ def model_side(text: str, k: int, per_l1: int) -> ModelSide:
     return ModelSide()
 
 
+def without_final_only(model: ModelSide, final_only: dict[str, str]) -> ModelSide:
+    """The model side with every Final-only class counted for the path its pages are classified as
+    (2026-12-06, user): a model trained before Progress Note > Medication List (and Signature ...)
+    became Final-only still has those classes; their probability and rank go to Medication Record >
+    Medication List (or, for a family target such as Lab Report, to that family's node, which the
+    decision expands to the family's leaves)."""
+    if not final_only or not model.candidates and not model.probs:
+        return model
+    probs: dict[str, float] = {}
+    for path, p in model.probs.items():
+        target = final_only.get(path, path)
+        probs[target] = probs.get(target, 0.0) + p
+    best: dict[str, float] = {}
+    for c in model.candidates:
+        target = final_only.get(c["path"], c["path"])
+        best[target] = max(best.get(target, 0.0), float(c["score"]))
+    cands = [{"path": path, "score": score} for path, score in best.items()]
+    trained = {leaf: final_only.get(cls, cls) for leaf, cls in model.trained_as.items() if leaf not in final_only}
+    return ModelSide(model.source, cands, probs, model.specialty, trained_as=trained)
+
+
 # --- The decision -------------------------------------------------------------------------------------
 
 
@@ -568,8 +589,9 @@ def predict(text: str, headings: tuple[str, ...] = ()) -> Optional[page_result.P
     if not (text or "").strip():
         return None
     settings = leaf_canon.canon().settings
-    leaves = taxonomy_leaves()
-    model = model_side(text, int(settings["top_k"]), int(settings["per_l1"]))
+    final_only = tax.final_only()
+    leaves = {path: parts for path, parts in taxonomy_leaves().items() if path not in final_only}
+    model = without_final_only(model_side(text, int(settings["top_k"]), int(settings["per_l1"])), final_only)
     kw = leaf_canon.score_leaves(leaves, text, headings)
     top = max(model.candidates, key=lambda c: c["score"], default=None)
     fired = priority.decide(text, tuple(headings), model.probs if model.source != NO_MODEL else {},

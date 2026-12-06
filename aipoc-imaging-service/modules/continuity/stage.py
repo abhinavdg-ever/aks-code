@@ -40,12 +40,15 @@ from common.db import (
     get_quality_map,
     page_type,
     revise_blank_junk_final,
+    delete_encounter,
     upsert_continuity,
+    upsert_encounter,
 )
 from common.config import staging_dir
 from common.db.paths import imaging_csv, write_csv
 from apps.worker.stages._support import (
-    INVOICE_DECIDED_BY, best_page_text, blank_junk_weights, mark_completed, pass1_ruled_out, pass2_undone_ids, stage_run,
+    INVOICE_DECIDED_BY, best_page_text, blank_junk_weights, mark_completed, stage_run,
+    unwrap_ocr_content,
 )
 from modules.blank_junk.method import text_is_visual
 from modules.blank_junk.stage import SHORT_MARK
@@ -56,7 +59,7 @@ from modules.continuity.engine import (
     text_lines,
     trust_points,
 )
-from modules.continuity import duplicates
+from modules.continuity import dup_check, duplicates, encounter, pn_sections
 from modules.continuity.layout import load_pages, page_layout
 from modules.extraction.dos.extract import TIER_RANK
 from modules.extraction.member_id.id_types import guess_id_type
@@ -97,6 +100,11 @@ CONTINUITY_COLS = [
     "evidence",
     "score",
     "review_required",
+    # 2026-12-05 (user): a Progress Note document's Note / Additional pages and its note-end page.
+    "note_section",
+    "note_end",
+    "note_end_reason",
+    "note_end_confidence",
 ]
 
 
@@ -236,7 +244,10 @@ def _pairs_view(inputs: list[PageInput], rows: list[dict[str, Any]],
         from modules.continuity.ml import text_model
 
         keys = consecutive + back
-        scored = text_model.score([(inputs[a].text or "", inputs[b].text or "") for a, b in keys]) if keys else None
+        from modules.continuity.engine import pair_view
+
+        views = [pair_view(inputs[a], inputs[b]) for a, b in keys]
+        scored = text_model.score([(va.text or "", vb.text or "") for va, vb in views]) if keys else None
         if scored:
             text_probs = dict(zip(keys, scored))
     except Exception as exc:  # noqa: BLE001
@@ -419,11 +430,12 @@ def _pair_rows(pairs: list[dict[str, Any]], rows_by_name: dict[str, dict[str, An
 def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any,
                   model_pairs: Optional[dict[tuple[int, int], dict[str, Any]]] = None,
                   model_check: Optional[dict[str, Any]] = None,
-                  short_checks: Optional[dict[str, dict[str, Any]]] = None) -> str:
+                  short_checks: Optional[dict[str, dict[str, Any]]] = None,
+                  extras: Optional[dict[str, Any]] = None) -> str:
     """``continuity.json``, the one continuity output (2026-12-05, user: "write like the blank junk ..
     just one output"): header, about, one summary row per neighbouring pair (every check as points /
     weight, the break score, the model, the text model, the short-page check, the result), the
-    documents, and the clue model's status. The encounter stage appends "encounters"."""
+    documents, the clue model's status and (2026-12-06) each document's encounter type ("encounters")."""
     documents: dict[int, dict[str, Any]] = {}
     for item, row in zip(inputs, rows):
         number = row["document_seq"]
@@ -434,6 +446,13 @@ def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str,
             "document": number, "kind": "Junk" if junk else "Document", "page_type": row["final_page_type"],
             "dos": "Skipped" if junk else row["final_dos_from"], "pages": []})
         doc["pages"].append(item.page_name)
+        if row.get("pn_section"):
+            # 2026-12-05 (user): a Progress Note's Note / Additional pages and its note-end page.
+            doc.setdefault("note_pages" if row["pn_section"] == pn_sections.NOTE else "additional_pages",
+                           []).append(item.page_name)
+            if row.get("is_note_end"):
+                doc["note_end"] = {"page": item.page_name, "reason": row.get("note_end_reason"),
+                                   "confidence": row.get("note_end_confidence")}
     pairs = _pairs_view(inputs, rows, model_pairs)
     numbers = {i.page_name: i.page_number for i in inputs}
     for pair in pairs:
@@ -450,6 +469,7 @@ def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str,
         "chart_name": chart_name,
         "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "documents": list(documents.values()),
+        **(extras or {}),
     }
     if model_check is not None:
         body["model"] = {k: model_check.get(k) for k in ("mode", "ran", "reason", "points", "disagreements",
@@ -973,6 +993,27 @@ def _rewrite_junk_csv(conn: Any, chart_id: int, chart_name: str) -> None:
     _rewrite_csv(conn, chart_id, chart_name)
 
 
+def _engine_views(json2: Optional[dict[str, Any]], json1: Optional[dict[str, Any]], raw2: Optional[str],
+                  raw1: Optional[str], prelim: Optional[str], quality_row: Optional[dict[str, Any]],
+                  staged_sections: list[dict[str, Any]]) -> dict[str, tuple[str, list[Any], list[dict[str, Any]]]]:
+    """2026-12-06 (user; the same-engine rule): the page as each engine read it -- text, positioned
+    lines and section headers -- for comparing it with another page on one engine
+    (engine.pair_view). Tesseract only where the page may use it (common.db.page_blocks_prelim)."""
+    from common.db import page_blocks_prelim
+    from modules.continuity.layout import lines_from_final1, lines_from_final2, section_headers
+
+    out: dict[str, tuple[str, list[Any], list[dict[str, Any]]]] = {}
+    for engine, raw, doc, read in (("azuredocintel", raw2, json2, lines_from_final2),
+                                   ("docling", raw1, json1, lines_from_final1)):
+        text = unwrap_ocr_content(raw)
+        if text.strip():
+            lines = read(doc) if doc else []
+            out[engine] = (text, lines or text_lines(text), section_headers(doc) + staged_sections)
+    if (prelim or "").strip() and not page_blocks_prelim(quality_row):
+        out["tesseract"] = (prelim.strip(), text_lines(prelim.strip()), list(staged_sections))
+    return out
+
+
 def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
                  post_llm: bool = True) -> dict[str, Any]:
     """Every page as the engine reads it, and what the stage needs beside it. ``post_llm``: the DOS
@@ -988,10 +1029,6 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
         dos = get_dos_map(conn, chart_id)
         signatures = get_provider_signature_map(conn, chart_id) if post_llm else {}
         details = get_additional_page_details_map(conn, chart_id)
-        # Pages pass 1 settled are read as before Final OCR 1 ran on them (2026-10-22):
-        # their Tesseract text, no Final layout -- that OCR changes nothing downstream.
-        # U1 (2026-11-29, user): a signed page pass 2 undid is read like any other page.
-        settled = pass1_ruled_out(conn, chart_id) - pass2_undone_ids(conn, chart_id)
 
     # 2026-12-05 (user): "continuity to take post llm inputs only" -- the date of service and the
     # provider signature as LLM assist left them (Extracted (LLM assist)), when it ran on the page.
@@ -1023,19 +1060,22 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
         final = bj.get(page_id)
         kind = _kind(final)
         staged = staging.page(name) if staging else None
-        pass1_only = page_id in settled
         own_texts[page_id] = "" if kind == "blank" else best_page_text(
-            final2=None if pass1_only else final2.get(page_id),
-            final1=None if pass1_only else final1.get(page_id),
+            final2=final2.get(page_id),
+            final1=final1.get(page_id),
             prelim=prelim.get(page_id),
             quality_row=quality.get(page_id),
         )
         text = "" if kind in ("blank", "duplicate") else own_texts[page_id]
         lines, headers, source = (
-            ([], [], "") if pass1_only else page_layout(json2.get(name), json1.get(name))
+            page_layout(json2.get(name), json1.get(name))
         )
         lines = lines or text_lines(text)
         sources[page_id] = source or "text"
+        staged_sections = _staged_sections(staged)
+        by_engine = {} if kind in ("blank", "duplicate") else _engine_views(
+            json2.get(name), json1.get(name), final2.get(page_id), final1.get(page_id),
+            prelim.get(page_id), quality.get(page_id), staged_sections)
         page_dos = dos.get(page_id) or {}
         dos_from = _iso(page_dos.get("date_of_service_from"))
         kind_row = classification.get(page_id) or {}
@@ -1047,7 +1087,7 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
                 page_number=page.get("page_number"),
                 text=text,
                 lines=lines,
-                section_headers=headers + _staged_sections(staged),
+                section_headers=headers + staged_sections,
                 # Pages are compared on their family (L1) and full type path.
                 page_type=page_result.family_of(kind_row),
                 page_subtype=kind_row.get("page_subtype") or "",
@@ -1077,6 +1117,8 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
                     (final or {}).get("duplicate_of_page_id") or _carried_original(final)
                 ) if kind == "duplicate" else None,
                 visual=kind == "main" and text_is_visual(page_type(quality.get(page_id)), text),
+                by_engine=by_engine,
+                engine={"final2": "azuredocintel", "final1": "docling"}.get(source, ""),
             )
         )
 
@@ -1092,19 +1134,90 @@ def preview(chart_id: int, chart_name: str, pages: list[dict[str, Any]]) -> dict
     inputs, rules = built["inputs"], built["rules"]
     rows = assign(inputs, rules)
     rows, _summary = _continuity_ml(chart_name, inputs, rows, rules, built["classification"])
-    return {item.page_id: {"document_seq": row.get("document_seq"), "position": row.get("position")}
+    # 2026-12-05 (user): the note-end page of each Progress Note document (LLM assist's P2).
+    pn_sections.apply(rows, inputs, rules.progress_note_families)
+    return {item.page_id: {"document_seq": row.get("document_seq"), "position": row.get("position"),
+                           "pn_section": row.get("pn_section"), "is_note_end": bool(row.get("is_note_end"))}
             for item, row in zip(inputs, rows) if row.get("document_seq") is not None}
+
+
+ENCOUNTER_COLS = ["chart_name", "page_name", "page_number", "document", "encounter_type", "confidence",
+                  "decided_by", "reason", "model_class", "model_p"]
+
+
+def decide_encounters(inputs: list[PageInput], rows: list[dict[str, Any]], classification: dict[Any, dict[str, Any]],
+                      signed: dict[int, bool], families: Any = None) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]]]:
+    """2026-12-06 (user; Overview stage 10): each document's encounter type from its pages' encounter-model
+    answers (modules/continuity/encounter.py). Returns ({page_id: decision + encounter_seq}, the staged
+    list, one entry per document). Blank, junk and duplicate pages belong to no document: no decision."""
+    from modules.imaging_final.stage import _final_page
+    from modules.page_classify import result as page_result
+    from modules.page_classify.arbitration import agree_document_type
+
+    cfg = encounter.canon()
+    by_document: dict[Any, list[tuple[PageInput, dict[str, Any]]]] = {}
+    for item, row in zip(inputs, rows):
+        if row.get("document_seq") is not None and item.kind == "main" and row.get("segment_kind", "main") == "main":
+            by_document.setdefault(row["document_seq"], []).append((item, row))
+    out: dict[int, dict[str, Any]] = {}
+    staged: list[dict[str, Any]] = []
+    for seq, members in sorted(by_document.items(), key=lambda kv: kv[0]):
+        finals = [_final_page(item.page_id, classification.get(item.page_id) or {}, row, text=item.text,
+                              signed=bool(signed.get(item.page_id))) for item, row in members]
+        family, _basis = agree_document_type(finals)
+        pages = [{"page_id": item.page_id, "page_number": item.page_number,
+                  "names": list(page_result.names_of(classification.get(item.page_id) or {})),
+                  "model": encounter.model_answer(page_result.stored(classification.get(item.page_id) or {})),
+                  "votes": row.get("pn_section") != pn_sections.ADDITIONAL}
+                 for item, row in members]
+        decision = encounter.decide(pages, family, cfg)
+        for page in pages:
+            out[page["page_id"]] = {**decision, "encounter_seq": seq}
+        staged.append({"seq": seq, "document": seq, "page_family": family,
+                       "pages": [item.page_name for item, _row in members], **decision})
+    return out, staged
+
+
+def _write_encounters(conn: Any, chart_id: int, chart_name: str, inputs: list[PageInput],
+                      decisions: dict[int, dict[str, Any]], classification: dict[Any, dict[str, Any]]) -> str:
+    """encounter_type_results for every page of a document (rows of other pages removed) and
+    ``imaging/<chart>_encounter.csv``."""
+    from modules.page_classify import result as page_result
+
+    csv_rows = []
+    for item in inputs:
+        d = decisions.get(item.page_id)
+        if d is None:
+            continue
+        upsert_encounter(conn, chart_id=chart_id, page_id=item.page_id, encounter_type=d["encounter_type"],
+                         confidence=float(d["confidence"]), encounter_seq=d["encounter_seq"],
+                         decided_by=d["decided_by"], reason=d["reason"], conflict=False,
+                         contenders=d.get("contenders") or ())
+        answer = encounter.model_answer(page_result.stored(classification.get(item.page_id) or {})) or {}
+        csv_rows.append({"chart_name": chart_name, "page_name": item.page_name, "page_number": item.page_number,
+                         "document": d["encounter_seq"], "encounter_type": d["encounter_type"],
+                         "confidence": d["confidence"], "decided_by": d["decided_by"], "reason": d["reason"],
+                         "model_class": answer.get("class") or "", "model_p": answer.get("p") or ""})
+    delete_encounter(conn, chart_id, [item.page_id for item in inputs if item.page_id not in decisions])
+    return str(write_csv(imaging_csv(chart_name, "encounter"), ENCOUNTER_COLS, csv_rows))
 
 
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
+        check_duplicates = dup_check.enabled()
+        if check_duplicates:
+            # 2026-12-05 (user): duplicates are found after continuity; an earlier run's verdicts
+            # (blank_junk_classification pass 3) are dropped first, so every Main page is grouped.
+            with connect() as conn:
+                dup_check.clear(conn, chart_id, [page["id"] for page in ctx.pages])
         built = build_inputs(chart_id, ctx.chart_name, ctx.pages)
         inputs, bj, classification = built["inputs"], built["bj"], built["classification"]
         own_texts, rules, sources = built["own_texts"], built["rules"], built["sources"]
         rows = assign(inputs, rules)
-        # 2026-11-11 (user): two Progress Note pages whose documents' Final DOS differ are never
-        # duplicates (Duplicate_Logic.md block 1).
-        rows = _review_duplicates(chart_id, ctx.chart_name, inputs, rows, own_texts, bj, rules)
+        if not check_duplicates:
+            # DUPLICATE_CHECK_AT=blank_junk (2026-11-11, user): two Progress Note pages whose
+            # documents' Final DOS differ are never duplicates (Duplicate_Logic.md block 1).
+            rows = _review_duplicates(chart_id, ctx.chart_name, inputs, rows, own_texts, bj, rules)
         # The short page contained in a nearby page is junked in blank / junk pass 2 since
         # 2026-11-03 (user); continuity reads it as any junk page.
         # 2026-11-06 (user): a junk page inside a Progress Note that is not a short page is Main.
@@ -1114,9 +1227,28 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                                 classification)
         # The clue model decides every meeting point the rules scored (the hybrid, the one mode since 2026-12-05).
         rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
+        duplicate_summary: Optional[dict[str, Any]] = None
+        if check_duplicates:
+            # 2026-12-05 (user): the duplicate check, once the documents exist. A duplicate joins its
+            # original's document: the documents are assigned again when any was found.
+            with connect() as conn:
+                bj_now = get_blank_junk_final(conn, chart_id)
+            duplicate_summary = dup_check.run(chart_id, ctx.chart_name, ctx.pages, inputs, rows, bj_now,
+                                              families=rules.progress_note_families)
+            if duplicate_summary["duplicates"]:
+                rows = assign(inputs, rules)
+                rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
+        # 2026-12-05 (user): Progress Note documents -- Note / Additional pages and the note-end page.
+        pn_summary = pn_sections.apply(rows, inputs, rules.progress_note_families)
+        # 2026-12-06 (user): each document's encounter type, from the page-type stage's model answers.
+        with connect() as conn:
+            signed = {pid: bool(r.get("signature_present")) for pid, r in get_provider_signature_map(conn, chart_id).items()}
+        encounters, staged_encounters = decide_encounters(inputs, rows, classification, signed)
         model_pairs = ml_summary.pop("_pairs", None)
         model_check = ml_summary.pop("_model_check", None)
-        scores_file = _write_scores(ctx.chart_name, inputs, rows, rules, model_pairs, model_check, short_checks)
+        scores_file = _write_scores(ctx.chart_name, inputs, rows, rules, model_pairs, model_check, short_checks,
+                                    extras={"progress_notes": pn_summary["documents"], "encounters": staged_encounters,
+                                            **({"duplicate_check": duplicate_summary} if duplicate_summary else {})})
 
         csv_rows: list[dict[str, Any]] = []
         documents = junk_segments = 0
@@ -1171,8 +1303,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         "evidence": row["evidence"],
                         "score": "" if row.get("score") is None else row["score"],
                         "review_required": "y" if row.get("review_required") else ("n" if row["relation"] else ""),
+                        "note_section": {"note": "Note", "additional": "Additional"}.get(row.get("pn_section") or "", ""),
+                        "note_end": "y" if row.get("is_note_end") else "",
+                        "note_end_reason": row.get("note_end_reason") or "",
+                        "note_end_confidence": "" if row.get("note_end_confidence") is None else row["note_end_confidence"],
                     }
                 )
+
+            encounter_csv = _write_encounters(conn, chart_id, ctx.chart_name, inputs, encounters, classification)
 
         path = write_csv(imaging_csv(ctx.chart_name, "continuity"), CONTINUITY_COLS, csv_rows)
         logger.info(
@@ -1186,6 +1324,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             "continuity_json": scores_file,
             "documents": documents,
             "junk_segments": junk_segments,
+            "progress_notes": len(pn_summary["documents"]),
+            "encounters": len(staged_encounters),
+            "encounter_csv": encounter_csv,
+            "duplicate_check": duplicate_summary,
             "pages_done": ctx.done,
             "skipped": ctx.skipped,
         }

@@ -27,6 +27,7 @@ from app.core.schemas import (
     PageSummary,
     with_service_window,
 )
+from app.services import extracted_mode
 from app.services.chart_run_batch import with_run_batch_default
 from app.services.imaging_overlays import (
     compose_page_type,
@@ -63,6 +64,7 @@ CHART_STATUS_TO_OCR: dict[str, str] = {
     # v6 packed the stage name into status. Kept so a database that has not run
     # migration 002 yet still renders sensibly.
     "ocr_prelim": "IN_PROGRESS",
+    "rotation": "IN_PROGRESS",
     "ocr_quality": "IN_PROGRESS",
     "blank_junk": "IMAGING_IN_PROGRESS",
     "ocr_final1": "IN_PROGRESS",
@@ -136,7 +138,8 @@ _ENCOUNTER_DISPLAY = {
     "not_applicable": "",  # 2026-11-02 (user): not a visit document -> blank
 }
 
-_BLANK_JUNK_SKIPS = {"blank_junk_pass1", "blank_junk", "blank_junk_pass2"}
+# "no_ink" (2026-12-06): a page with no ink, not sent to Doc Intel (core-pipeline routing row 0).
+_BLANK_JUNK_SKIPS = {"blank_junk_pass1", "blank_junk", "blank_junk_pass2", "no_ink"}
 
 
 def _fmt_date(value: Any) -> str | None:
@@ -460,6 +463,22 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                         if isinstance(v2.get(key), (int, float, str)) and str(v2.get(key)).strip():
                             fields[name] = float(v2[key])
                     fields["readabilityReview"] = bool(v2.get("readability_review_required"))
+                # 2026-12-06 (user; Overview step 11): the LLM stage's readability answer is the page's
+                # Extracted (LLM), shown as Extracted unless the browser picked No LLM. Its review mark
+                # is stored only, never shown.
+                answer = v2.get("readability_llm") if isinstance(v2, dict) else None
+                if isinstance(answer, str):
+                    try:
+                        answer = json.loads(answer)
+                    except ValueError:
+                        answer = None
+                if (extracted_mode.llm() and isinstance(answer, dict) and answer.get("method") == "llm"
+                        and isinstance(answer.get("is_readable"), bool)):
+                    fields["isReadable"] = answer["is_readable"]
+                    fields["readabilityWhy"] = str(answer.get("cause") or answer.get("reason") or "")
+                    if isinstance(answer.get("confidence"), (int, float)):
+                        fields["readabilityConfidence"] = float(answer["confidence"])
+                    fields["readabilityLlm"] = True
                 if isinstance(measured, dict) and measured:
                     fields["measuredConfidences"] = {
                         k: float(v) for k, v in measured.items() if isinstance(v, (int, float))
@@ -608,6 +627,12 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields["continuityRelation"] = k.get("relation")
                     fields["continuityDecidedBy"] = k.get("decided_by")
                     fields["continuityEvidence"] = k.get("evidence")
+                    fields["noteSection"] = k.get("pn_section")
+                    fields["isNoteEnd"] = bool(k.get("is_note_end")) if k.get("pn_section") else None
+                    fields["noteEndReason"] = k.get("note_end_reason")
+                    fields["noteEndConfidence"] = (
+                        float(k["note_end_confidence"]) if k.get("note_end_confidence") is not None else None
+                    )
                     fields["continuityConfidence"] = (
                         float(k["confidence"]) if k.get("confidence") is not None else None
                     )

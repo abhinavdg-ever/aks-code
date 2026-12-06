@@ -105,10 +105,9 @@ ROTATION_CORRECTION_ENABLED = (
     os.environ.get("ROTATION_CORRECTION_ENABLED") or "true"
 ).strip().casefold() in {"1", "true", "yes", "on"}
 
-# Largest measured tilt, in degrees either way, that is applied to the saved
-# page. A larger reading is still stored in tilt_angle but not applied: real
-# scans are rarely more than a few degrees off, so a bigger number is far more
-# likely a misread (a stamp, a diagonal rule) than a crooked page.
+# Largest tilt, in degrees either way, applied to the saved page. A larger reading is
+# stored in tilt_angle as measured and the page is straightened by this much only
+# (2026-12-06, user: capped, not skipped; was: recorded, not applied).
 MAX_TILT_TO_APPLY = float(os.environ.get("MAX_TILT_TO_APPLY") or "5.0")
 
 
@@ -219,19 +218,30 @@ STAGING_DEBUG = _flag("STAGING_DEBUG", False)
 # modules/member/engine.py.
 MEMBER_NER_ENABLED = _flag("MEMBER_NER_ENABLED", True)
 
-# 2026-11-23 (user): the LLM judge for short pages in blank / junk pass 2 (modules/blank_junk/
-# llm_judge.py). Off by default; Azure OpenAI in the client's tenant only. Tokens go to run_usage.
-BLANK_JUNK_LLM = _flag("BLANK_JUNK_LLM", False)
-# 2026-12-05 (user): LLM modes. LLM_ENABLED is the master switch (false: no module calls the LLM);
-# each module has its own: BLANK_JUNK_LLM (above, the short-page judge in blank / junk pass 2),
-# LLM_DOS, LLM_MEMBER and LLM_PROVIDER (the LLM assist stage, modules/llm_assist: Extracted (LLM assist) before
-# Final). A module calls only when the master and its own switch are on and Azure OpenAI is set.
-# LLM_ASSIST_INPUT: both (OCR text + image) | image | text.
+# 2026-12-06 (user; Imaging Pipeline Overview stage 9): the one LLM stage (modules/llm_assist). Each
+# stage flags only its very bad, unsure pages (staging/llm_flags.json); the LLM stage asks each
+# flagged page once, with every flagged question whose switch is on. LLM_ENABLED is the master;
+# then LLM_READABILITY (Q1), BLANK_JUNK_LLM (B1 / B2), LLM_DOS (D1-D5), LLM_MEMBER (M1-M3) and
+# LLM_PROVIDER (P1-P4). A switched-off flag stays Extracted and is listed for review (data only).
+# LLM_BUDGET_PCT: at most this share of a chart's pages go (worst confidence first); 0 sends none.
 LLM_ENABLED = _flag("LLM_ENABLED", True)
+LLM_READABILITY = _flag("LLM_READABILITY", True)
+BLANK_JUNK_LLM = _flag("BLANK_JUNK_LLM", False)
 LLM_DOS = _flag("LLM_DOS", True)
 LLM_MEMBER = _flag("LLM_MEMBER", True)
 LLM_PROVIDER = _flag("LLM_PROVIDER", True)
-LLM_ASSIST_INPUT = (os.environ.get("LLM_ASSIST_INPUT") or "both").strip().lower()
+# 2026-12-06 (user; Overview stage 2): the rotation LLM, asked in the rotation stage for R1 pages
+# (the readers disagree and the reading check is weak); its turn is final. Not in LLM_BUDGET_PCT.
+LLM_ROTATION = _flag("LLM_ROTATION", True)
+try:
+    LLM_BUDGET_PCT = max(0.0, min(100.0, float(os.environ.get("LLM_BUDGET_PCT") or 25)))
+except ValueError:
+    LLM_BUDGET_PCT = 25.0
+# 2026-12-05 (user): where duplicate pages are found. continuity (default): once, after continuity
+# has grouped the documents (modules/continuity/dup_check.py; the date-of-service block uses the
+# documents' Final DOS directly); blank_junk: the old way, in blank / junk pass 1 (exact copies
+# within 3 pages) and pass 2 (every rule), continuity applying the date-of-service block after.
+DUPLICATE_CHECK_AT = (os.environ.get("DUPLICATE_CHECK_AT") or "continuity").strip().lower()
 AZURE_OPENAI_ENDPOINT = (os.environ.get("AZURE_OPENAI_ENDPOINT") or "").strip()
 AZURE_OPENAI_KEY = (os.environ.get("AZURE_OPENAI_KEY") or "").strip()
 AZURE_OPENAI_DEPLOYMENT = (os.environ.get("AZURE_OPENAI_DEPLOYMENT") or "").strip()
@@ -354,9 +364,9 @@ SEQUENCING_MODEL_DIR = _path_under_core(
     "models/sequencing/pair_model",
 )
 # Encounter model (folder written by training/bert-training-encounter/train_encounter.py:
-# encoder/, head.pt, label_space.json). One more vote per page in the encounter stage,
-# where the rules found no evidence (encounter_canon.json -> model_vote). Missing folder,
-# or no transformers / torch, means the rules decide alone.
+# encoder/, head.pt, label_space.json). Run per page in the page-type stage; continuity decides
+# each document from the answers (2026-12-06). Missing folder, or no transformers / torch: the
+# family default (Progress Note: Outpatient F2F at 0.40).
 ENCOUNTER_MODEL_DIR = _path_under_core(
     os.environ.get("ENCOUNTER_MODEL_DIR"),
     "models/encounter",

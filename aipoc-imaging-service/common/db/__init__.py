@@ -135,6 +135,14 @@ def set_chart_status(
     return conn.set_chart_status(chart_id, status, current_stage=current_stage, current_pass=current_pass)
 
 
+def set_chart_quality(conn: Any, chart_id: int, *, chart_quality: Optional[float],
+                      chart_quality_detail: Optional[dict[str, Any]]) -> None:
+    """Chart quality (2026-12-06, user; Overview stage 13), written by imaging_final: readable pages /
+    pages with a readability answer, and every No with its reason. A database not migrated yet
+    (no column) is left alone."""
+    return conn.set_chart_quality(chart_id, chart_quality=chart_quality, chart_quality_detail=chart_quality_detail)
+
+
 def get_chart(conn: Any, chart_id: int) -> Optional[dict[str, Any]]:
     return conn.get_chart(chart_id)
 
@@ -353,6 +361,24 @@ def upsert_quality(
     return conn.upsert_quality(chart_id=chart_id, page_id=page_id, printed_or_handwritten=printed_or_handwritten, orientation_angle=orientation_angle, tilt_angle=tilt_angle, mirrored=mirrored, rotation_applied=rotation_applied, hw_method=hw_method, hw_confidence=hw_confidence, quality_tag=quality_tag, quality_score=quality_score, quality_detail=quality_detail, input_dpi=input_dpi, document_type=document_type, handwritten_probability=handwritten_probability, is_visible=is_visible, handwritten_area_pct=handwritten_area_pct, review_required=review_required)
 
 
+def set_rotation(
+    conn: Any,
+    *,
+    chart_id: int,
+    page_id: int,
+    orientation_angle: float,
+    tilt_angle: float,
+    mirrored: bool,
+    rotation_applied: bool,
+    confidences: dict[str, float],
+    detail: dict[str, Any],
+) -> None:
+    """The rotation stage's row (2026-12-06, user; Overview stage 2): the turn, flip and tilt, their
+    confidences merged into ``quality_detail.confidences`` and the decision into
+    ``quality_detail.rotation``. Every other column (the quality stage's) is left alone."""
+    return conn.set_rotation(chart_id=chart_id, page_id=page_id, orientation_angle=orientation_angle, tilt_angle=tilt_angle, mirrored=mirrored, rotation_applied=rotation_applied, confidences=confidences, detail=detail)
+
+
 def get_quality_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
     return conn.get_quality_map(chart_id)
 
@@ -366,12 +392,14 @@ def set_quality_tag(
     review_required: Optional[bool],
     is_readable: Optional[bool] = None,
     readability: Optional[dict[str, Any]] = None,
+    quality_score: Optional[float] = None,
 ) -> None:
-    """Re-grade one page after stage 1 (the Docling / Tesseract overlap check). ``is_readable``
+    """Re-grade one page after stage 1 (the Docling / Tesseract overlap check). ``quality_score``
+    (2026-12-06, user): the score capped into the new grade's band, when given. ``is_readable``
     (2026-11-28, user): written when the column exists (migrations/2026-11-28.sql); ``readability``
     (Readability v2): readability_score / _confidence / _rule / _review_required, each when its
     column exists."""
-    return conn.set_quality_tag(page_id=page_id, quality_tag=quality_tag, quality_detail=quality_detail, review_required=review_required, is_readable=is_readable, readability=readability)
+    return conn.set_quality_tag(page_id=page_id, quality_tag=quality_tag, quality_detail=quality_detail, review_required=review_required, is_readable=is_readable, readability=readability, quality_score=quality_score)
 
 
 # Page decisions read document_type. Printed and visual pages are read as
@@ -402,13 +430,9 @@ def handwritten_page_ids(conn: Any, chart_id: int) -> set[int]:
 
 
 def non_printed_page_ids(conn: Any, chart_id: int) -> set[int]:
-    """Pages blank / junk pass 1 does not decide: the routing table's rows 5-10 (Printed Low,
-    Mixed, Handwritten, Form, Visual; 2026-11-14, user) and Uncertain pages. They go to final
-    OCR whatever pass 1 says. The Type follows modules/ocr/routing.page_kind (the handwritten
-    share decides Printed / Mixed / Handwritten).
-
-    Not a page the HW stage found no ink on (``NO_INK_HW_METHODS``), nor one typed Blank
-    (2026-10-27, user): pass 1 judges it (R1: no text -> Blank) and final OCR then skips it."""
+    """Pages whose OCR text alone is not trusted (modules/ocr/routing.text_unsure): Printed Low,
+    Mixed, Handwritten, Form, Visual, Uncertain. The duplicate check compares their images too.
+    Not a page the HW stage found no ink on, nor one typed Blank."""
     return conn.non_printed_page_ids(chart_id)
 
 
@@ -572,6 +596,13 @@ def set_dos_llm_assist(
     """A page's Extracted (LLM assist) DOS (modules/llm_assist): ``llm_method`` 'llm' when the LLM
     answered, 'extracted' when the page was not sent (or the call failed): a copy of Extracted."""
     return conn.set_dos_llm_assist(chart_id=chart_id, page_id=page_id, llm_dos_from=llm_dos_from, llm_dos_to=llm_dos_to, llm_confidence=llm_confidence, llm_method=llm_method, llm_detail=llm_detail)
+
+
+def set_readability_llm(conn: Any, *, chart_id: int, page_id: int, value: dict[str, Any]) -> None:
+    """A page's Extracted (LLM) readability (2026-12-06, user; modules/llm_assist): the LLM's
+    answer for a Q1 page, kept apart from the rules' answer as ``quality_detail.readability_llm``
+    ({is_readable, cause, confidence, method, reason, review}). Final reads it where method is llm."""
+    return conn.set_readability_llm(chart_id=chart_id, page_id=page_id, value=value)
 
 
 def set_member_llm_assist(
@@ -782,6 +813,7 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
     return conn.upsert_continuity(chart_id=chart_id, page_id=page_id, row=row)
 
 
+
 # ---------------------------------------------------------------------------
 # Member extraction + verification
 # ---------------------------------------------------------------------------
@@ -952,9 +984,11 @@ def list_jobs(conn: Any, *, chart_id: Optional[int] = None, limit: int = 50) -> 
     return conn.list_jobs(chart_id=chart_id, limit=limit)
 
 
-def insert_run_usage(conn: Any, row: dict[str, Any], columns: Sequence[str]) -> None:
-    """One run_usage row (apps/worker/usage.py builds it). JSON columns arrive as dicts."""
-    return conn.insert_run_usage(row, columns)
+def insert_run_usage(conn: Any, row: dict[str, Any], columns: Sequence[str],
+                     page_columns: Sequence[str] = ()) -> None:
+    """One run_usage row and its page_usage rows (``row["page_usage"]``, 2026-12-06), as
+    apps/worker/usage.py builds them. JSON columns arrive as dicts / lists."""
+    return conn.insert_run_usage(row, columns, page_columns)
 
 
 def list_run_usage_daily(conn: Any, days: int = 14) -> list[dict[str, Any]]:

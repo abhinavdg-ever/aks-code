@@ -31,7 +31,7 @@ from apps.worker.stages._support import stage_label
 import modules.image_preprocess._cv2  # noqa: E402,F401
 from modules.blank_junk import stage as blank_junk_classify
 from modules.dos import stage as dos_extract
-from modules.encounter import stage as encounter_type
+from modules.image_preprocess import rotation_stage
 from modules.image_preprocess import stage as quality_rotation_hw
 from modules.member import stage as member_extract_verify
 from modules.ocr import stage_final1 as ocr_final1_docling
@@ -53,13 +53,23 @@ StageFn = Callable[..., Any]
 # (stage_name, pass_no, callable). Order matches pipeline_stage.seq; that table
 # is the source of truth for progress reporting, this list for execution.
 STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
+    # The 14-stage flow (2026-12-06, Overview step 10): 1-2 rotation + quality, 3 OCR (Tesseract +
+    # Docling), 4 Azure + readability + section headers, 6 blank / junk (one pass), 7 key / value
+    # (kv_extract, member extraction, DOS), 8 page type + encounter model, 9 LLM, 10 continuity
+    # (duplicates, Progress Note sections, encounter type; the encounter_type stage is retired),
+    # 11 sequencing, 12-13 final + member decision + chart quality; 14 cost is page_usage per run.
+    # Two dependencies keep the run order off the numbering: blank / junk reads kv_extract's
+    # signatures (so kv_extract runs first), and DOS reads the page type (so it runs after it).
     # Rotation runs FIRST so every OCR pass reads an upright page. It needs no
     # OCR output of its own — it works from pixels — and a 90-degree page OCRs
     # badly in all three engines, so measuring before correcting was costing
-    # accuracy on every rotated scan.
+    # accuracy on every rotated scan. Its own stage since 2026-12-06 (with the
+    # rotation LLM for R1 pages); the quality stage then reads the upright page.
+    ("rotation", 1, rotation_stage.run),
     ("ocr_quality", 1, quality_rotation_hw.run),
     ("ocr_prelim", 1, ocr_prelim_tesseract.run),
-    ("blank_junk", 1, blank_junk_classify.run_pass1),
+    # 2026-12-06 (user; Overview stage 3): one OCR step -- Docling right after Tesseract, no
+    # blank / junk pass between them (blank / junk is one pass on the final text since 2026-12-06).
     ("ocr_final1", 1, ocr_final1_docling.run),
     ("ocr_final2", 1, ocr_final2_azure.run),
     ("section_headers", 1, section_headers.run),
@@ -76,7 +86,6 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     ("llm_assist", 1, llm_assist.run),
     # After page type, DOS and LLM assist: it reads them and carries them across a document.
     ("continuity", 1, continuity.run),
-    ("encounter_type", 1, encounter_type.run),
     ("page_sequencing", 1, page_sequencing.run),
     # Last: reads every stage above and writes each field's Final value.
     ("imaging_final", 1, imaging_final.run),
@@ -90,9 +99,9 @@ def resolve_stage(token: str) -> int:
 
     Accepts "blank_junk:2" for an explicit pass and "dos_extract" for pass 1 —
     the same spelling `only` takes, so callers learn one vocabulary, not two.
-    A bare name that exists only at pass 2 is NOT silently promoted: naming a
-    stage that does not exist should be an error the caller sees immediately,
-    not a run that quietly does something else.
+    A bare name of a stage the chain runs once names that stage ("blank_junk",
+    one pass stored as pass 2 since 2026-12-06); a pass that does not exist
+    ("blank_junk:1") is an error the caller sees immediately.
     """
     token = (token or "").strip()
     if not token:
@@ -107,6 +116,11 @@ def resolve_stage(token: str) -> int:
             ) from None
     else:
         name, pass_no = token, 1
+        # 2026-12-06: a bare name of a stage the chain has once (blank_junk, one pass since then)
+        # names that stage, whatever its pass.
+        only = [chain_pass for chain_name, chain_pass, _ in STAGE_CHAIN if chain_name == name]
+        if len(only) == 1:
+            pass_no = only[0]
     for index, (chain_name, chain_pass, _) in enumerate(STAGE_CHAIN):
         if chain_name == name and chain_pass == pass_no:
             return index
