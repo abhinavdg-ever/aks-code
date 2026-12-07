@@ -20,7 +20,8 @@ reason                                confidence  the page
                                                   additional section (Additional Documentation,
                                                   Results, Orders ...), Assessment / Plan seen
 ``signature``                         0.85        a provider signature at the end, no Assessment / Plan
-``signature_before_section``          0.80        a signature before an additional section, no A / P
+``signature_before_section``          --          a signature before an additional section, no A / P:
+                                                  read, but no longer decides (2026-12-07, below)
 ``next_page_opens_additional``        0.75        the next page opens on an additional heading
 ``page_n_of_n``                       0.75        printed "page N of N" while pages follow
 ``fallback_last_page``                0.50        none of the above: the document's last page, flagged
@@ -31,6 +32,14 @@ Signatures are the ones continuity already reads (``PageInput.signed_in_tail``: 
 provider signature, LLM assist's answer where it ran). A signature in the middle of the page, in the
 header or inside a result block does not count, and neither does a patient's, guardian's or
 witness's signature with no provider marker beside it.
+
+2026-12-07 (the 25 continuity charts, 105 labelled note documents): a signature before a section
+with no Assessment / Plan seen picked the wrong page 12 times in 19 (a result's or order's sign-off
+mid-page), so it no longer decides: the rules' exact note end went from 85 to 96 documents of 105.
+It stays a signal the note-end model reads. Where the rules are not tier 1 the note-end model
+(``ml/note_end.py``, when on disk) picks the page instead: ``note_end_reason`` is then ``model`` and the
+confidence the model's probability (under 0.5 is flagged for review); where both pick the same page the
+rules' reason stays.
 
 Other documents get no section (NULL, shown "Not Applicable"). Positions (first / continue / last)
 do not change. The document's Final DOS is taken from its Note pages only.
@@ -55,7 +64,7 @@ CONFIDENCE = {
 # Tiers, strongest first: within a tier the earliest page wins.
 TIERS = (
     ("signature_after_plan", "signature_before_section_after_plan"),
-    ("signature", "signature_before_section"),
+    ("signature",),
     ("next_page_opens_additional", "page_n_of_n"),
 )
 FALLBACK = "fallback_last_page"
@@ -140,6 +149,20 @@ def note_end(pages: Sequence[Any]) -> tuple[int, str]:
     return len(pages) - 1, FALLBACK
 
 
+MODEL_REASONS = ("model",)
+MODEL_REVIEW_BELOW = 0.5  # the model's pick under this probability is flagged for review, as an unsigned note
+
+
+def _decide(doc_pages: Sequence[Any], rule_k: int, rule_reason: str) -> tuple[int, str, Optional[float]]:
+    """The note-end model's hybrid decision (ml/note_end.py); the rules alone when it is missing."""
+    try:
+        from modules.continuity.ml import note_end as model
+
+        return model.decide(doc_pages, rule_k, rule_reason)
+    except Exception:  # noqa: BLE001 - the model must never stop continuity
+        return rule_k, rule_reason, None
+
+
 def apply(rows: list[dict[str, Any]], pages: Sequence[Any],
           families: Sequence[str] = ("Progress Note",)) -> dict[str, Any]:
     """Set ``pn_section``, ``is_note_end``, ``note_end_reason``, ``note_end_confidence`` and
@@ -160,16 +183,18 @@ def apply(rows: list[dict[str, Any]], pages: Sequence[Any],
         family = rows[content[0]].get("final_page_type") or getattr(pages[content[0]], "page_type", "")
         if not is_progress_note(family, families):
             continue
-        k, reason = note_end([pages[i] for i in content])
+        doc_pages = [pages[i] for i in content]
+        rule_k, rule_reason = note_end(doc_pages)
+        k, reason, prob = _decide(doc_pages, rule_k, rule_reason)
         end_index = content[k]
-        confidence = CONFIDENCE[reason]
+        confidence = CONFIDENCE.get(reason) if reason in CONFIDENCE else round(float(prob or 0.0), 4)
         for i in members:
             row = rows[i]
             row["in_progress_note"] = True
             row["pn_section"] = NOTE if i <= end_index else ADDITIONAL
         end_row = rows[end_index]
         end_row.update(is_note_end=True, note_end_reason=reason, note_end_confidence=confidence)
-        if reason == FALLBACK:
+        if reason == FALLBACK or (reason in MODEL_REASONS and confidence < MODEL_REVIEW_BELOW):
             end_row["review_required"] = True
             end_row["evidence"] = f"{end_row['evidence']}; {UNSIGNED_NOTE}" if end_row.get("evidence") else UNSIGNED_NOTE
         # The document's Final DOS from its Note pages (the first dated one).
@@ -185,10 +210,20 @@ def apply(rows: list[dict[str, Any]], pages: Sequence[Any],
             "note_end_page": getattr(pages[end_index], "page_number", None),
             "note_end_reason": reason,
             "note_end_confidence": confidence,
+            "rule_reason": rule_reason,
             "note_pages": len([i for i in members if i <= end_index]),
             "additional_pages": len([i for i in members if i > end_index]),
         })
-    return {"documents": summary}
+    return {"documents": summary, "note_end_model": _model_status()}
+
+
+def _model_status() -> dict[str, Any]:
+    try:
+        from modules.continuity.ml import note_end as model
+
+        return model.status()
+    except Exception as exc:  # noqa: BLE001
+        return {"ready": False, "reason": str(exc)[:200]}
 
 
 def sections_by_page(rows: Sequence[dict[str, Any]]) -> dict[Any, dict[str, Any]]:
