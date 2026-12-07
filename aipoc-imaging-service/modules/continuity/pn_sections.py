@@ -41,6 +41,12 @@ It stays a signal the note-end model reads. Where the rules are not tier 1 the n
 confidence the model's probability (under 0.5 is flagged for review); where both pick the same page the
 rules' reason stays.
 
+2026-12-07 (user): Operative Notes too ("this will be needed for Operative Notes too";
+``note_section_families`` in continuity_canon.json). In an Operative Note the operative body
+(Procedure performed, Findings, Post-operative diagnosis, Estimated blood loss ...) stands where a
+Progress Note's Assessment / Plan does; the surgeon's end-of-note signature then ends it. The note-end
+model was trained on Progress Notes only, so it reads Operative Notes as it reads them.
+
 Other documents get no section (NULL, shown "Not Applicable"). Positions (first / continue / last)
 do not change. The document's Final DOS is taken from its Note pages only.
 """
@@ -82,19 +88,28 @@ _PROVIDER_MARK = re.compile(
     r"electronically\s+signed|digitally\s+signed|provider\s+signature|physician\s+signature|"
     r"signed\s+by\b|authenticated\s+by\b|\b(?:MD|DO|NP|PA-?C|APRN|FNP|DNP|ARNP|CNM)\b", re.IGNORECASE)
 TAIL_LINES = 10
+OPERATIVE_NOTE = "operative note"
+# An Operative Note's body, its Assessment / Plan (2026-12-07).
+_OPERATIVE_BODY = re.compile(
+    r"\b(?:procedures?\s+performed|description\s+of\s+(?:the\s+)?(?:procedure|operation)|operative\s+"
+    r"(?:report|findings|procedure|technique|description)|findings|post-?\s*op(?:erative)?\s+diagnos[ie]s|"
+    r"estimated\s+blood\s+loss|\bEBL\b|specimens?|complications)\b", re.IGNORECASE)
 
 
 def is_progress_note(family: Optional[str], families: Sequence[str] = ("Progress Note",)) -> bool:
     return (family or "").strip().casefold() in {f.casefold() for f in families}
 
 
-def has_plan(page: Any) -> bool:
-    """Assessment / Plan on the page: a section heading (stage 6 / kv_extract) or a heading line."""
+def has_plan(page: Any, family: Optional[str] = None) -> bool:
+    """Assessment / Plan on the page: a section heading (stage 6 / kv_extract) or a heading line. In an
+    Operative Note, its operative body (2026-12-07)."""
+    operative = (family or "").strip().casefold() == OPERATIVE_NOTE
     for header in getattr(page, "section_headers", None) or ():
         name = str((header or {}).get("matched_canonical") or (header or {}).get("text") or "")
-        if _PLAN.search(name):
+        if _PLAN.search(name) or (operative and _OPERATIVE_BODY.search(name)):
             return True
-    return bool(_PLAN_LINE.search(getattr(page, "text", "") or ""))
+    text = getattr(page, "text", "") or ""
+    return bool(_PLAN_LINE.search(text)) or (operative and bool(_OPERATIVE_BODY.search(text)))
 
 
 def other_signer_only(text: str) -> bool:
@@ -131,13 +146,13 @@ def page_signals(page: Any, nxt: Optional[Any], plan_seen: bool) -> list[str]:
     return out
 
 
-def note_end(pages: Sequence[Any]) -> tuple[int, str]:
+def note_end(pages: Sequence[Any], family: Optional[str] = None) -> tuple[int, str]:
     """(index of the note-end page among ``pages``, reason). ``pages``: the document's content pages
-    in order."""
+    in order; ``family``: the document's type (Operative Note reads its operative body as the plan)."""
     found: dict[str, int] = {}
     plan_seen = False
     for k, page in enumerate(pages):
-        plan_seen = plan_seen or has_plan(page)
+        plan_seen = plan_seen or has_plan(page, family)
         nxt = pages[k + 1] if k + 1 < len(pages) else None
         for reason in page_signals(page, nxt, plan_seen):
             found.setdefault(reason, k)
@@ -164,7 +179,7 @@ def _decide(doc_pages: Sequence[Any], rule_k: int, rule_reason: str) -> tuple[in
 
 
 def apply(rows: list[dict[str, Any]], pages: Sequence[Any],
-          families: Sequence[str] = ("Progress Note",)) -> dict[str, Any]:
+          families: Sequence[str] = ("Progress Note", "Operative Note")) -> dict[str, Any]:
     """Set ``pn_section``, ``is_note_end``, ``note_end_reason``, ``note_end_confidence`` and
     ``in_progress_note`` on continuity's rows (``engine.assign`` order = ``pages`` order), and the
     Progress Note documents' Final DOS from their Note pages. Returns a summary per document."""
@@ -184,7 +199,7 @@ def apply(rows: list[dict[str, Any]], pages: Sequence[Any],
         if not is_progress_note(family, families):
             continue
         doc_pages = [pages[i] for i in content]
-        rule_k, rule_reason = note_end(doc_pages)
+        rule_k, rule_reason = note_end(doc_pages, family)
         k, reason, prob = _decide(doc_pages, rule_k, rule_reason)
         end_index = content[k]
         confidence = CONFIDENCE.get(reason) if reason in CONFIDENCE else round(float(prob or 0.0), 4)
