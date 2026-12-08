@@ -1,6 +1,5 @@
-import { SCORING_MODES, type ScoringMode } from "./clientView";
 import { useEffect, useRef, useState } from "react";
-import { Bot, ClipboardList, FlaskConical, Layers, LogOut, Search, Users } from "lucide-react";
+import { Bot, ClipboardList, FlaskConical, LogOut, Search, Users } from "lucide-react";
 import { type ExtractedMode } from "./extractedMode";
 import { roleLabel } from "./UsersView";
 
@@ -18,14 +17,8 @@ type Props = {
   onOpenSearch?: () => void;
   /** Every user: their own history of ground-truth saves. */
   onOpenReviewLog?: () => void;
-  /** Include Extracted: Yes scores on the better of Final and Extracted; No on the Final
-   * alone, and every tab hides the Extracted values, as the client's copy does. */
-  /** 2026-11-30 (user): what accuracy scores on -- Only E | Only F | Both. */
-  scoringMode?: ScoringMode;
-  /** Admins only: given, the menu's Yes / No can be switched; otherwise it shows the setting. */
-  onChangeScoringMode?: (mode: ScoringMode) => void;
   /** Admins only (2026-11-14): the store this browser reads, and the ones it can switch to. */
-  /** 2026-12-05 (user): Extracted shows Extracted (LLM assist) (default) or the raw value. */
+  /** 2026-12-08 (user): admins on our copy: the chart view's Extracted, No LLM or LLM. */
   extractedMode?: ExtractedMode;
   onChangeExtractedMode?: (mode: ExtractedMode) => void;
   onLogout: () => void;
@@ -40,8 +33,6 @@ export default function UserProfileMenu({
   onOpenUsers,
   onOpenSearch,
   onOpenReviewLog,
-  scoringMode = "both",
-  onChangeScoringMode,
   extractedMode = "llm",
   onChangeExtractedMode,
   onLogout,
@@ -91,44 +82,17 @@ export default function UserProfileMenu({
           </div>
 
 
-          <div
-            className="user-menu-item include-extracted-row"
-            role="group"
-            aria-label="Score accuracy on"
-            title="Only E: the Extracted values. Only F: the Final values (the Extracted column is hidden, as the client's copy shows it). Both: the better of Final and Extracted."
-          >
-            <Layers size={14} aria-hidden="true" />
-            <span className="user-menu-switch-label">Score</span>
-            <span className="include-extracted">
-              {SCORING_MODES.map(({ mode, short, label }) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={`include-extracted-option${scoringMode === mode ? " is-active" : ""}`}
-                  aria-pressed={scoringMode === mode}
-                  title={`Score on ${label}`}
-                  disabled={!onChangeScoringMode}
-                  onClick={() => {
-                    if (scoringMode !== mode) onChangeScoringMode?.(mode);
-                  }}
-                >
-                  {short}
-                </button>
-              ))}
-            </span>
-          </div>
-
           {onChangeExtractedMode ? (
             <div
               className="user-menu-item include-extracted-row"
               role="group"
               aria-label="Extracted"
-              title="This browser only: Extracted DOS, member name and DOB as the LLM assist left them (LLM, the default) or as extraction read them (No LLM)."
+              title="This browser: the chart view's Extracted member name, DOB, DOS and Blank / Junk as extraction read them (No LLM) or after the LLM (LLM, the default). The Accuracy page has its own No LLM | LLM | Final."
             >
               <Bot size={14} aria-hidden="true" />
               <span className="user-menu-switch-label">Extracted</span>
               <span className="include-extracted">
-                {(["llm", "raw"] as const).map((mode) => (
+                {(["raw", "llm"] as const).map((mode) => (
                   <button
                     key={mode}
                     type="button"

@@ -486,7 +486,8 @@ def upsert_blank_junk(
 ) -> None:
     """Write one pass's verdict. `is_final` is set separately by mark_final()
     so that exactly one row per page carries it. ``duplicate_confidence`` is the
-    page's highest duplicate similarity (None when it was never compared)."""
+    page's highest duplicate similarity (None when it was never compared). A new verdict clears the
+    row's LLM answer (``llm_*``, 2026-12-08): it was given on the verdict this one replaces."""
     return conn.upsert_blank_junk(chart_id=chart_id, page_id=page_id, blank_junk_flag=blank_junk_flag, pass_no=pass_no, ocr_source=ocr_source, junk_subtype=junk_subtype, duplicate_of_page_id=duplicate_of_page_id, confidence=confidence, reason=reason, is_final=is_final, duplicate_confidence=duplicate_confidence)
 
 
@@ -543,13 +544,41 @@ def revise_blank_junk_final(
     duplicate a Main page with duplicate content; its short-page check
     (modules/continuity/short_pages.py) makes a Main page Junk / Others.
     ``junk_subtype`` / ``confidence`` change only when given; a page that is no longer
-    junk loses its subtype."""
+    junk loses its subtype. A revision comes after the LLM assist and clears its answer (2026-12-08)."""
     return conn.revise_blank_junk_final(page_id, blank_junk_flag=blank_junk_flag, duplicate_of_page_id=duplicate_of_page_id, reason=reason, junk_subtype=junk_subtype, confidence=confidence)
 
 
 def get_blank_junk_final(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
-    """Final blank/junk verdict per page: flag, junk_subtype, confidence, reason."""
+    """The verdict every later stage reads, per page: flag, junk_subtype, confidence, reason.
+
+    2026-12-08 (user): raw / llm / final. Where the LLM assist answered (``llm_method`` 'llm') the
+    flag, sub-type and confidence are the LLM's; the blank / junk stage's own stay in the table and
+    come back as ``raw_blank_junk_flag`` / ``raw_junk_subtype`` / ``raw_confidence``."""
     return conn.get_blank_junk_final(chart_id)
+
+
+def _number(value: Any) -> Optional[float]:
+    try:
+        return None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def blank_junk_effective(row: dict[str, Any]) -> dict[str, Any]:
+    """A blank_junk_classification row as later stages read it: the LLM's verdict when it answered."""
+    out = {**row, "raw_blank_junk_flag": row.get("blank_junk_flag"), "raw_junk_subtype": row.get("junk_subtype"),
+           "raw_confidence": row.get("confidence"), "duplicate_confidence": _number(row.get("duplicate_confidence"))}
+    if row.get("llm_method") == "llm" and row.get("llm_blank_junk_flag"):
+        out.update(blank_junk_flag=row["llm_blank_junk_flag"], junk_subtype=row.get("llm_junk_subtype"),
+                   confidence=_number(row.get("llm_confidence")))
+    return out
+
+
+def set_blank_junk_llm(conn: Any, *, chart_id: int, page_id: int, blank_junk_flag: str,
+                       junk_subtype: Optional[str], confidence: Optional[float], method: str = "llm") -> None:
+    """The LLM assist's blank / junk verdict on the page's final row (2026-12-08, user: llm_* columns,
+    as DOS and member; the stage's own verdict is left as it is)."""
+    return conn.set_blank_junk_llm(chart_id=chart_id, page_id=page_id, blank_junk_flag=blank_junk_flag, junk_subtype=junk_subtype, confidence=confidence, method=method)
 
 
 # ---------------------------------------------------------------------------
