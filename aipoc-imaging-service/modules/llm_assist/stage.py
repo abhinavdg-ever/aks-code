@@ -34,6 +34,7 @@ import logging
 import math
 import re
 import urllib.error
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 
@@ -119,7 +120,46 @@ def status(module: Optional[str] = None) -> dict[str, Any]:
 # --- the call --------------------------------------------------------------------------------
 
 
+def _cache_path(messages: list[dict[str, Any]], deployment: str) -> Optional[Path]:
+    """2026-12-08 (user: "ensure repeatability"): the same request -- same prompt, same page, same
+    deployment -- gets the same answer. Answers are kept under outputs/llm_cache/ by the request's
+    SHA-256; a change to the prompt or the page is a new request. ``cache_answers`` in llm_canon.json."""
+    if not _canon_value("cache_answers", True):
+        return None
+    import hashlib
+
+    from common.config import OUTPUTS_ROOT
+
+    digest = hashlib.sha256(json.dumps([deployment, messages], sort_keys=True, ensure_ascii=False)
+                            .encode("utf-8")).hexdigest()
+    return OUTPUTS_ROOT / "llm_cache" / digest[:2] / f"{digest}.json"
+
+
 def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1) -> dict[str, Any]:
+    """One chat call, from the answer cache when the same request was answered before (no tokens),
+    else asked: {"json", "tokens", "model"} or {"error"}."""
+    s = settings()
+    path = _cache_path(messages, str(s.get("deployment") or ""))
+    if path is not None and path.is_file():
+        try:
+            found = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(found, dict):
+                return {"json": found, "tokens": {}, "model": s.get("deployment"), "cached": True}
+        except (OSError, ValueError):
+            pass
+    got = _ask(messages, chart_id, answers)
+    if path is not None and isinstance(got.get("json"), dict) and "error" not in got:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(got["json"], ensure_ascii=False), encoding="utf-8")
+            tmp.replace(path)
+        except OSError as exc:
+            logger.warning("LLM answer not cached (%s)", type(exc).__name__)
+    return got
+
+
+def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1) -> dict[str, Any]:
     """One chat call (retried as the blank / junk judge does): {"json", "tokens", "model"} or {"error"}."""
     import time
 
@@ -318,11 +358,48 @@ def worst_confidence(flags: dict[str, list[dict[str, Any]]]) -> float:
     return min((missing if v is None else v) for v in values) if values else missing
 
 
+# 2026-12-08 (user: "average confidence > 80% goes for all metrics"): a page is High when the plain
+# average of all its metrics' confidences is above 80%. A Blank / Junk page counts Blank / Junk and
+# codability only (as review-ui's Page Confidence).
+PAGE_HIGH_ABOVE = 0.80
+BLANK_JUNK_FEATURES = ("blank_junk", "codability")
+
+
+def page_features(pid: int, *, members: dict, dos: dict, final_bj: dict, kinds: dict, signatures: dict,
+                  quality: dict) -> dict[str, float]:
+    """The page's metric confidences the pipeline holds: member, DOS, blank / junk, page type,
+    codability, provider signature, orientation (a metric with none is left out)."""
+    kind = kinds.get(pid) or {}
+    q = quality.get(pid) or {}
+    detail = q.get("quality_detail") if isinstance(q.get("quality_detail"), dict) else {}
+    bj = final_bj.get(pid) or {}
+    values = {
+        "member": (members.get(pid) or {}).get("confidence"),
+        "dos": (dos.get(pid) or {}).get("confidence"),
+        "blank_junk": bj.get("raw_confidence", bj.get("confidence")),
+        "page_type": kind.get("confidence"),
+        # review-ui reads it from the axes, else the page type's (confidenceLevel.ts)
+        "codability": (kind.get("axes") if isinstance(kind.get("axes"), dict) else {}).get("codeability_confidence",
+                                                                                          kind.get("confidence")),
+        "provider_signature": (signatures.get(pid) or {}).get("confidence"),
+        "orientation": ((detail or {}).get("confidences") or {}).get("orientation"),
+    }
+    return {k: float(v) for k, v in values.items() if cases.number(v) is not None}
+
+
+def page_score(features: dict[str, float], blank_junk_page: bool = False) -> Optional[float]:
+    """The plain average of the page's metric confidences (None without any)."""
+    if blank_junk_page:
+        features = {k: v for k, v in features.items() if k in BLANK_JUNK_FEATURES}
+    return round(sum(features.values()) / len(features), 4) if features else None
+
+
 def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool], total_pages: int,
-         budget_pct: float, order: Optional[dict[int, int]] = None) -> dict[str, Any]:
+         budget_pct: float, order: Optional[dict[int, int]] = None,
+         high: Optional[set[int]] = None) -> dict[str, Any]:
     """Which pages go: {"send": {page_id: [modules]}, "off": {page_id: [modules]}, "over_budget":
     {page_id: [modules]}, "budget": n}. Only modules whose switch is on are asked; at most
-    ceil(pages x pct / 100) pages, worst first (ties in page order)."""
+    ceil(pages x pct / 100) pages: average metric confidence above 80% first, then worst first (ties in page order)."""
     budget = math.ceil(max(0, total_pages) * max(0.0, min(100.0, budget_pct)) / 100.0)
     asked: dict[int, list[str]] = {}
     off: dict[int, list[str]] = {}
@@ -336,8 +413,11 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     # takes no place in it (was: short pages only); its other questions ride in the same call. Every
     # other page shares the limit, worst first.
     extra = [pid for pid in asked if "blank_junk" in asked[pid]]
+    # 2026-12-08 (user): a page whose average confidence over all its metrics is above 80% goes
+    # first, then the least sure.
     ranked = sorted((pid for pid in asked if pid not in extra),
-                    key=lambda pid: (worst_confidence({m: flagged[pid][m] for m in asked[pid]}),
+                    key=lambda pid: (pid not in (high or set()),
+                                     worst_confidence({m: flagged[pid][m] for m in asked[pid]}),
                                      (order or {}).get(pid, pid)))
     send = {pid: asked[pid] for pid in extra + ranked[:budget]}
     over = {pid: asked[pid] for pid in ranked[budget:]}
@@ -431,10 +511,10 @@ def stated(found: dict[str, Any]) -> float:
 
 
 def combined_confidence(llm: float, module: Optional[float], agrees: bool) -> float:
-    """Agree: the higher of the two, at most agreed_max; change: the LLM's own, at most changed_max."""
-    if agrees:
-        return round(min(_canon_number("agreed_max", 0.95), max(llm, module or 0.0)), 4)
-    return round(min(_canon_number("changed_max", 0.95), llm), 4)
+    """2026-12-08 (user): the higher of the LLM's own confidence (at most agreed_max / changed_max,
+    0.95) and the page's previous confidence -- whether the LLM agreed or changed the value."""
+    cap = _canon_number("agreed_max" if agrees else "changed_max", 0.95)
+    return round(max(min(cap, llm), module or 0.0), 4)
 
 
 def readability_answer(found: Optional[dict[str, Any]], extracted: Optional[bool],
@@ -619,7 +699,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             if bj_flag.get(pid) == "blank":
                 f.pop("readability", None)
         flagged = {pid: f for pid, f in flagged.items() if f}
-        chosen = plan(flagged, ready, len(pages), s["budget_pct"], order)
+        high = {pid for pid in by_id if (page_score(page_features(pid, members=members, dos=dos, final_bj=final_bj,
+                                                                kinds=kinds, signatures=signatures, quality=quality),
+                                                  bj_flag.get(pid) in ("blank", "junk")) or 0.0) > PAGE_HIGH_ABOVE}
+        chosen = plan(flagged, ready, len(pages), s["budget_pct"], order, high=high)
         send: dict[int, list[str]] = chosen["send"]
 
         # Pages compared for blank / junk: previous and next page in page order (not duplicates).
@@ -727,6 +810,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         usage_rows: list[dict[str, Any]] = []
         changed = 0
         made_blank_junk: set[int] = set()
+        llm_verdicts: dict[int, dict[str, Any]] = {}  # page id -> the LLM's usable blank / junk verdict
         made_main: set[int] = set()  # 2026-12-08: blank / junk the LLM turned back to a normal page
         with connect() as conn:
             # Readability and blank / junk first: a page the LLM makes blank / junk drops its other answers.
@@ -777,6 +861,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                             # the stage's stays; later stages read the LLM's (common.db.get_blank_junk_final).
                             set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=checked["flag"],
                                                junk_subtype=checked["junk_subtype"], confidence=checked["confidence"])
+                            llm_verdicts[pid] = checked
                             if not checked["agrees"]:
                                 changed += 1
                                 if checked["flag"] in ("blank", "junk"):
@@ -907,6 +992,18 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 if pid in ctx.todo:
                     mark_completed(conn, ctx, pid)
 
+            dups_made_junk = follow_original(conn, chart_id, final_bj, llm_verdicts)
+            for pid in dups_made_junk:
+                original = final_bj[pid].get("duplicate_of_page_id")
+                verdict = llm_verdicts[original]
+                log.append({"page": by_id[pid]["page_name"] if pid in by_id else str(pid),
+                            "page_number": (by_id.get(pid) or {}).get("page_number"), "sent": False,
+                            "flags": {"blank_junk": [{"code": "DUP", "original_page": (by_id.get(original) or {}).get("page_number")}]},
+                            "blank_junk": {"review": "a duplicate: follows its original, which the LLM made "
+                                                     f"{verdict['flag']}",
+                                           "value": {"flag": verdict["flag"], "junk_subtype": verdict.get("junk_subtype"),
+                                                     "method": "original"}}})
+
         for old in ("dos", "member", "provider", "extraction"):  # the rows of runs before the one stage
             llm_usage.record(ctx.chart_name, old, STEP, [])
         llm_usage.record(ctx.chart_name, MODULE, STEP, usage_rows)
@@ -915,7 +1012,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                    "over_budget": len(chosen["over_budget"]), "switched_off": len(chosen["off"]),
                    "answered": sum(1 for g in results.values() if "error" not in g), "changed": changed,
                    "made_blank_junk": len(made_blank_junk), "made_main": len(made_main),
+                   "duplicates_made_blank_junk": len(dups_made_junk),
                    "ready": ready, "reason": state["reason"]}
+        # 2026-12-08 (user): the rotation stage's LLM calls are listed here too.
+        log = sorted(log + rotation_entries(pages, quality), key=lambda e: (e.get("page_number") or 0, e.get("page") or ""))
         _write_log(ctx.chart_name, log, state, summary)
         # 2026-12-08 (user: "Not able to understand a log"): what happened, in words.
         failed = sum(1 for g in results.values() if "error" in g)
@@ -932,7 +1032,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 LOG_COLUMNS = ("page", "page_name", "question", "cases", "flag_numbers", "sent", "not_sent_why", "extracted",
                "llm_answer", "llm_reason", "kept", "method", "agrees", "error", "image", "engine", "model",
                "input_tokens", "output_tokens")
-QUESTION_ORDER = ("readability", "blank_junk", "dos", "member", "provider")
+QUESTION_ORDER = ("rotation", "readability", "blank_junk", "dos", "member", "provider")
 
 
 def _pairs(values: Any, skip: tuple[str, ...] = ()) -> str:
@@ -940,6 +1040,56 @@ def _pairs(values: Any, skip: tuple[str, ...] = ()) -> str:
     if not isinstance(values, dict):
         return "" if values is None else str(values)
     return "; ".join(f"{k}={v}" for k, v in values.items() if k not in skip and v not in (None, "", [], {}))
+
+
+def follow_original(conn: Any, chart_id: int, final_bj: dict[int, dict[str, Any]],
+                    llm_verdicts: dict[int, dict[str, Any]]) -> list[int]:
+    """2026-12-08 (user: "Original is Junk - its duplicate 100% should become Junk"): a duplicate
+    takes its original's Blank / Junk when the LLM made the original Blank / Junk (the duplicate
+    check sees only Main pages, and a duplicate is never asked itself). Written as the duplicate's
+    LLM verdict (llm_* columns), so every reader takes it as it takes the original's."""
+    done = []
+    for pid, row in final_bj.items():
+        original = row.get("duplicate_of_page_id")
+        verdict = llm_verdicts.get(original) if original is not None else None
+        if (str(row.get("raw_blank_junk_flag") or row.get("blank_junk_flag") or "") == "duplicate"
+                and verdict is not None and verdict["flag"] in ("blank", "junk")):
+            set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=verdict["flag"],
+                               junk_subtype=verdict.get("junk_subtype"), confidence=verdict.get("confidence"))
+            done.append(pid)
+    return done
+
+
+def rotation_entries(pages: list[dict[str, Any]], quality: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    """llm_assist.csv entries for the R1 pages the rotation stage asked (quality_detail.rotation.r1).
+    The call's tokens are already in llm_usage.csv (module rotation), so none here."""
+    out = []
+    for page in pages:
+        q = quality.get(page["id"]) or {}
+        detail = q.get("quality_detail") if isinstance(q.get("quality_detail"), dict) else {}
+        r1 = ((detail or {}).get("rotation") or {}).get("r1")
+        if not isinstance(r1, dict):
+            continue
+        got = r1.get("answer") if isinstance(r1.get("answer"), dict) else None
+        candidates = r1.get("candidates") or {}
+        stage_turn = r1.get("stage_turn", candidates.get("best_deg"))
+        note: dict[str, Any] = {"based_on": {"turn": stage_turn}}
+        if not r1.get("asked"):
+            note["review"] = "LLM_ROTATION off"
+        elif got is None or "rotation" not in got:
+            note.update(error=(got or {}).get("error") or "no answer", failed=True)
+        else:
+            note["answer"] = {k: got.get(k) for k in ("rotation", "confidence", "reason")}
+            kept = r1.get("kept", "llm")
+            note["agrees"] = int(got["rotation"]) % 360 == int(stage_turn or 0) % 360
+            note["value"] = {"turn": got["rotation"] if kept == "llm" else stage_turn,
+                             "method": "llm" if kept == "llm" else "rejected"}
+            if kept != "llm":
+                note["error"] = r1.get("rejected") or "the stage's turn kept"
+        out.append({"page": page["page_name"], "page_number": page.get("page_number"), "sent": bool(r1.get("asked")),
+                    "flags": {"rotation": [{"code": r1.get("code") or "R1", **candidates}]}, "rotation": note,
+                    "call": {"failed": bool(note.get("failed"))}})
+    return out
 
 
 def agrees_text(entry: dict[str, Any], note: dict[str, Any], kept: dict[str, Any]) -> str:
