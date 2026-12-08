@@ -43,7 +43,7 @@ RUN tesseract --list-langs 2>&1 | grep -qx osd \
 import json; \
 import modules.blank_junk.stage, modules.extraction, modules.dos.dos_logic; \
 from modules.blank_junk.method import canon; assert canon().groups, 'blank/junk canon empty'; \
-from modules.image_preprocess.stage import text_orientation; \
+from modules.image_preprocess.rotation_stage import text_orientation; \
 assert [text_orientation(c) for c in (0, 90, 180, 270)] == [0, 90, 180, 270]; \
 from modules.continuity.engine import load_rules; load_rules(); \
 tax = json.load(open('resources/canon/page_taxonomy.json')); assert tax['label_space']['L1']; \
