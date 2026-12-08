@@ -685,6 +685,15 @@ def upsert_page_classification(
     return conn.upsert_page_classification(chart_id=chart_id, page_id=page_id, page_subtype=page_subtype, classification_category=classification_category, confidence=confidence, duplicate_flag=duplicate_flag, **fields)
 
 
+
+
+def set_page_type_llm(conn: Any, *, chart_id: int, page_id: int, llm_page_type: Optional[str],
+                      llm_page_subtype: Optional[str], llm_classification_category: Optional[str],
+                      llm_confidence: Optional[float], llm_method: str, llm_detail: Optional[dict[str, Any]]) -> None:
+    """The LLM assist's page type on the page's classification row; the stage's own stays."""
+    return conn.set_page_type_llm(chart_id=chart_id, page_id=page_id, llm_page_type=llm_page_type, llm_page_subtype=llm_page_subtype, llm_classification_category=llm_classification_category, llm_confidence=llm_confidence, llm_method=llm_method, llm_detail=llm_detail)
+
+
 def upsert_encounter(
     conn: Any,
     *,

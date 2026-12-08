@@ -524,9 +524,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             texts = page_texts(conn, chart_id, ctx.pages, quality)
         # 2026-12-05 (user): Final is built from Extracted (LLM assist) -- where the LLM answered,
         # its DOS / member name / DOB / provider signature replace Extracted before any rule below reads them.
-        from modules.llm_assist.values import apply_to_dos, apply_to_members, apply_to_signatures
+        from modules.llm_assist.values import apply_to_classification, apply_to_dos, apply_to_members, apply_to_signatures
 
         llm_dos_pages = apply_to_dos(dos)
+        # 2026-12-08 (user): the LLM's page type is the page's Extracted page type for the Final vote.
+        apply_to_classification(classification)
         llm_member_fields = apply_to_members(members)
         apply_to_signatures(provider_rows)
         signatures = _signatures(provider_rows)
@@ -809,6 +811,15 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 row["confidences"]["codability"] = row["confidences"]["blank_junk"]
             rows[page_id] = row
 
+        # 2026-12-09 (user): a Lab Report page right after an unsigned Progress Note page with the same
+        # note title (and no other DOS) is Progress Note / Lab and Imaging Results (lab_in_note.py).
+        from modules.imaging_final import lab_in_note
+
+        page_order = [p["id"] for p in sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))]
+        in_note = lab_in_note.apply(rows, page_order, texts)
+        if in_note:
+            logger.info("lab pages kept in their note: %d", in_note)
+
         # 2026-12-05 (user): the first Demographics page alone is Codable, a visual EKG is
         # Non-Codable, and a Non-Codable page has no provider signature in Final.
         from modules.imaging_final import chart_codability
@@ -864,6 +875,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             row["duplicate_of_page_id"] = original
             # Not a duplicate: the page-type row's duplicate_flag was written before the check.
             row["is_duplicate"] = False
+
+        # 2026-12-09 (user): the last word -- no Non-Codable page keeps a provider signature, whatever
+        # the duplicate / copy / sub-type steps above did.
+        late = chart_codability.clear_non_codable_signatures(rows)
+        if late:
+            logger.info("non-codable signatures cleared late: %d", late)
 
         # Below the review line anywhere: the page needs review (2026-10-25, user).
         short = short_pages(ctx.chart_name)

@@ -54,6 +54,7 @@ from common.db import (
     set_provider_llm_assist,
     set_readability_llm,
     set_blank_junk_llm,
+    set_page_type_llm,
 )
 from modules.llm_assist import cases, layout, prompts
 
@@ -63,15 +64,15 @@ STAGE = "llm_assist"
 STEP = "llm_assist"  # its rows in staging/llm_usage.csv
 MODULE = "llm"  # one call per page; the row's modules column names what it answered
 OUTPUT_FILE = "llm_assist.csv"
-MODULES = llm_flags.MODULES  # readability, blank_junk, dos, member, provider (the prompt's order)
+MODULES = llm_flags.MODULES  # readability, blank_junk, page_type, dos, member, provider (the prompt's order)
 SWITCHES = {"readability": "LLM_READABILITY", "blank_junk": "BLANK_JUNK_LLM", "dos": "LLM_DOS",
-            "member": "LLM_MEMBER", "provider": "LLM_PROVIDER",
+            "member": "LLM_MEMBER", "provider": "LLM_PROVIDER", "page_type": "LLM_PAGE_TYPE",
             # Asked in the rotation stage, not here (modules/llm_assist/rotation.py); listed for /health.
             "rotation": "LLM_ROTATION"}
 IMAGE_MODULES = ("readability", "provider")
 IMAGE_KINDS = ("handwritten", "mixed")
 NOT_SENT_FLAGS = ("duplicate",)
-EXTRACTION_MODULES = ("dos", "member", "provider")
+EXTRACTION_MODULES = ("page_type", "dos", "member", "provider")  # never asked on a Blank / Junk page
 JUNK_SUBTYPES = ("Invoice", "Cover Page", "Record Request/Transmittal", "Instructions", "Letter/Fax", "Others", "Cards")
 CAUSES = ("faint", "blurred", "cut", "smeared", "handwriting")
 
@@ -394,9 +395,49 @@ def page_score(features: dict[str, float], blank_junk_page: bool = False) -> Opt
     return round(sum(features.values()) / len(features), 4) if features else None
 
 
+NON_CODABLE_METHOD = "non_codable"
+
+
+def is_non_codable(kind: dict[str, Any]) -> bool:
+    """The page's classification (LLM assist's answer when it gave one) is Non-Codable."""
+    if not isinstance(kind, dict):
+        return False
+    category = kind.get("llm_classification_category") if kind.get("llm_method") == "llm" else None
+    return str(category or kind.get("classification_category") or "").strip().casefold() in ("non_codeable", "non-codable")
+
+
+def is_short_row(row: dict[str, Any]) -> bool:
+    """The blank / junk stage called the page a short page (votes.is_short)."""
+    votes = row.get("votes")
+    if isinstance(votes, str):
+        try:
+            votes = json.loads(votes)
+        except ValueError:
+            votes = None
+    return bool((votes or {}).get("is_short")) if isinstance(votes, dict) else False
+
+
+def all_metrics(asked: list[str], ready: dict[str, bool], holds: dict[str, dict[int, Any]], pid: int, *,
+                junk: bool, short: bool) -> list[str]:
+    """2026-12-08 (user): a page sent whose average metric confidence is above 80% is asked every
+    metric (H1), not only its flagged ones: page type, DOS, member, provider -- none on a Blank / Junk
+    page -- and blank / junk only when the page was marked Blank / Junk or is a short page. A metric
+    switched off, or with no row for the page, is not added. Readability is not a metric."""
+    out = []
+    for m in MODULES:
+        if m == "readability" or m in asked or not ready.get(m) or pid not in (holds.get(m) or {}):
+            continue
+        if m == "blank_junk" and not (junk or short):
+            continue
+        if m in EXTRACTION_MODULES and junk:
+            continue
+        out.append(m)
+    return out
+
+
 def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool], total_pages: int,
          budget_pct: float, order: Optional[dict[int, int]] = None,
-         high: Optional[set[int]] = None) -> dict[str, Any]:
+         high: Optional[set[int]] = None, averages: Optional[dict[int, Optional[float]]] = None) -> dict[str, Any]:
     """Which pages go: {"send": {page_id: [modules]}, "off": {page_id: [modules]}, "over_budget":
     {page_id: [modules]}, "budget": n}. Only modules whose switch is on are asked; at most
     ceil(pages x pct / 100) pages: average metric confidence above 80% first, then worst first (ties in page order)."""
@@ -412,13 +453,21 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     # 2026-12-08 (user): a page flagged for blank / junk always goes, over and above the limit, and
     # takes no place in it (was: short pages only); its other questions ride in the same call. Every
     # other page shares the limit, worst first.
-    extra = [pid for pid in asked if "blank_junk" in asked[pid]]
+    # 2026-12-09: only a stage's own blank / junk flag does; a sure page's H1 check of its blank / junk
+    # takes its place in the limit.
+    extra = [pid for pid in asked if "blank_junk" in asked[pid]
+             and any(f.get("code") != "H1" for f in flagged[pid].get("blank_junk") or [])]
     # 2026-12-08 (user): a page whose average confidence over all its metrics is above 80% goes
-    # first, then the least sure.
-    ranked = sorted((pid for pid in asked if pid not in extra),
-                    key=lambda pid: (pid not in (high or set()),
-                                     worst_confidence({m: flagged[pid][m] for m in asked[pid]}),
-                                     (order or {}).get(pid, pid)))
+    # first, then the least sure. 2026-12-09 (user: "very sure pages ... validated by LLM for sure"):
+    # the High pages most sure first.
+    high = high or set()
+
+    def rank(pid: int) -> tuple:
+        if pid in high:
+            return (0, -float((averages or {}).get(pid) or 0.0), (order or {}).get(pid, pid))
+        return (1, worst_confidence({m: flagged[pid][m] for m in asked[pid]}), (order or {}).get(pid, pid))
+
+    ranked = sorted((pid for pid in asked if pid not in extra), key=rank)
     send = {pid: asked[pid] for pid in extra + ranked[:budget]}
     over = {pid: asked[pid] for pid in ranked[budget:]}
     return {"send": send, "off": off, "over_budget": over, "budget": budget}
@@ -450,6 +499,79 @@ def candidates(rows: list[dict[str, Any]], *keys: str) -> list[dict[str, Any]]:
             view["sentence"] = str(view["sentence"])[:chars]
         out.append(view)
     return out
+
+
+def page_type_path(kind: dict[str, Any]) -> Optional[str]:
+    """A classification row's path, "L1 > L2 > L3" (from its axes, else its page_type / page_subtype)."""
+    from modules.page_classify import result as page_result
+
+    axes = page_result.stored(kind or {})
+    levels = [axes.get("l1"), axes.get("l2"), axes.get("l3")] if axes.get("l1") else None
+    if levels is None:
+        import re as _re
+
+        page_type, subtype = (kind or {}).get("page_type"), (kind or {}).get("page_subtype")
+        if not page_type or page_type in ("Unknown",):
+            return None
+        found = _re.fullmatch(r"(.+?) \((.+)\)", page_type)
+        levels = [found.group(1), found.group(2), subtype] if found else [page_type, subtype]
+    return " > ".join(str(x) for x in levels if x) or None
+
+
+def page_type_candidates(kind: dict[str, Any]) -> list[dict[str, Any]]:
+    """The classifier's candidate paths, best first, numbered: its decision's paths, then the
+    model's and the keywords' top ones, at most ``max_candidates``."""
+    from modules.page_classify import result as page_result
+
+    axes = page_result.stored(kind or {})
+    leaf = axes.get("leaf") if isinstance(axes.get("leaf"), dict) else {}
+    found: dict[str, dict[str, Any]] = {}
+    for source, rows in (("decision", axes.get("paths")), ("model", leaf.get("model_top")), ("keywords", leaf.get("keyword_top"))):
+        for row in rows or []:
+            path = (row or {}).get("path") if isinstance(row, dict) else None
+            if path and path not in found:
+                score = row.get("score", row.get("points"))
+                found[path] = {"path": path, "from": source, **({"score": round(float(score), 4)} if isinstance(score, (int, float)) else {})}
+    limit = int(_canon_value("max_candidates", 8))
+    return [{"n": n, **c} for n, c in enumerate(list(found.values())[:limit], start=1)]
+
+
+_CATEGORY = {"codeable": "codeable", "non_codeable": "non_codeable", "discharge": "discharge_summary"}
+
+
+def page_type_names(path: str) -> tuple[str, str]:
+    """page_type / page_subtype as the classifier writes them: L1 / Others, L1 / L2, "L1 (L2)" / L3."""
+    levels = [x.strip() for x in path.split(" > ")]
+    if len(levels) >= 3:
+        return f"{levels[0]} ({levels[1]})", levels[2]
+    if len(levels) == 2:
+        return levels[0], levels[1]
+    return levels[0], "Others"
+
+
+def page_type_answer(found: Optional[dict[str, Any]], numbered: list[dict[str, Any]], own_path: Optional[str],
+                     own_category: Optional[str], module: Optional[float]) -> Optional[dict[str, Any]]:
+    """{path, page_type, page_subtype, category, confidence, agrees} or None. The path must be one
+    of the taxonomy's (a numbered candidate's, or written exactly as listed)."""
+    if not isinstance(found, dict):
+        return None
+    valid = set(prompts.page_type_paths())
+    path = str(found.get("path") or "").strip() or None
+    if path is None and isinstance(found.get("candidate"), (int, float)) and not isinstance(found.get("candidate"), bool):
+        path = next((c["path"] for c in numbered if c["n"] == int(found["candidate"])), None)
+    if path is not None and path not in valid:
+        by_case = {v.casefold(): v for v in valid}
+        path = by_case.get(" > ".join(x.strip() for x in path.split(">")).casefold())
+    if path is None:
+        return None
+    from modules.page_classify import taxonomy as tax
+
+    page_type, page_subtype = page_type_names(path)
+    tag = tax.codeability_of(*(path.split(" > ") + [None, None])[:3])
+    category = _CATEGORY.get(tag or "", own_category or "non_codeable")
+    agrees = path == own_path
+    return {"path": path, "page_type": page_type, "page_subtype": page_subtype, "category": category,
+            "agrees": agrees, "confidence": combined_confidence(stated(found), module, agrees)}
 
 
 def messages(modules: list[str], flags_text: str, facts: dict[str, Any], *, image: Optional[dict[str, Any]],
@@ -512,8 +634,13 @@ def stated(found: dict[str, Any]) -> float:
 
 def combined_confidence(llm: float, module: Optional[float], agrees: bool) -> float:
     """2026-12-08 (user): the higher of the LLM's own confidence (at most agreed_max / changed_max,
-    0.95) and the page's previous confidence -- whether the LLM agreed or changed the value."""
+    0.95) and the page's previous confidence -- whether the LLM agreed or changed the value.
+    2026-12-09 (user: sure pages should read High): when the LLM agrees, two independent readers
+    back the value, so the LLM's share is 1 - (1 - llm) x (1 - previous), still at most agreed_max
+    (0.80 and 0.75 -> 0.95; 0.60 and 0.80 -> 0.92)."""
     cap = _canon_number("agreed_max" if agrees else "changed_max", 0.95)
+    if agrees and module is not None:
+        llm = 1.0 - (1.0 - llm) * (1.0 - max(0.0, min(1.0, module)))
     return round(max(min(cap, llm), module or 0.0), 4)
 
 
@@ -699,10 +826,34 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             if bj_flag.get(pid) == "blank":
                 f.pop("readability", None)
         flagged = {pid: f for pid, f in flagged.items() if f}
-        high = {pid for pid in by_id if (page_score(page_features(pid, members=members, dos=dos, final_bj=final_bj,
-                                                                kinds=kinds, signatures=signatures, quality=quality),
-                                                  bj_flag.get(pid) in ("blank", "junk")) or 0.0) > PAGE_HIGH_ABOVE}
-        chosen = plan(flagged, ready, len(pages), s["budget_pct"], order, high=high)
+        averages = {pid: page_score(page_features(pid, members=members, dos=dos, final_bj=final_bj, kinds=kinds,
+                                                  signatures=signatures, quality=quality), bj_flag.get(pid) in ("blank", "junk"))
+                    for pid in by_id}
+        # 2026-12-09 (user: "very sure pages ... validated by LLM for sure"): every High page is a
+        # candidate, flagged or not (a duplicate never), and is asked every metric (H1) before the plan,
+        # so the High pages fill the limit first.
+        # 2026-12-09 (user: "Signature shouldn't be extracted from pages which are Noncodable"): a
+        # page classified Non-Codable has signature No in Extracted (LLM assist), below -- unless the
+        # LLM's page-type answer in the same call makes it Codable.
+        non_codable = {pid for pid, kind in kinds.items() if is_non_codable(kind)}
+        high = {pid for pid, avg in averages.items()
+                if (avg or 0.0) > PAGE_HIGH_ABOVE and bj_flag.get(pid) not in NOT_SENT_FLAGS}
+        holds = {"blank_junk": final_bj, "page_type": kinds, "dos": dos, "member": members, "provider": signatures}
+        for pid in sorted(high):
+            have = flagged.setdefault(pid, {})
+            added = all_metrics([m for m in MODULES if have.get(m)], ready, holds, pid,
+                                junk=bj_flag.get(pid) in ("blank", "junk"), short=is_short_row(final_bj.get(pid) or {}))
+            for m in added:
+                have[m] = [llm_flags.flag("H1", averages[pid])]
+            if not have:
+                flagged.pop(pid)
+        # Its provider question is kept only when the page type is asked in the same call (user: "if
+        # LLM turns into codable then it may be checked"): it counts only if the LLM makes it Codable.
+        for pid in non_codable:
+            if not (flagged.get(pid) or {}).get("page_type"):
+                (flagged.get(pid) or {}).pop("provider", None)
+        flagged = {pid: f for pid, f in flagged.items() if f}
+        chosen = plan(flagged, ready, len(pages), s["budget_pct"], order, high=high, averages=averages)
         send: dict[int, list[str]] = chosen["send"]
 
         # Pages compared for blank / junk: previous and next page in page order (not duplicates).
@@ -731,6 +882,17 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                                      "junk_subtype": row.get("junk_subtype"),
                                                      "confidence": cases.number(row.get("confidence"))},
                                        "flags": flagged[pid].get("blank_junk"), "subtypes": list(JUNK_SUBTYPES)}
+            if "page_type" in modules:
+                kind = kinds.get(pid) or {}
+                numbered["page_type"] = page_type_candidates(kind)
+                prev_p = neighbour(pid, -1)
+                previous_kind = kinds.get(prev_p["id"]) or {} if prev_p else {}
+                facts["page_type"] = {
+                    "extracted": {"path": page_type_path(kind), "confidence": cases.number(kind.get("confidence")),
+                                  "decided_by": kind.get("decided_by")},
+                    "candidates": numbered["page_type"],
+                    "previous_page_type": page_type_path(previous_kind) if previous_kind else None,
+                }
             if "dos" in modules:
                 row = dos.get(pid) or {}
                 numbered["dos"] = candidates(rows_of(page, "dos"), "key", "tier", "sentence", "value", "dos_from", "dos_to",
@@ -757,6 +919,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             if "provider" in modules:
                 sig = signatures.get(pid) or {}
                 facts["provider"] = {
+                    # 2026-12-09 (user): the LLM is told the page's codability; a Non-Codable page is never signed.
+                    "codability": "Non-Codable" if pid in non_codable else "Codable",
                     "extracted": {"signed": bool(sig.get("signature_present")), "provider_name": sig.get("provider_name"),
                                   "credentials": sig.get("provider_credentials"), "confidence": cases.number(sig.get("confidence"))},
                     "signature_candidates": candidates(rows_of(page, "electronic_signature"), "key", "region", "sentence",
@@ -775,6 +939,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 following = layout.layout_text(raws(next_p["id"]), engine) if next_p else None
                 previous = previous if previous and previous[0] else None
                 following = following if following and following[0] else None
+            elif "page_type" in modules:
+                # 2026-12-08 (user): page type reads the page and the page before it, one engine.
+                prev_p = neighbour(pid, -1)
+                engine = layout.shared_engine([own_raws] + ([raws(prev_p["id"])] if prev_p else []))
+                text = layout.layout_text(own_raws, engine)
+                previous = layout.layout_text(raws(prev_p["id"]), engine) if prev_p else None
+                previous = previous if previous and previous[0] else None
             elif image is None:
                 text = layout.layout_text(own_raws)
             text = text if text and text[0] else None
@@ -898,6 +1069,42 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         detail.update({k: got[k] for k in ("error", "model") if got.get(k)})
                     return got, detail
 
+                if pid in kinds and page_flags.get("page_type"):
+                    kind = kinds[pid]
+                    own_path = page_type_path(kind)
+                    module_conf = cases.number(kind.get("confidence"))
+                    value = {"llm_page_type": kind.get("page_type"), "llm_page_subtype": kind.get("page_subtype"),
+                             "llm_classification_category": kind.get("classification_category"),
+                             "llm_confidence": module_conf, "llm_method": "extracted"}
+                    got, detail = outcome("page_type")
+                    detail["based_on"] = {"page_type": kind.get("page_type"), "page_subtype": kind.get("page_subtype"),
+                                          "path": own_path}
+                    if "dropped" in detail:
+                        value["llm_method"] = "dropped"
+                    elif got is not None and got.get("failed"):
+                        detail["review"] = "the LLM call failed: Extracted kept"
+                    elif got is not None:
+                        checked = page_type_answer(got.get("json"), (built.get(pid) or {}).get("numbered", {}).get("page_type") or [],
+                                                   own_path, kind.get("classification_category"), module_conf) if "error" not in got else None
+                        detail["answer"] = shown(got, "path", "candidate", "confidence", "reason")
+                        if checked is None:
+                            value["llm_method"] = "rejected"
+                            detail.setdefault("error", "answer not usable (not a path of the taxonomy)")
+                        else:
+                            value = {"llm_page_type": checked["page_type"], "llm_page_subtype": checked["page_subtype"],
+                                     "llm_classification_category": checked["category"],
+                                     "llm_confidence": checked["confidence"], "llm_method": "llm"}
+                            # 2026-12-09 (user): the LLM's codability decides the provider signature below.
+                            if checked["category"] == "non_codeable":
+                                non_codable.add(pid)
+                            else:
+                                non_codable.discard(pid)
+                            detail["agrees"] = checked["agrees"]
+                            changed += 0 if checked["agrees"] else 1
+                    if entry is not None and detail.get("cases"):
+                        entry["page_type"] = {**detail, "value": value}
+                    if detail.get("cases"):
+                        set_page_type_llm(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
                 if pid in dos:
                     row = dos[pid]
                     own_from, own_to = cases.iso(row.get("date_of_service_from")), cases.iso(row.get("date_of_service_to"))
@@ -955,7 +1162,15 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     if entry is not None and detail.get("cases"):
                         entry["member"] = {**detail, "value": value}
                     set_member_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
-                if pid in signatures:
+                if pid in signatures and pid in non_codable:
+                    sig = signatures[pid]
+                    value = {"llm_signature_present": False, "llm_provider_name": None, "llm_provider_credentials": None,
+                             "llm_confidence": cases.number((kinds.get(pid) or {}).get("confidence")),
+                             "llm_method": NON_CODABLE_METHOD}
+                    detail = {"based_on": {"signed": bool(sig.get("signature_present")), "name": sig.get("provider_name") or None},
+                              "review": "a Non-Codable page has no provider signature"}
+                    set_provider_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
+                elif pid in signatures:
                     sig = signatures[pid]
                     signed = bool(sig.get("signature_present"))
                     name, creds = sig.get("provider_name") or None, sig.get("provider_credentials") or None
@@ -1032,7 +1247,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 LOG_COLUMNS = ("page", "page_name", "question", "cases", "flag_numbers", "sent", "not_sent_why", "extracted",
                "llm_answer", "llm_reason", "kept", "method", "agrees", "error", "image", "engine", "model",
                "input_tokens", "output_tokens")
-QUESTION_ORDER = ("rotation", "readability", "blank_junk", "dos", "member", "provider")
+QUESTION_ORDER = ("rotation", "readability", "blank_junk", "page_type", "dos", "member", "provider")
 
 
 def _pairs(values: Any, skip: tuple[str, ...] = ()) -> str:
