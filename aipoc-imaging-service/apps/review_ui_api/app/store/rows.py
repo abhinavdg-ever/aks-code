@@ -75,7 +75,10 @@ CHART_STATUS_TO_OCR: dict[str, str] = {
     "dos_extract": "IMAGING_IN_PROGRESS",
     "page_subtype": "IMAGING_IN_PROGRESS",
     "encounter_type": "IMAGING_IN_PROGRESS",
+    "llm_assist": "IMAGING_IN_PROGRESS",
+    "continuity": "IMAGING_IN_PROGRESS",
     "page_sequencing": "IMAGING_IN_PROGRESS",
+    "imaging_final": "IMAGING_IN_PROGRESS",
 }
 
 # v7: once status is just "processing", which stage it is in comes from
@@ -88,6 +91,7 @@ IMAGING_STAGES = frozenset(
         "member_verify",
         "dos_extract",
         "page_subtype",
+        "llm_assist",
         "continuity",
         "encounter_type",
         "page_sequencing",
