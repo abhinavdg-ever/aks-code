@@ -162,6 +162,43 @@ def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
     return {"error": last or "failed", "failed": True}
 
 
+def missing_parts(got: dict[str, Any], modules: list[str]) -> list[str]:
+    """The asked questions the answer holds no readable part for (a failed call: none -- it was retried)."""
+    if got.get("failed"):
+        return []
+    whole = got.get("json") if isinstance(got.get("json"), dict) else None
+
+    def readable(m: str) -> bool:
+        part = module_part(whole or {}, m, modules)
+        if part is None or ANSWER_KEYS.get(m, "") not in part:
+            return False
+        if m == "blank_junk":  # 2026-12-08 (user): blank / junk must give main / junk / blank
+            return str(part.get("verdict") or "").strip().lower() in ("main", "junk", "blank")
+        return True
+
+    return [m for m in modules if whole is None or not readable(m)]
+
+
+def call_checked(messages: list[dict[str, Any]], chart_id: Optional[int], modules: list[str]) -> dict[str, Any]:
+    """``call`` and, when the answer is not in the asked format, ONE more call that says so
+    (2026-12-08, user: "ensure all of them return the right format, if not 1 retry"). The second
+    answer is used when it reads; tokens are both calls'."""
+    got = call(messages, chart_id, len(modules))
+    missing = missing_parts(got, modules)
+    if not missing:
+        return got
+    shape = ", ".join(f'"{m}": {{...}}' for m in modules)
+    again = messages + [{"role": "user", "content": (
+        f"Your answer was not in the asked format (missing: {', '.join(missing)}). Answer again, JSON only, "
+        f"exactly {{{shape}}}: each key holding that question's object as its block describes.")}]
+    second = call(again, chart_id, len(modules))
+    tokens = dict(got.get("tokens") or {})
+    for k, v in (second.get("tokens") or {}).items():
+        tokens[k] = (tokens.get(k) or 0) + v if isinstance(v, (int, float)) else v
+    use = second if not missing_parts(second, modules) or got.get("json") is None else got
+    return {**use, "tokens": tokens, "format_retry": True}
+
+
 def http_error(exc: urllib.error.HTTPError) -> str:
     """'HTTP 400 (content_filter: ...)': the status plus Azure's own error code and message."""
     text = f"HTTP {exc.code}"
@@ -195,6 +232,41 @@ def retry_after(exc: urllib.error.HTTPError) -> Optional[float]:
         return None
 
 
+# The key each module's own answer always carries (llm_prompts.json blocks): how a flat answer is told apart.
+ANSWER_KEYS = {"readability": "readable", "blank_junk": "verdict", "dos": "dos_from",
+               "member": "patient_name", "provider": "signed"}
+
+
+def _key(name: Any) -> str:
+    return "".join(ch for ch in str(name).lower() if ch.isalnum())
+
+
+def module_part(whole: dict[str, Any], m: str, modules: list[str]) -> Optional[dict[str, Any]]:
+    """The module's answer inside the one call's JSON. 2026-12-08 (user, "not working for a lot of
+    cases"): a page asked one question often gets a flat answer ({"verdict": ...}) or a differently
+    written key ("Blank/Junk", "blankJunk") or the bare value ({"blank_junk": "junk", ...}); all
+    count, as long as the answer is clearly the module's."""
+    names = {_key(x) for x in MODULES}
+    while len(whole) == 1 and not names & {_key(k) for k in whole}:
+        inner = next(iter(whole.values()))  # {"answer": {...}} / {"result": {...}}: look one level down
+        if not isinstance(inner, dict):
+            break
+        whole = inner
+    by_key = {_key(k): v for k, v in whole.items()}
+    part = by_key.get(_key(m))
+    own = ANSWER_KEYS.get(m)
+    if isinstance(part, dict):
+        return part
+    bare_ok = (isinstance(part, bool) and m in ("readability", "provider")) or (
+        m == "blank_junk" and isinstance(part, str) and part.strip().lower() in ("main", "junk", "blank"))
+    if bare_ok and own:
+        rest = {k: v for k, v in whole.items() if _key(k) not in names}
+        return {**rest, own: part}
+    if own and own in whole and (len(modules) == 1 or not any(_key(x) in by_key for x in modules)):
+        return whole
+    return None
+
+
 def split_answer(got: dict[str, Any], modules: list[str]) -> dict[str, dict[str, Any]]:
     """The one call's result as each module's {json, error, model}."""
     out: dict[str, dict[str, Any]] = {}
@@ -206,11 +278,14 @@ def split_answer(got: dict[str, Any], modules: list[str]) -> dict[str, dict[str,
             if got.get("failed"):
                 one["failed"] = True
         else:
-            part = (whole or {}).get(m)
-            if isinstance(part, dict):
+            part = module_part(whole or {}, m, modules)
+            if part is not None:
                 one["json"] = part
             else:
-                one["error"] = f"the answer had no '{m}' part"
+                # keys only, never values (a value may be a patient name)
+                one["error"] = f"the answer had no '{m}' part (keys: {', '.join(sorted(map(str, whole or {}))) or 'none'})"
+                if whole:
+                    one["whole"] = whole  # shown in llm_answer, so a dropped answer is still visible
         out[m] = one
     return out
 
@@ -223,11 +298,6 @@ def worst_confidence(flags: dict[str, list[dict[str, Any]]]) -> float:
     missing = _canon_number("missing_confidence", 0.5)
     values = [cases.number(f.get("confidence")) for found in flags.values() for f in found]
     return min((missing if v is None else v) for v in values) if values else missing
-
-
-def short_page(flags: dict[str, list[dict[str, Any]]]) -> bool:
-    """The page's blank / junk flag was raised on a short page (B1 / B2 carry ``short``)."""
-    return any(bool(f.get("short")) for f in flags.get("blank_junk") or [])
 
 
 def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool], total_pages: int,
@@ -244,9 +314,10 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
             off[pid] = [m for m in mods if not on.get(m)]
         if [m for m in mods if on.get(m)]:
             asked[pid] = [m for m in mods if on.get(m)]
-    # 2026-12-08 (user): a blank / junk SHORT page always goes, over and above the limit, and takes
-    # no place in it; every other page shares the limit, worst first.
-    extra = [pid for pid in asked if "blank_junk" in asked[pid] and short_page(flagged[pid])]
+    # 2026-12-08 (user): a page flagged for blank / junk always goes, over and above the limit, and
+    # takes no place in it (was: short pages only); its other questions ride in the same call. Every
+    # other page shares the limit, worst first.
+    extra = [pid for pid in asked if "blank_junk" in asked[pid]]
     ranked = sorted((pid for pid in asked if pid not in extra),
                     key=lambda pid: (worst_confidence({m: flagged[pid][m] for m in asked[pid]}),
                                      (order or {}).get(pid, pid)))
@@ -479,6 +550,14 @@ def _detail_json(found: Optional[dict[str, Any]], *keys: str) -> Optional[dict[s
     return {k: found.get(k) for k in keys} if isinstance(found, dict) else None
 
 
+def shown(got: dict[str, Any], *keys: str) -> Optional[dict[str, Any]]:
+    """What the LLM said, for llm_answer: the module's own part, else the whole answer (2026-12-08,
+    user: a rejected or unreadable answer showed blank)."""
+    if isinstance(got.get("json"), dict):
+        return _detail_json(got["json"], *keys)
+    return got.get("whole") if isinstance(got.get("whole"), dict) else None
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     from common import llm_usage
     from modules.blank_junk.llm_judge import record_usage
@@ -606,7 +685,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         results: dict[int, dict[str, Any]] = {}
         if built:
             with ThreadPoolExecutor(max_workers=int(_canon_value("workers", 4))) as pool:
-                futures = {pid: pool.submit(call, b["messages"], chart_id, len(b["modules"])) for pid, b in built.items()}
+                futures = {pid: pool.submit(call_checked, b["messages"], chart_id, b["modules"]) for pid, b in built.items()}
             results = {pid: f.result() for pid, f in futures.items()}
             for pid, got in results.items():
                 if got.get("tokens"):
@@ -643,7 +722,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         checked = readability_answer(got.get("json"), q.get("is_readable"),
                                                      cases.number(q.get("readability_confidence"))) if "error" not in got else None
                         note.update(error=got.get("error") or (None if checked else "answer not usable (no readable true / false)"),
-                                    answer=_detail_json(got.get("json"), "readable", "cause", "confidence", "reason"))
+                                    answer=shown(got, "readable", "cause", "confidence", "reason"))
                         if checked is not None:
                             set_readability_llm(conn, chart_id=chart_id, page_id=pid,
                                                 value={k: checked[k] for k in ("is_readable", "cause", "confidence", "method", "reason", "review")})
@@ -656,8 +735,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     note = {"review": review_reason("blank_junk", pid)}
                     if got is not None:
                         checked = blank_junk_answer(got.get("json"), bj_flag.get(pid), cases.number(row.get("raw_confidence"))) if "error" not in got else None
-                        note.update(error=got.get("error") or (None if checked else "answer not usable (no main / junk / blank)"),
-                                    answer=_detail_json(got.get("json"), "verdict", "junk_subtype", "confidence", "reason"))
+                        card_kept = None
+                        if (checked is not None and checked["flag"] == "not_blank_junk"
+                                and str(row.get("raw_junk_subtype") or row.get("junk_subtype") or "") == "Cards"):
+                            # 2026-12-08 (user): a card is Blank / Junk (Junk / Cards); the LLM never makes it a normal page.
+                            checked, card_kept = None, "a card stays Junk / Cards: the LLM's main not used"
+                        note.update(error=got.get("error") or card_kept or (None if checked else "answer not usable (no main / junk / blank)"),
+                                    answer=shown(got, "verdict", "junk_subtype", "confidence", "reason"))
                         if checked is not None and row:
                             # 2026-12-08 (user): raw / llm / final -- the LLM's verdict goes to llm_*,
                             # the stage's stays; later stages read the LLM's (common.db.get_blank_junk_final).
@@ -673,7 +757,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     entry["blank_junk"] = note
                 if pid in results:
                     got = results[pid]
-                    entry["call"] = {"error": got.get("error"), "tokens": got.get("tokens"), "model": got.get("model")}
+                    entry["call"] = {"error": got.get("error"), "failed": bool(got.get("failed")), "tokens": got.get("tokens"),
+                                     "model": got.get("model")}
                 log.append(entry)
             by_page = {e["page"]: e for e in log}
 
@@ -712,7 +797,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     elif got is not None:
                         checked = dos_answer(got.get("json"), own_from, own_to, module_conf,
                                              (built.get(pid) or {}).get("numbered", {}).get("dos") or [], page_text) if "error" not in got else None
-                        detail["answer"] = _detail_json(got.get("json"), "dos_from", "dos_to", "candidate", "confidence", "reason")
+                        detail["answer"] = shown(got, "dos_from", "dos_to", "candidate", "confidence", "reason")
                         if checked is None:
                             value["llm_method"] = "rejected"
                             detail.setdefault("error", "answer not usable (not a date, or not on the page)")
@@ -738,7 +823,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     elif got is not None:
                         known = tuple(str(r.get("value") or "") for r in rows_of(page, "name")) + (str(m.get("provided_name") or ""), str(name or ""))
                         checked = member_answer(got.get("json"), page_text, name, dob, module_conf, known) if "error" not in got else None
-                        detail["answer"] = _detail_json(got.get("json"), "patient_name", "patient_dob", "candidate", "matches_requested",
+                        detail["answer"] = shown(got, "patient_name", "patient_dob", "candidate", "matches_requested",
                                                         "same_person", "ambiguous", "confidence", "reason")
                         if checked is None:
                             value["llm_method"] = "rejected"
@@ -770,7 +855,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         detail["review"] = "the LLM call failed: Extracted kept"
                     elif got is not None:
                         checked = provider_answer(got.get("json"), page_text, signed, name, module_conf) if "error" not in got else None
-                        detail["answer"] = _detail_json(got.get("json"), "signed", "provider_name", "credentials", "position",
+                        detail["answer"] = shown(got, "signed", "provider_name", "credentials", "position",
                                                         "confidence", "reason")
                         if checked is None:
                             value["llm_method"] = "rejected"
@@ -827,6 +912,20 @@ def _pairs(values: Any, skip: tuple[str, ...] = ()) -> str:
     return "; ".join(f"{k}={v}" for k, v in values.items() if k not in skip and v not in (None, "", [], {}))
 
 
+def agrees_text(entry: dict[str, Any], note: dict[str, Any], kept: dict[str, Any]) -> str:
+    """2026-12-08 (user): yes / no / rejected / failed; blank for a page not sent. failed: the call
+    failed; rejected: an answer came back that could not be used (wrong format, not on the page, a
+    card kept); yes / no: the LLM's usable answer agrees with Extracted or changed it."""
+    if not entry.get("sent"):
+        return ""
+    if (entry.get("call") or {}).get("failed") or note.get("failed") or "call failed" in str(note.get("review") or ""):
+        return "failed"
+    agrees = note.get("agrees", kept.get("agrees"))
+    if (kept.get("llm_method") or kept.get("method")) == "rejected" or note.get("error") or agrees is None:
+        return "rejected"
+    return "yes" if agrees else "no"
+
+
 def log_rows(log: list[dict[str, Any]], state: dict[str, Any], summary: dict[str, Any]) -> list[dict[str, Any]]:
     """``llm_assist.csv`` rows (2026-12-08, user: CSV, not JSON): one per flagged page and question,
     then a SUMMARY row. The call's tokens sit on the page's first row only, so a column sum is right."""
@@ -852,7 +951,7 @@ def log_rows(log: list[dict[str, Any]], state: dict[str, Any], summary: dict[str
                 "llm_reason": (answer or {}).get("reason"),
                 "kept": _pairs(kept, skip=("llm_method", "method", "agrees", "reason", "review")),
                 "method": kept.get("llm_method") or kept.get("method"),
-                "agrees": {True: "yes", False: "no"}.get(note.get("agrees", kept.get("agrees"))),
+                "agrees": agrees_text(entry, note, kept),
                 "error": note.get("error") or call.get("error") or note.get("dropped"),
                 "image": {True: "yes", False: "no"}.get(entry.get("image")) if entry.get("sent") else "",
                 "engine": entry.get("engine"),
