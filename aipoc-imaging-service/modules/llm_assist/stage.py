@@ -2,7 +2,7 @@
 ``llm_assist``.
 
 Every earlier stage flags only its very bad, unsure pages, with a case code and the numbers that tripped
-it (``staging/llm_flags.json``, ``common/llm_flags.py``; thresholds in ``resources/canon/llm_canon.json``):
+it (``staging/llm_flags.csv``, ``common/llm_flags.py``; thresholds in ``resources/canon/llm_canon.json``):
 readability Q1, blank / junk B1-B2, DOS D1-D5, member M1-M3, provider signature P1-P4. This stage asks
 each flagged page ONCE, with every flagged question whose switch is on:
 
@@ -10,7 +10,7 @@ each flagged page ONCE, with every flagged question whose switch is on:
   ``LLM_MEMBER``, ``LLM_PROVIDER``. A flag whose switch is off keeps Extracted and is listed for review.
 * Budget: at most ``LLM_BUDGET_PCT`` (default 25) per cent of the chart's pages, worst first (the page's
   lowest flag confidence; a flag without one reads 0.5). The rest keep Extracted and are listed for
-  review (data only, ``staging/llm_assist.json``).
+  review (data only, ``staging/llm_assist.csv``).
 * The call: a fixed system prompt (``resources/canon/llm_prompts.json``, the same text every call so it
   is cached) with a block per question, then ASK / FLAGS / FACTS (numbered candidates) and the page.
   The page goes as its full image (2048 px, high detail) when readability or provider is asked or the
@@ -22,10 +22,10 @@ each flagged page ONCE, with every flagged question whose switch is on:
 * Writes: readability -> ``quality_detail.readability_llm``; blank / junk -> the final
   ``blank_junk_classification`` row (a page the LLM makes blank / junk drops its other answers); DOS /
   member / provider -> the ``llm_*`` columns (every page: a copy of Extracted when not answered).
-  ``llm_method``: 'llm' answered and used, 'extracted' not asked, 'rejected' the answer was not usable
-  or the call failed, 'ambiguous' member could not tell two people apart (Extracted kept, at most 0.60),
+  ``llm_method``: 'llm' answered and used, 'extracted' not asked or the call failed (Extracted kept),
+  'rejected' the answer was not usable, 'ambiguous' member could not tell two people apart (Extracted kept, at most 0.60),
   'dropped' the LLM made the page blank / junk.
-* Tokens: one page_usage row per call (its modules and case codes) and ``staging/llm_usage.json``.
+* Tokens: one page_usage row per call (its modules and case codes) and ``staging/llm_usage.csv``.
 """
 from __future__ import annotations
 
@@ -35,7 +35,6 @@ import math
 import re
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
 from typing import Any, Optional
 
 from apps.worker.stages._support import mark_completed, stage_run
@@ -60,9 +59,9 @@ from modules.llm_assist import cases, layout, prompts
 logger = logging.getLogger(__name__)
 
 STAGE = "llm_assist"
-STEP = "llm_assist"  # its rows in staging/llm_usage.json
+STEP = "llm_assist"  # its rows in staging/llm_usage.csv
 MODULE = "llm"  # one call per page; the row's modules column names what it answered
-OUTPUT_FILE = "llm_assist.json"
+OUTPUT_FILE = "llm_assist.csv"
 MODULES = llm_flags.MODULES  # readability, blank_junk, dos, member, provider (the prompt's order)
 SWITCHES = {"readability": "LLM_READABILITY", "blank_junk": "BLANK_JUNK_LLM", "dos": "LLM_DOS",
             "member": "LLM_MEMBER", "provider": "LLM_PROVIDER",
@@ -133,13 +132,18 @@ def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
     if not llm_judge.reasoning_model(s["deployment"]):
         body["max_tokens"] = 300 * max(1, answers)
     last = ""
-    for attempt in range(llm_judge.ATTEMPTS):
+    attempts = max(1, int(_canon_value("attempts", 6)))
+    for attempt in range(attempts):
+        wait = min(30.0, 2.0 * 2 ** attempt)
         try:
             data = llm_judge._post(url, s["key"], body)
         except urllib.error.HTTPError as exc:
-            last = f"HTTP {exc.code}"
+            last = http_error(exc)
             if exc.code not in (408, 429, 500, 502, 503, 504):
                 break
+            advised = retry_after(exc)
+            if advised is not None:
+                wait = min(60.0, advised + 0.5)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             last = type(exc).__name__
         else:
@@ -153,8 +157,42 @@ def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
             if out["json"] is None:
                 out["error"] = "the answer was not the JSON asked for"
             return out
-        time.sleep(min(8.0, 1.0 * 2 ** attempt))
-    return {"error": last or "failed"}
+        if attempt + 1 < attempts:
+            time.sleep(wait)
+    return {"error": last or "failed", "failed": True}
+
+
+def http_error(exc: urllib.error.HTTPError) -> str:
+    """'HTTP 400 (content_filter: ...)': the status plus Azure's own error code and message."""
+    text = f"HTTP {exc.code}"
+    try:
+        found = json.loads(exc.read().decode("utf-8", "replace") or "{}")
+    except Exception:  # noqa: BLE001 - the body is only a hint
+        return text
+    err = found.get("error") if isinstance(found, dict) else None
+    if isinstance(err, dict):
+        inner = err.get("innererror") if isinstance(err.get("innererror"), dict) else {}
+        code = inner.get("code") or err.get("code") or ""
+        message = " ".join(str(err.get("message") or "").split())[:160]
+        hint = ": ".join(x for x in (str(code), message) if x)
+        if hint:
+            text += f" ({hint})"
+    return text
+
+
+def retry_after(exc: urllib.error.HTTPError) -> Optional[float]:
+    """Seconds Azure asked us to wait (retry-after-ms / Retry-After), or None."""
+    headers = exc.headers
+    if not headers:
+        return None
+    try:
+        ms = headers.get("retry-after-ms")
+        if ms:
+            return max(0.0, float(ms) / 1000.0)
+        raw = headers.get("Retry-After")
+        return max(0.0, float(raw)) if raw else None
+    except (TypeError, ValueError):
+        return None
 
 
 def split_answer(got: dict[str, Any], modules: list[str]) -> dict[str, dict[str, Any]]:
@@ -165,6 +203,8 @@ def split_answer(got: dict[str, Any], modules: list[str]) -> dict[str, dict[str,
         one: dict[str, Any] = {k: got[k] for k in ("model",) if got.get(k)}
         if "error" in got and whole is None:
             one["error"] = got["error"]
+            if got.get("failed"):
+                one["failed"] = True
         else:
             part = (whole or {}).get(m)
             if isinstance(part, dict):
@@ -655,6 +695,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     detail["based_on"] = {"from": own_from, "to": own_to}
                     if "dropped" in detail:
                         value["llm_method"] = "dropped"
+                    elif got is not None and got.get("failed"):
+                        detail["review"] = "the LLM call failed: Extracted kept"
                     elif got is not None:
                         checked = dos_answer(got.get("json"), own_from, own_to, module_conf,
                                              (built.get(pid) or {}).get("numbered", {}).get("dos") or [], page_text) if "error" not in got else None
@@ -679,6 +721,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     detail["based_on"] = {"name": name, "dob": dob}
                     if "dropped" in detail:
                         value["llm_method"] = "dropped"
+                    elif got is not None and got.get("failed"):
+                        detail["review"] = "the LLM call failed: Extracted kept"
                     elif got is not None:
                         known = tuple(str(r.get("value") or "") for r in rows_of(page, "name")) + (str(m.get("provided_name") or ""), str(name or ""))
                         checked = member_answer(got.get("json"), page_text, name, dob, module_conf, known) if "error" not in got else None
@@ -710,6 +754,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     detail["based_on"] = {"signed": signed, "name": name}
                     if "dropped" in detail:
                         value["llm_method"] = "dropped"
+                    elif got is not None and got.get("failed"):
+                        detail["review"] = "the LLM call failed: Extracted kept"
                     elif got is not None:
                         checked = provider_answer(got.get("json"), page_text, signed, name, module_conf) if "error" not in got else None
                         detail["answer"] = _detail_json(got.get("json"), "signed", "provider_name", "credentials", "position",
@@ -743,23 +789,86 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                    "answered": sum(1 for g in results.values() if "error" not in g), "changed": changed,
                    "made_blank_junk": len(made_blank_junk), "ready": ready, "reason": state["reason"]}
         _write_log(ctx.chart_name, log, state, summary)
-        logger.info("llm stage: %s flagged page(s), %s sent (budget %s), %s over budget, %s value(s) changed%s",
-                    len(flagged), len(built), chosen["budget"], len(chosen["over_budget"]), changed,
-                    f" ({state['reason']})" if state["reason"] else "")
+        # 2026-12-08 (user: "Not able to understand a log"): what happened, in words.
+        failed = sum(1 for g in results.values() if "error" in g)
+        logger.info("llm result: %s page(s) flagged; %s sent to the LLM (limit %s = %s%% of pages), %s answered, "
+                    "%s failed; %s over the limit, %s switched off; %s value(s) changed%s",
+                    len(flagged), len(built), chosen["budget"], f"{s['budget_pct']:g}", len(built) - failed, failed,
+                    len(chosen["over_budget"]), len(chosen["off"]), changed,
+                    f" (off: {state['reason']})" if state["reason"] else "")
         return summary
 
 
+LOG_COLUMNS = ("page", "page_name", "question", "cases", "flag_numbers", "sent", "not_sent_why", "extracted",
+               "llm_answer", "llm_reason", "kept", "method", "agrees", "error", "image", "engine", "model",
+               "input_tokens", "output_tokens")
+QUESTION_ORDER = ("readability", "blank_junk", "dos", "member", "provider")
+
+
+def _pairs(values: Any, skip: tuple[str, ...] = ()) -> str:
+    """{"from": "2026-02-11", "to": None} -> "from=2026-02-11"; plain text stays as it is."""
+    if not isinstance(values, dict):
+        return "" if values is None else str(values)
+    return "; ".join(f"{k}={v}" for k, v in values.items() if k not in skip and v not in (None, "", [], {}))
+
+
+def log_rows(log: list[dict[str, Any]], state: dict[str, Any], summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """``llm_assist.csv`` rows (2026-12-08, user: CSV, not JSON): one per flagged page and question,
+    then a SUMMARY row. The call's tokens sit on the page's first row only, so a column sum is right."""
+    rows: list[dict[str, Any]] = []
+    for entry in log:
+        flags = entry.get("flags") or {}
+        call = entry.get("call") or {}
+        tokens = call.get("tokens") or {}
+        first = True
+        for question in [q for q in QUESTION_ORDER if q in flags] + [q for q in flags if q not in QUESTION_ORDER]:
+            note = entry.get(question) or {}
+            answer = note.get("answer") if isinstance(note.get("answer"), dict) else None
+            kept = note.get("value") if isinstance(note.get("value"), dict) else {}
+            found = flags.get(question) or []
+            rows.append({
+                "page": entry.get("page_number"), "page_name": entry.get("page"), "question": question,
+                "cases": " ".join(str(f.get("code")) for f in found if f.get("code")),
+                "flag_numbers": " | ".join(_pairs(f, skip=("code",)) for f in found),
+                "sent": "yes" if entry.get("sent") else "no",
+                "not_sent_why": note.get("review") or ("" if entry.get("sent") else "not sent"),
+                "extracted": _pairs(note.get("based_on")),
+                "llm_answer": _pairs(answer, skip=("reason",)),
+                "llm_reason": (answer or {}).get("reason"),
+                "kept": _pairs(kept, skip=("llm_method", "method", "agrees", "reason", "review")),
+                "method": kept.get("llm_method") or kept.get("method"),
+                "agrees": {True: "yes", False: "no"}.get(note.get("agrees", kept.get("agrees"))),
+                "error": note.get("error") or call.get("error") or note.get("dropped"),
+                "image": {True: "yes", False: "no"}.get(entry.get("image")) if entry.get("sent") else "",
+                "engine": entry.get("engine"),
+                "model": call.get("model") if first else "",
+                "input_tokens": tokens.get("in") if first else "",
+                "output_tokens": tokens.get("out") if first else "",
+            })
+            first = False
+    rows.append({"page": "SUMMARY", "question": "all",
+                 "cases": f"{summary.get('flagged', 0)} page(s) flagged",
+                 "sent": f"{summary.get('sent', 0)} of limit {summary.get('budget', 0)}",
+                 "not_sent_why": "; ".join(x for x in (
+                     f"{summary.get('over_budget', 0)} over the limit" if summary.get("over_budget") else "",
+                     f"{summary.get('switched_off', 0)} switched off" if summary.get("switched_off") else "",
+                     f"off: {state.get('reason')}" if state.get("reason") else "") if x),
+                 "kept": f"{summary.get('changed', 0)} value(s) changed",
+                 "agrees": f"{summary.get('answered', 0)} answered",
+                 "model": state.get("deployment")})
+    return rows
+
+
 def _write_log(chart_name: str, log: list[dict[str, Any]], state: dict[str, Any], summary: dict[str, Any]) -> None:
-    """``staging/llm_assist.json``: every flagged page -- its flags, whether it was sent (or why not:
-    switched off, over the budget), the call, each question's answer and the value kept."""
+    """``staging/llm_assist.csv``: every flagged page and question -- its cases, whether it was sent (or
+    why not: switched off, over the budget), what Extracted had, the LLM's answer and reason, the
+    value kept, any error -- and a SUMMARY row."""
     try:
         from common.config import staging_dir
+        from common.csv_file import drop_old_json, write_rows
 
         path = staging_dir(chart_name) / OUTPUT_FILE
-        path.parent.mkdir(parents=True, exist_ok=True)
-        body = {"chart_name": chart_name, "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "status": {k: state.get(k) for k in ("enabled", "ready", "reason", "deployment", "budget_pct", "modules")},
-                "summary": summary, "pages": log}
-        path.write_text(json.dumps(body, indent=1, default=str), encoding="utf-8")
+        write_rows(path, LOG_COLUMNS, log_rows(log, state, summary))
+        drop_old_json(path)
     except Exception as exc:  # noqa: BLE001 - the log is for people, not the run
-        logger.warning("llm_assist.json not written for %s: %s", chart_name, exc)
+        logger.warning("llm_assist.csv not written for %s: %s", chart_name, exc)
