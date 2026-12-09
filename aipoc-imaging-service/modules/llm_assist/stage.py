@@ -3,7 +3,7 @@
 
 Every earlier stage flags only its very bad, unsure pages, with a case code and the numbers that tripped
 it (``staging/llm_flags.csv``, ``common/llm_flags.py``; thresholds in ``resources/canon/llm_canon.json``):
-readability Q1, blank / junk B1-B2, DOS D1-D5, member M1-M3, provider signature P1-P4. This stage asks
+readability Q1, blank / junk B1-B2, DOS D1-D6, member M1-M3, provider signature P1-P4. This stage asks
 each flagged page ONCE, with every flagged question whose switch is on:
 
 * Switches: ``LLM_ENABLED`` (master), ``LLM_READABILITY``, ``BLANK_JUNK_LLM``, ``LLM_DOS``,
@@ -421,8 +421,8 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     """Which pages go: {"send": {page_id: [modules]}, "off": {page_id: [modules]}, "over_budget":
     {page_id: [modules]}, "budget": n}. Only modules whose switch is on are asked; at most
     ceil(pages x pct / 100) pages. Always sent (2026-12-09, user): a stage's own blank / junk flag, a
-    readability flag and a DOS flag at or under 50% confidence (its DOS question only), taking no
-    place in the limit, and every page averaging above 80%, most sure
+    readability flag and a page type / DOS / member / provider flag at or under 50% confidence (every
+    flagged metric of the page in one call), taking no place in the limit, and every page averaging above 80%, most sure
     first, even past the limit; the High pages count against the limit and the other flagged pages
     get what is left, worst first (ties in page order)."""
     budget = math.ceil(max(0, total_pages) * max(0.0, min(100.0, budget_pct)) / 100.0)
@@ -441,14 +441,15 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     extra = [pid for pid in asked
              if any(f.get("code") != "H1" for m in ("blank_junk", "readability") if m in asked[pid]
                     for f in flagged[pid].get(m) or [])]
-    # 2026-12-09 (user: "Only for DOS - extremely low confidence like 50% also - above limit please
-    # send those pages"; then "feed only DOS of the page"): a DOS flag at or under
-    # dos_always_at_or_below (0.50) sends the page outside the limit with its DOS question only;
-    # its other questions still compete for the limit.
-    low_dos_cut = float(_canon_value("dos_always_at_or_below", 0.50))
-    low_dos = [pid for pid in asked if pid not in extra and "dos" in asked[pid]
-               and any(f.get("code") != "H1" and cases.number(f.get("confidence")) is not None
-                       and float(f["confidence"]) <= low_dos_cut for f in flagged[pid].get("dos") or [])]
+    # 2026-12-09 (user: "For provider, member and page also <50% confidence items should go into the
+    # LLM. Combined call for all the metrics flagged"): a page type, DOS, member or provider flag at or
+    # under low_confidence_always_at_or_below (0.50) sends the page outside the limit, every flagged
+    # metric of the page in its one call (replaces the morning's DOS-question-only rule).
+    low_cut = float(_canon_value("low_confidence_always_at_or_below", 0.50))
+    extra += [pid for pid in asked if pid not in extra
+              and any(f.get("code") != "H1" and cases.number(f.get("confidence")) is not None
+                      and float(f["confidence"]) <= low_cut
+                      for m in EXTRACTION_MODULES if m in asked[pid] for f in flagged[pid].get(m) or [])]
     # 2026-12-09 (user: "every page above 80% sent whatever the limit" -- "Yes!"): every High page
     # (average above 80%) goes too, even past the limit, most sure first; they count against the
     # limit, so the other flagged pages get only what is left of it.
@@ -470,21 +471,28 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     left = max(0, budget - sum(1 for pid in extra if pid in high))
     send = {pid: asked[pid] for pid in extra + ranked[:left]}
     over = {pid: asked[pid] for pid in ranked[left:]}
-    for pid in low_dos:
-        if pid in send:
-            continue
-        send[pid] = ["dos"]
-        rest = [m for m in asked[pid] if m != "dos"]
-        if rest:
-            over[pid] = rest
-        else:
-            over.pop(pid, None)
     return {"send": send, "off": off, "over_budget": over, "budget": budget}
 
 
 def wants_image(modules: list[str], printed_or_handwritten: Optional[str], has_text: bool) -> bool:
     return (any(m in IMAGE_MODULES for m in modules) or str(printed_or_handwritten or "").lower() in IMAGE_KINDS
             or not has_text)
+
+
+def _rejected_dos(value: dict[str, Any], module_conf: Optional[float], detail: dict[str, Any],
+                  why: str) -> dict[str, Any]:
+    """A DOS answer our checks rejected (never a failed call: rate limit, timeout, bad format) --
+    2026-12-09 (user: "Rejected in low confidence - make it not found; above 80 retain"): an Extracted
+    DOS above dos_rejected_keep_above (0.80) is kept; otherwise the page has no DOS (Not Found, 0.90)."""
+    from modules import confidence as conf
+
+    keep_above = float(_canon_value("dos_rejected_keep_above", 0.80))
+    if module_conf is not None and module_conf > keep_above:
+        detail["error"] = f"{why}; Extracted kept (above {keep_above:.0%})"
+        return {**value, "llm_method": "rejected"}
+    detail["error"] = f"{why}; DOS Not Found (Extracted at or under {keep_above:.0%})"
+    return {"llm_dos_from": None, "llm_dos_to": None, "llm_confidence": float(conf.not_found()),
+            "llm_method": "rejected"}
 
 
 def flags_line(flags: dict[str, list[dict[str, Any]]], modules: list[str]) -> str:
@@ -648,6 +656,12 @@ def combined_confidence(llm: float, module: Optional[float], agrees: bool) -> fl
     back the value, so the LLM's share is 1 - (1 - llm) x (1 - previous), still at most agreed_max
     (0.80 and 0.75 -> 0.95; 0.60 and 0.80 -> 0.92)."""
     cap = _canon_number("agreed_max" if agrees else "changed_max", 0.95)
+    # 2026-12-09 (user: "if it is not sure, the confidence should not raise to 91.6%"): agreeing with
+    # an unsure pick (at or under low_confidence_always_at_or_below) is not a second reader -- the
+    # LLM's own, at most agreed_low_max (0.70, Medium).
+    low = module is not None and module <= float(_canon_value("low_confidence_always_at_or_below", 0.50))
+    if agrees and low:
+        return round(max(min(_canon_number("agreed_low_max", 0.70), llm), module), 4)
     if agrees and module is not None:
         llm = 1.0 - (1.0 - llm) * (1.0 - max(0.0, min(1.0, module)))
     return round(max(min(cap, llm), module or 0.0), 4)
@@ -776,17 +790,26 @@ def dos_proof_missing(found: dict[str, Any], dos_from: str, pick: Optional[dict[
     at = [i for i, ln in enumerate(lines) if line in ln or (ln and ln in line and len(ln) >= 8)]
     if not at:
         return "the proof line is not on the page"
-    if len(lines) > 2 * PROOF_BAND_LINES + 1 and all(i < PROOF_BAND_LINES or i >= len(lines) - PROOF_BAND_LINES for i in at):
+    # 2026-12-09 (user): the stay's Admit / Discharge header ("Adm: 8/14/2024, D/C: 8/14/2024") is
+    # printed on every page of the stay and is the date of service, not a running print stamp.
+    if (len(lines) > 2 * PROOF_BAND_LINES + 1 and not _ADMIT_KEY_RE.search(key)
+            and all(i < PROOF_BAND_LINES or i >= len(lines) - PROOF_BAND_LINES for i in at)):
         return "the proof is in the page header / footer"
     if _STAMP_RE.search(line):
         return "the proof is a print / time stamp"
     return None
 
 
+_ADMIT_KEY_RE = re.compile(r"\b(adm(it(ted)?|ission)?|disch(arge[d]?)?|d/c)\b", re.IGNORECASE)
+
+
 # A line that holds the Extracted date only beside one of these is not a date-of-service line.
 _NEVER_DOS_RE = re.compile(r"\b(dob|d\.o\.b|birth|born|print(ed)?|fax(ed)?|sent|received by fax|amend(ed|ment)?|"
                            r"addendum|revised|corrected|next|follow[- ]?up|future|appointment|appt|return|recall|"
-                           r"(e-?)?sign(ed|ature)?|electronically)\b", re.IGNORECASE)
+                           r"(e-?)?sign(ed|ature)?|electronically|"
+                           # 2026-12-09 (user: never force-fit): medication and order dates
+                           r"discontinued|refills?|prescribed|dispensed|filled|expir(es|ed|ation)|"
+                           r"(start|end|stop|order(ed)?)\s+date)\b", re.IGNORECASE)
 
 
 def _dos_key_re() -> "re.Pattern[str]":
@@ -1245,12 +1268,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                              (built.get(pid) or {}).get("numbered", {}).get("dos") or [], page_text) if "error" not in got else None
                         detail["answer"] = shown(got, "dos_from", "dos_to", "candidate", "not_found", "wrong_because",
                                                  "proof", "confidence", "reason")
-                        if checked is None:
-                            value["llm_method"] = "rejected"
-                            detail.setdefault("error", "answer not usable (not a date, or not on the page)")
+                        if checked is None and "error" in got:
+                            # A technical failure (wrong format after the retries), not a judgement: kept.
+                            detail["review"] = f"the LLM answer was not usable ({got['error']}): Extracted kept"
+                        elif checked is None:
+                            value = _rejected_dos(value, module_conf, detail,
+                                                  "answer not usable (not a date, or not on the page)")
                         elif checked.get("refused"):
-                            value["llm_method"] = "rejected"
-                            detail["error"] = f"DOS removal refused: {checked['refused']}; Extracted kept"
+                            value = _rejected_dos(value, module_conf, detail, f"DOS removal refused: {checked['refused']}")
                         elif checked.get("not_found"):
                             # 2026-12-09 (user): a wrong Extracted DOS with no date of service on the page.
                             value = {"llm_dos_from": None, "llm_dos_to": None, "llm_confidence": checked["confidence"],
@@ -1258,8 +1283,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                             detail.update(agrees=False, wrong_because=checked["wrong_because"])
                             changed += 1
                         elif checked.get("no_proof"):
-                            value["llm_method"] = "rejected"
-                            detail["error"] = f"DOS change without specific proof: {checked['no_proof']}; Extracted kept"
+                            value = _rejected_dos(value, module_conf, detail,
+                                                  f"DOS change without specific proof: {checked['no_proof']}")
                         else:
                             value = {"llm_dos_from": checked["from"], "llm_dos_to": checked["to"],
                                      "llm_confidence": checked["confidence"], "llm_method": "llm"}
