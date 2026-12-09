@@ -810,6 +810,7 @@ export default function FolderViewer({
 
   useEffect(() => {
     setOtherModeDoc(null);
+    // 2026-12-09 (user: "Only Admins please see this"): admins only, never on the client's copy.
     if (!isScoringAdmin() || isClientCopy()) return;
     const mode: ExtractedMode = currentExtractedMode() === "raw" ? "llm" : "raw";
     let cancelled = false;
