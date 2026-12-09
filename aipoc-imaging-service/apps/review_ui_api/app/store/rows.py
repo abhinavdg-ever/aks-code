@@ -637,6 +637,9 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields["continuityDecidedBy"] = k.get("decided_by")
                     fields["continuityEvidence"] = k.get("evidence")
                     fields["noteSection"] = k.get("pn_section")
+                    # 2026-12-09 (user): a new note starts partway down the page -- it also ends the
+                    # previous encounter (the Encounter tab shows the two overlapping on it).
+                    fields["sharedStart"] = bool(k.get("is_shared_start"))
                     fields["isNoteEnd"] = bool(k.get("is_note_end")) if k.get("pn_section") else None
                     fields["noteEndReason"] = k.get("note_end_reason")
                     fields["noteEndConfidence"] = (
@@ -703,7 +706,9 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["finalMemberDob"] = (str(member_dob)[:10] if isinstance(member_dob, str)
                                             else _fmt_date(member_dob)) or None
                 fields["finalMemberId"] = member_id or None
-                fields["finalEncounterType"] = encounter_type or None
+                # The stored code shown as Extracted shows it ("outpatient_f2f" -> "Outpatient (F2F)").
+                key = str(encounter_type or "").strip().lower()
+                fields["finalEncounterType"] = (_ENCOUNTER_DISPLAY.get(key, encounter_type) or None) if key else None
                 fields["finalSpecialty"] = final_specialty or None
                 fields["finalPageType"] = compose_page_type(final_type, final_sub) or None
                 fields["finalCodeable"] = _CODEABLE_DISPLAY.get(category or "")
