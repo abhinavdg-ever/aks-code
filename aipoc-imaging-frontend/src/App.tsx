@@ -11,7 +11,6 @@ import ReviewLogView from "./ReviewLogView";
 import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
 import { getAppConfig, loadCalibration, type AppConfig, type OutputMode } from "./api";
-import { readExtractedMode, writeExtractedMode } from "./extractedMode";
 import { ClientViewContext, isClientCopy, setScoreFinalOnly, setScoringAdmin } from "./clientView";
 import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
 
@@ -200,15 +199,8 @@ export default function App() {
             onOpenUsers={isAdmin ? () => guardedNavigate({ view: "users" }) : undefined}
             onOpenSearch={isAdmin ? () => guardedNavigate({ view: "search" }) : undefined}
             onOpenReviewLog={() => guardedNavigate({ view: "review-log" })}
-            extractedMode={readExtractedMode()}
-            onChangeExtractedMode={
-              isAdmin && !isClientCopy() && !appConfig?.client_view
-                ? (mode) => {
-                    writeExtractedMode(mode);
-                    setScoring((n) => n + 1); // the views reload with the other Extracted values
-                  }
-                : undefined
-            }
+            // 2026-12-09 (user: "Please remove the switch.. show both"): no No LLM | LLM switch;
+            // admins see Extracted and Extracted (LLM) side by side in Page Details.
             onLogout={handleLogout}
           />
         </div>
