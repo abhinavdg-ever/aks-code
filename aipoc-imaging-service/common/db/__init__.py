@@ -928,6 +928,12 @@ def member_calibration_rows(conn: Any) -> list[dict[str, Any]]:
     return conn.member_calibration_rows()
 
 
+def charts_by(conn: Any, names: Optional[list[str]] = None, clusters: Optional[list[str]] = None) -> list[dict[str, Any]]:
+    """Charts by name or by chart_list.chart_cluster (case-insensitive; 2026-12-09, user: rerun by
+    chart names, run a whole cluster like a tag). Each row has TAGGED_CHART_COLUMNS, by chart name."""
+    return conn.charts_by(names, clusters)
+
+
 def charts_with_tags(conn: Any, tags: list[str], match_all: bool = False) -> list[dict[str, Any]]:
     """Charts carrying the tags (chart_list.tags, case-insensitive; 2026-11-21, user: run every
     chart of a tag, across runs and batches): any of them, or all with ``match_all``. Each row
