@@ -124,6 +124,10 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
 
                 values[key] = apply(calibration[key], values[key])
             # 2026-11-30 (user): the Discharge Summary Codability cap (49%) is undone, as the frontend.
+    return _scored(values, page_type)
+
+
+def _scored(values: dict[str, float], page_type: Any) -> Optional[tuple[str, float, bool]]:
     if not values:
         return None
     # 2026-11-30 (user): the Page Score (the features' average) is the value; its band the level.
@@ -134,6 +138,59 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
     # 2026-12-09 (user: "don't cap it at 79% ... keep the raw % of the 7 average, penalised for
     # lower than x"): no Medium cap for a short page or a DOS below 75% (2026-12-02 to 12-09).
     return band(score), score, is_critical(page_type)
+
+
+def _found(value: Any) -> bool:
+    text = str(value or "").strip().lower()
+    return text not in ("", "not found")
+
+
+def _real_date(value: Any) -> bool:
+    return _found(value) and not str(value).strip().startswith("2222")
+
+
+def view_page_level(page: dict[str, Any], calibration: Optional[dict[str, Any]] = None) -> Optional[tuple[str, float, bool]]:
+    """One page's (level, score, critical) from a page shaped as the page view sends it
+    (ImagingPageResult field names): line for line the frontend's pageConfidence on Final
+    (confidenceLevel.ts, finalView.ts), so the History list's chart confidence is the one shown
+    inside the chart (2026-12-10, user)."""
+    final_conf = {k: float(v) for k, v in (page.get("finalConfidences") or {}).items() if _num(v) is not None}
+    has_final = page.get("hasFinal") is True
+    member_name = page.get("finalMemberName") if has_final else page.get("memberName")
+    member_dob = page.get("finalMemberDob") if has_final else page.get("memberDob")
+    final_type = page.get("finalPageType")
+    duplicate = page.get("isDuplicate") is True
+    if str(final_type or page.get("pageType") or "").strip().lower().startswith("invoice"):
+        only_bj = duplicate
+    else:
+        only_bj = duplicate or str(page.get("blankOrJunk") or "").strip().lower().startswith("yes")
+    fallback = {"dos": page.get("dosConfidence"), "page_type": page.get("pageTypeConfidence"),
+                "blank_junk": page.get("blankJunkConfidence"),
+                "orientation": (page.get("measuredConfidences") or {}).get("orientation")}
+    values: dict[str, float] = {}
+    for key in FEATURES:
+        if only_bj and key not in BLANK_JUNK_FEATURES:
+            continue
+        if key == "member":
+            raw = [final_conf.get("member_name"), final_conf.get("member_dob")]
+            if not final_conf and all(v is None for v in raw):
+                continue
+            parts = [raw[0] if _found(member_name) else None, raw[1] if _found(member_dob) else None]
+            value: Optional[float] = round(sum(MEMBER_NOT_FOUND if v is None else v for v in parts) / 2, 4)
+        elif key == "dos" and final_conf and not (_real_date(page.get("finalDosFrom")) or _real_date(page.get("dosFrom"))):
+            value = NOT_FOUND
+        else:
+            value = final_conf.get(key)
+            if value is None:
+                value = _num(fallback.get(key))
+            if value is None:
+                continue
+            value = round(value, 4)
+        if key in (calibration or {}):
+            from app.services.confidence_calibration import apply
+            value = apply(calibration[key], value)
+        values[key] = value
+    return _scored(values, final_type)
 
 
 def nps_level(counts: dict[str, int]) -> dict[str, Any]:
@@ -183,11 +240,6 @@ def for_charts_cosmos(names: list[str]) -> dict[str, dict[str, Any]]:
             out[name] = chart_level([])
             continue
         document = summaries.document(summary)
-        out[name] = chart_level(
-            page_level(page.finalConfidences or {},
-                       page.isDuplicate is True or (str(page.blankOrJunk or "").strip().lower().startswith("yes")
-                                                    and not str(page.finalPageType or page.pageType or "").strip().lower().startswith("invoice")),
-                       page.measuredConfidences or {}, page.finalPageType, calibration, page.reviewFields)
-            for page in document.pages
-        )
+        # The chart view's own pages (2026-12-10, user): scored as the frontend scores them.
+        out[name] = chart_level(view_page_level(page.model_dump(), calibration) for page in document.pages)
     return out
