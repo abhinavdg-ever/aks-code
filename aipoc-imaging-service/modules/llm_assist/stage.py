@@ -661,10 +661,18 @@ def combined_confidence(llm: float, module: Optional[float], agrees: bool) -> fl
     # LLM's own, at most agreed_low_max (0.70, Medium).
     low = module is not None and module <= float(_canon_value("low_confidence_always_at_or_below", 0.50))
     if agrees and low:
-        return round(max(min(_canon_number("agreed_low_max", 0.70), llm), module), 4)
+        return _raised(max(min(_canon_number("agreed_low_max", 0.70), llm), module), module)
     if agrees and module is not None:
         llm = 1.0 - (1.0 - llm) * (1.0 - max(0.0, min(1.0, module)))
-    return round(max(min(cap, llm), module or 0.0), 4)
+    return _raised(max(min(cap, llm), module or 0.0), module)
+
+
+def _raised(value: float, module: Optional[float]) -> float:
+    """2026-12-10 (user: "when LLM improves a lower confidence - cap to 95% or +25% whichever is lower"):
+    a confidence the LLM raises goes up at most ``raise_max`` (0.25) over the page's previous one."""
+    if module is not None and value > module:
+        value = min(value, module + _canon_number("raise_max", 0.25))
+    return round(value, 4)
 
 
 def readability_answer(found: Optional[dict[str, Any]], extracted: Optional[bool],
@@ -683,6 +691,36 @@ def readability_answer(found: Optional[dict[str, Any]], extracted: Optional[bool
     agrees = extracted is not None and readable == bool(extracted)
     return {"is_readable": readable, "cause": None if readable else cause, "method": "llm", "reason": reason,
             "review": False, "agrees": agrees, "confidence": combined_confidence(stated(found), module, agrees)}
+
+
+_LAYOUT_PREFIX = re.compile(r"^(?:y=\d+(?:\.\d+)?\s+)?(?:\[[a-z_]+\]\s*)?")
+
+
+def _line_tokens(text: Optional[str]) -> list[frozenset[str]]:
+    """Each layout line's words (lower case, digits masked: page numbers, dates and ids differ page to
+    page), lines with no letters left out."""
+    out = []
+    for line in (text or "").splitlines():
+        body = _LAYOUT_PREFIX.sub("", line.strip())
+        words = frozenset(re.sub(r"\d+", "#", w) for w in re.findall(r"[a-z0-9]+", body.lower()))
+        if any(re.search(r"[a-z]", w) for w in words):
+            out.append(words)
+    return out
+
+
+def only_repeated_lines(text: Optional[str], previous: Optional[str], following: Optional[str],
+                        overlap: float = 0.7) -> bool:
+    """Every line of the page (with words) is also on the previous or next page -- its running header /
+    footer -- (2026-12-10, user: layout, no word list). False with no neighbour or no line."""
+    own = _line_tokens(text)
+    others = _line_tokens(previous) + _line_tokens(following)
+    if not own or not others:
+        return False
+
+    def repeated(words: frozenset[str]) -> bool:
+        return any(len(words & o) >= overlap * len(words | o) for o in others)
+
+    return all(repeated(words) for words in own)
 
 
 def blank_junk_answer(found: Optional[dict[str, Any]], extracted_flag: Optional[str],
@@ -1051,9 +1089,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                         "flags": flagged[pid].get("readability")}
             if "blank_junk" in modules:
                 row = final_bj.get(pid) or {}
+                bj_found = [f for f in flagged[pid].get("blank_junk") or [] if isinstance(f, dict)]
                 facts["blank_junk"] = {"extracted": {"verdict": {"not_blank_junk": "main"}.get(bj_flag.get(pid) or "", bj_flag.get(pid) or "main"),
-                                                     "junk_subtype": row.get("junk_subtype"),
-                                                     "confidence": cases.number(row.get("confidence"))},
+                                                     # The stage's own (raw), never an earlier LLM answer.
+                                                     "junk_subtype": row.get("raw_junk_subtype", row.get("junk_subtype")),
+                                                     "confidence": cases.number(row.get("raw_confidence", row.get("confidence"))),
+                                                     # 2026-12-10 (user: "is the algo status not passed?"): why the
+                                                     # rules decided, the model's junk probability, short page.
+                                                     "rule_reason": (str(row.get("reason") or "")[:300] or None),
+                                                     "model_p_junk": next((f.get("p_junk") for f in bj_found if f.get("p_junk") is not None), None),
+                                                     "short_page": any(f.get("short") for f in bj_found)},
                                        "flags": flagged[pid].get("blank_junk"), "subtypes": list(JUNK_SUBTYPES)}
             if "page_type" in modules:
                 kind = kinds.get(pid) or {}
@@ -1103,7 +1148,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 }
             has_text = layout.best_engine(own_raws) is not None
             # 2026-12-09 (user): a short page asked blank / junk goes with its image (pictures are judged on it).
-            short_asked = "blank_junk" in modules and is_short_row(final_bj.get(pid) or {})
+            # 2026-12-10: blank_junk_classification has no votes column, so the row alone never said short --
+            # the B1 / B2 flags carry the stage's short verdict.
+            short_asked = "blank_junk" in modules and (
+                is_short_row(final_bj.get(pid) or {})
+                or any(f.get("short") for f in flagged[pid].get("blank_junk") or [] if isinstance(f, dict)))
             image = (image_part(ctx.chart_name, page["page_name"])
                      if short_asked or wants_image(modules, q.get("printed_or_handwritten"), has_text) else None)
             text = previous = following = None
@@ -1126,6 +1175,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 text = layout.layout_text(own_raws)
             text = text if text and text[0] else None
             built[pid] = {"modules": modules, "numbered": numbered, "image": image is not None,
+                          # What the blank / junk question read: the page and its neighbours (one engine).
+                          "bj_texts": ((text or (None,))[0] if "blank_junk" in modules else None,
+                                       (previous or (None,))[0] if "blank_junk" in modules else None,
+                                       (following or (None,))[0] if "blank_junk" in modules else None),
                           "engine": text[1] if text else None,
                           "messages": messages(modules, flags_line(flagged[pid], modules), facts, image=image,
                                                text=text, previous=previous, following=following)}
@@ -1183,7 +1236,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 if "readability" in flagged[pid]:
                     q = quality.get(pid) or {}
                     got = answers.get(("readability", pid))
-                    note: dict[str, Any] = {"review": review_reason("readability", pid)}
+                    # 2026-12-10 (user): what the stage said, for llm_assist.csv's extracted column.
+                    note: dict[str, Any] = {"review": review_reason("readability", pid),
+                                            "based_on": {"readable": q.get("is_readable"), "rule": q.get("readability_rule"),
+                                                         "confidence": cases.number(q.get("readability_confidence"))}}
                     if got is not None:
                         checked = readability_answer(got.get("json"), q.get("is_readable"),
                                                      cases.number(q.get("readability_confidence"))) if "error" not in got else None
@@ -1198,7 +1254,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 if "blank_junk" in flagged[pid]:
                     row = final_bj.get(pid) or {}
                     got = answers.get(("blank_junk", pid))
-                    note = {"review": review_reason("blank_junk", pid)}
+                    note = {"review": review_reason("blank_junk", pid),
+                            # 2026-12-10: what the stage said, for llm_assist.csv's extracted column.
+                            "based_on": {"flag": bj_flag.get(pid) or None,
+                                         "junk_subtype": row.get("raw_junk_subtype", row.get("junk_subtype")),
+                                         "confidence": cases.number(row.get("raw_confidence", row.get("confidence")))}}
                     if got is not None:
                         checked = blank_junk_answer(got.get("json"), bj_flag.get(pid), cases.number(row.get("raw_confidence"))) if "error" not in got else None
                         card_kept = None
@@ -1206,6 +1266,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                 and str(row.get("raw_junk_subtype") or row.get("junk_subtype") or "") == "Cards"):
                             # 2026-12-08 (user): a card is Blank / Junk (Junk / Cards); the LLM never makes it a normal page.
                             checked, card_kept = None, "a card stays Junk / Cards: the LLM's main not used"
+                        if (checked is not None and checked["flag"] == "not_blank_junk"
+                                and bj_flag.get(pid) in ("junk", "blank") and pid in built
+                                and only_repeated_lines(*built[pid]["bj_texts"])):
+                            # 2026-12-10 (user): a header-only page (the banner, MRN, an empty section title, the
+                            # legend -- every line also on the page before or after) is no main page.
+                            checked, card_kept = None, ("the LLM's main not used: every line on the page repeats on "
+                                                        "the previous / next page (header / footer only)")
                         note.update(error=got.get("error") or card_kept or (None if checked else "answer not usable (no main / junk / blank)"),
                                     answer=shown(got, "verdict", "junk_subtype", "own_content", "confidence", "reason"))
                         if checked is not None and row:
