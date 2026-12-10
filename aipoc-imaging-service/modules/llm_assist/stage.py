@@ -937,6 +937,21 @@ def signed_on_page(page_text: str, provider_name: Any) -> bool:
 
 IMAGE_MARK_MIN_CONFIDENCE = 0.85
 
+_E_SIGN = re.compile(r"\b(?:digitally|electronically|e-)\s*signed\b", re.IGNORECASE)
+
+
+def e_signature_closes(page_text: str) -> bool:
+    """2026-12-10 (user, a note's last page "Digitally Signed by ... MD" made Additional): the page has a
+    "Digitally / Electronically signed" line and no new note starts below it (note_start)."""
+    from modules.continuity import note_start
+
+    lines = [ln.strip() for ln in (page_text or "").splitlines() if ln.strip()]
+    at = [i for i, ln in enumerate(lines) if _E_SIGN.search(ln)]
+    if not at:
+        return False
+    start = note_start.find(page_text)
+    return start is None or start.line_no < at[-1]
+
 
 def provider_answer(found: Optional[dict[str, Any]], page_text: str, signed: bool, name: Optional[str],
                     module: Optional[float], ink_at_end: bool = False) -> Optional[dict[str, Any]]:
@@ -949,6 +964,12 @@ def provider_answer(found: Optional[dict[str, Any]], page_text: str, signed: boo
     mark = str(found.get("mark") or "").strip().lower() or None
     mark = mark if mark in ("text", "image") else None
     llm_signed = found["signed"] and position != "middle"
+    if signed and not llm_signed and e_signature_closes(page_text):
+        # 2026-12-10 (user): an e-signature line no new note follows is the page's signature -- the
+        # LLM's "not signed" / "middle" does not remove it (Extracted kept, its own confidence).
+        return {"signed": True, "name": name, "credentials": None, "position": "end", "mark": None,
+                "agrees": True, "confidence": module if module is not None else stated(found),
+                "kept": "e-signature line with no new note below it"}
     if llm_signed and not signed and not signed_on_page(page_text, found.get("provider_name")):
         # 2026-12-09 (user: "Taking from previous page ... I am only interested in the current page"):
         # a signature the CURRENT page's own text does not show is not the page's -- unless it is a
@@ -1058,11 +1079,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 have[m] = [llm_flags.flag("H1", averages[pid])]
             if not have:
                 flagged.pop(pid)
-        # Its provider question is kept only when the page type is asked in the same call (user: "if
-        # LLM turns into codable then it may be checked"): it counts only if the LLM makes it Codable.
-        for pid in non_codable:
-            if not (flagged.get(pid) or {}).get("page_type"):
-                (flagged.get(pid) or {}).pop("provider", None)
+        # 2026-12-10 (user: a note's last page, its own type Medication Record, lost its signature and so
+        # its place in the note): a page's own Non-Codable type no longer drops its provider question or
+        # its signature here -- continuity needs the signature to find the note's end, and Final clears
+        # the signature on a page whose FINAL type is Non-Codable (chart_codability).
         flagged = {pid: f for pid, f in flagged.items() if f}
         chosen = plan(flagged, ready, len(pages), s["budget_pct"], order, high=high, averages=averages)
         send: dict[int, list[str]] = chosen["send"]
@@ -1428,15 +1448,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     if entry is not None and detail.get("cases"):
                         entry["member"] = {**detail, "value": value}
                     set_member_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
-                if pid in signatures and pid in non_codable:
-                    sig = signatures[pid]
-                    value = {"llm_signature_present": False, "llm_provider_name": None, "llm_provider_credentials": None,
-                             "llm_confidence": cases.number((kinds.get(pid) or {}).get("confidence")),
-                             "llm_method": NON_CODABLE_METHOD}
-                    detail = {"based_on": {"signed": bool(sig.get("signature_present")), "name": sig.get("provider_name") or None},
-                              "review": "a Non-Codable page has no provider signature"}
-                    set_provider_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
-                elif pid in signatures:
+                if pid in signatures:
                     sig = signatures[pid]
                     signed = bool(sig.get("signature_present"))
                     name, creds = sig.get("provider_name") or None, sig.get("provider_credentials") or None
@@ -1469,6 +1481,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                      "llm_provider_credentials": checked["credentials"] or (creds if checked["agrees"] else None),
                                      "llm_confidence": checked["confidence"], "llm_method": "llm"}
                             detail["agrees"] = checked["agrees"]
+                            if checked.get("kept"):
+                                detail["review"] = f"the LLM's answer not used: {checked['kept']}"
                             changed += 0 if checked["agrees"] else 1
                     if entry is not None and detail.get("cases"):
                         entry["provider"] = {**detail, "value": value}
