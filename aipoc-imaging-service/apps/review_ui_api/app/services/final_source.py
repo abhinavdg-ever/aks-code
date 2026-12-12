@@ -13,11 +13,14 @@ imaging_final_llm (before migrations/2026-12-12.sql) keeps reading imaging_final
 from __future__ import annotations
 
 import contextvars
-from typing import Optional
+import threading
+from typing import Any, Optional
 
 HEADER = "x-final"
 MODES = ("final", "final_llm")
 _MODE: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("final_source", default=None)
+_TABLE_READY: dict[str, str] = {}
+_LOCK = threading.Lock()
 
 
 def use(mode: Optional[str]) -> contextvars.Token:
@@ -39,6 +42,33 @@ def mode() -> str:
 
 def llm() -> bool:
     return mode() == "final_llm"
+
+
+def table_ready(cur: Any, key: str = "") -> str:
+    """What Final (LLM) reads (checked once per database): the source below, or "" when
+    imaging_final_llm does not exist (before migrations/2026-12-12.sql) -- then Final stays imaging_final."""
+    with _LOCK:
+        if key in _TABLE_READY:
+            return _TABLE_READY[key]
+    try:
+        source = _source(cur)
+    except Exception:  # noqa: BLE001 - an unreadable catalog reads as "not there"
+        source = ""
+    with _LOCK:
+        _TABLE_READY[key] = source
+    return source
+
+
+def prepare() -> str:
+    """table_ready on a pooled connection (the repository's callers have no cursor of their own)."""
+    key = f"{database_url}|{db_schema or ''}"
+    with _LOCK:
+        if key in _TABLE_READY:
+            return _TABLE_READY[key]
+    from app.services import db
+
+    with db.connection() as conn, conn.cursor() as cur:
+        return table_ready(cur, key)
 
 
 def cosmos_field() -> str:
