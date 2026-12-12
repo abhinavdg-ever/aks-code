@@ -486,8 +486,7 @@ def upsert_blank_junk(
 ) -> None:
     """Write one pass's verdict. `is_final` is set separately by mark_final()
     so that exactly one row per page carries it. ``duplicate_confidence`` is the
-    page's highest duplicate similarity (None when it was never compared). A new verdict clears the
-    row's LLM answer (``llm_*``, 2026-12-08): it was given on the verdict this one replaces."""
+    page's highest duplicate similarity (None when it was never compared)."""
     return conn.upsert_blank_junk(chart_id=chart_id, page_id=page_id, blank_junk_flag=blank_junk_flag, pass_no=pass_no, ocr_source=ocr_source, junk_subtype=junk_subtype, duplicate_of_page_id=duplicate_of_page_id, confidence=confidence, reason=reason, is_final=is_final, duplicate_confidence=duplicate_confidence)
 
 
@@ -544,16 +543,15 @@ def revise_blank_junk_final(
     duplicate a Main page with duplicate content; its short-page check
     (modules/continuity/short_pages.py) makes a Main page Junk / Others.
     ``junk_subtype`` / ``confidence`` change only when given; a page that is no longer
-    junk loses its subtype. A revision comes after the LLM assist and clears its answer (2026-12-08)."""
+    junk loses its subtype."""
     return conn.revise_blank_junk_final(page_id, blank_junk_flag=blank_junk_flag, duplicate_of_page_id=duplicate_of_page_id, reason=reason, junk_subtype=junk_subtype, confidence=confidence)
 
 
 def get_blank_junk_final(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
     """The verdict every later stage reads, per page: flag, junk_subtype, confidence, reason.
 
-    2026-12-08 (user): raw / llm / final. Where the LLM assist answered (``llm_method`` 'llm') the
-    flag, sub-type and confidence are the LLM's; the blank / junk stage's own stay in the table and
-    come back as ``raw_blank_junk_flag`` / ``raw_junk_subtype`` / ``raw_confidence``."""
+    2026-12-12 (user): the blank / junk stage's own verdict; the LLM's answer goes to Final (LLM) only
+    (imaging_final_llm). ``raw_*`` keys kept for readers (the same values)."""
     return conn.get_blank_junk_final(chart_id)
 
 
@@ -565,20 +563,9 @@ def _number(value: Any) -> Optional[float]:
 
 
 def blank_junk_effective(row: dict[str, Any]) -> dict[str, Any]:
-    """A blank_junk_classification row as later stages read it: the LLM's verdict when it answered."""
-    out = {**row, "raw_blank_junk_flag": row.get("blank_junk_flag"), "raw_junk_subtype": row.get("junk_subtype"),
-           "raw_confidence": row.get("confidence"), "duplicate_confidence": _number(row.get("duplicate_confidence"))}
-    if row.get("llm_method") == "llm" and row.get("llm_blank_junk_flag"):
-        out.update(blank_junk_flag=row["llm_blank_junk_flag"], junk_subtype=row.get("llm_junk_subtype"),
-                   confidence=_number(row.get("llm_confidence")))
-    return out
-
-
-def set_blank_junk_llm(conn: Any, *, chart_id: int, page_id: int, blank_junk_flag: str,
-                       junk_subtype: Optional[str], confidence: Optional[float], method: str = "llm") -> None:
-    """The LLM assist's blank / junk verdict on the page's final row (2026-12-08, user: llm_* columns,
-    as DOS and member; the stage's own verdict is left as it is)."""
-    return conn.set_blank_junk_llm(chart_id=chart_id, page_id=page_id, blank_junk_flag=blank_junk_flag, junk_subtype=junk_subtype, confidence=confidence, method=method)
+    """A blank_junk_classification row as later stages read it (the stage's own verdict)."""
+    return {**row, "raw_blank_junk_flag": row.get("blank_junk_flag"), "raw_junk_subtype": row.get("junk_subtype"),
+            "raw_confidence": row.get("confidence"), "duplicate_confidence": _number(row.get("duplicate_confidence"))}
 
 
 # ---------------------------------------------------------------------------
@@ -609,60 +596,11 @@ def upsert_dos(
     return conn.upsert_dos(chart_id=chart_id, page_id=page_id, date_of_service_from=date_of_service_from, date_of_service_to=date_of_service_to, date_of_service_from_doclevel=date_of_service_from_doclevel, date_of_service_to_doclevel=date_of_service_to_doclevel, confidence=confidence, all_dates=all_dates, extraction_method=extraction_method)
 
 
-
-
-def set_dos_llm_assist(
-    conn: Any,
-    *,
-    chart_id: int,
-    page_id: int,
-    llm_dos_from: Optional[str],
-    llm_dos_to: Optional[str],
-    llm_confidence: Optional[float],
-    llm_method: str,
-    llm_detail: Optional[dict[str, Any]] = None,
-) -> None:
-    """A page's Extracted (LLM assist) DOS (modules/llm_assist): ``llm_method`` 'llm' when the LLM
-    answered, 'extracted' when the page was not sent (or the call failed): a copy of Extracted."""
-    return conn.set_dos_llm_assist(chart_id=chart_id, page_id=page_id, llm_dos_from=llm_dos_from, llm_dos_to=llm_dos_to, llm_confidence=llm_confidence, llm_method=llm_method, llm_detail=llm_detail)
-
-
 def set_readability_llm(conn: Any, *, chart_id: int, page_id: int, value: dict[str, Any]) -> None:
     """A page's Extracted (LLM) readability (2026-12-06, user; modules/llm_assist): the LLM's
     answer for a Q1 page, kept apart from the rules' answer as ``quality_detail.readability_llm``
     ({is_readable, cause, confidence, method, reason, review}). Final reads it where method is llm."""
     return conn.set_readability_llm(chart_id=chart_id, page_id=page_id, value=value)
-
-
-def set_member_llm_assist(
-    conn: Any,
-    *,
-    chart_id: int,
-    page_id: int,
-    llm_name: Optional[str],
-    llm_dob: Optional[str],
-    llm_confidence: Optional[float],
-    llm_method: str,
-    llm_detail: Optional[dict[str, Any]] = None,
-) -> None:
-    """A page's Extracted (LLM assist) member name / DOB (as set_dos_llm_assist)."""
-    return conn.set_member_llm_assist(chart_id=chart_id, page_id=page_id, llm_name=llm_name, llm_dob=llm_dob, llm_confidence=llm_confidence, llm_method=llm_method, llm_detail=llm_detail)
-
-
-def set_provider_llm_assist(
-    conn: Any,
-    *,
-    chart_id: int,
-    page_id: int,
-    llm_signature_present: Optional[bool],
-    llm_provider_name: Optional[str],
-    llm_provider_credentials: Optional[str],
-    llm_confidence: Optional[float],
-    llm_method: str,
-    llm_detail: Optional[dict[str, Any]] = None,
-) -> None:
-    """A page's Extracted (LLM assist) provider signature (as set_dos_llm_assist)."""
-    return conn.set_provider_llm_assist(chart_id=chart_id, page_id=page_id, llm_signature_present=llm_signature_present, llm_provider_name=llm_provider_name, llm_provider_credentials=llm_provider_credentials, llm_confidence=llm_confidence, llm_method=llm_method, llm_detail=llm_detail)
 
 
 # ---------------------------------------------------------------------------
@@ -683,15 +621,6 @@ def upsert_page_classification(
 ) -> None:
     """One page's classification: taxonomy names, ladder step, raw model outputs."""
     return conn.upsert_page_classification(chart_id=chart_id, page_id=page_id, page_subtype=page_subtype, classification_category=classification_category, confidence=confidence, duplicate_flag=duplicate_flag, **fields)
-
-
-
-
-def set_page_type_llm(conn: Any, *, chart_id: int, page_id: int, llm_page_type: Optional[str],
-                      llm_page_subtype: Optional[str], llm_classification_category: Optional[str],
-                      llm_confidence: Optional[float], llm_method: str, llm_detail: Optional[dict[str, Any]]) -> None:
-    """The LLM assist's page type on the page's classification row; the stage's own stays."""
-    return conn.set_page_type_llm(chart_id=chart_id, page_id=page_id, llm_page_type=llm_page_type, llm_page_subtype=llm_page_subtype, llm_classification_category=llm_classification_category, llm_confidence=llm_confidence, llm_method=llm_method, llm_detail=llm_detail)
 
 
 def upsert_encounter(
@@ -820,6 +749,39 @@ IMAGING_FINAL_COLUMNS = (
     "readability_rule",
 )
 
+# 2026-12-12 (user): Final (LLM) is its own table, imaging_final_llm -- one row per page with Final's
+# columns: a copy of the page's imaging_final row (llm_final makes it), the LLM's values where it
+# answered (llm_final, llm_encounter). Extracted = the stage tables, Final = imaging_final.
+IMAGING_FINAL_LLM_COLUMNS = (*IMAGING_FINAL_COLUMNS, "member_match", "llm_detail")
+
+
+def get_imaging_final_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
+    """page_id -> the page's imaging_final row (Final values; llm_final and llm_encounter read them)."""
+    return conn.get_imaging_final_map(chart_id)
+
+
+def replace_imaging_final_llm(conn: Any, chart_id: int) -> int:
+    """2026-12-12 (user): the chart's imaging_final_llm = a copy of its imaging_final rows (a page the
+    LLM is not asked about keeps Final's values). Returns the rows copied."""
+    return conn.replace_imaging_final_llm(chart_id)
+
+
+def set_final_seq(conn: Any, *, chart_id: int, page_id: int, seq: Optional[int]) -> None:
+    """2026-12-12 (user): page sequencing runs last, on Final (LLM) values; its one sequence goes on
+    both imaging_final and imaging_final_llm."""
+    return conn.set_final_seq(chart_id=chart_id, page_id=page_id, seq=seq)
+
+
+def get_imaging_final_llm_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
+    """page_id -> the page's imaging_final_llm row (Final (LLM))."""
+    return conn.get_imaging_final_llm_map(chart_id)
+
+
+def set_imaging_final_llm(conn: Any, *, chart_id: int, page_id: int, values: dict[str, Any]) -> None:
+    """A page's Final (LLM) values: only the columns named in ``values`` change (llm_final writes its
+    fields, llm_encounter the page type)."""
+    return conn.set_imaging_final_llm(chart_id=chart_id, page_id=page_id, values=values)
+
 
 def upsert_imaging_final(conn: Any, *, chart_id: int, page_id: int, row: dict[str, Any]) -> None:
     """One page's Final values (``modules.imaging_final``), in the columns the table has."""
@@ -844,6 +806,12 @@ def get_sequencing_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
 
 def get_continuity_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
     return conn.get_continuity_map(chart_id)
+
+
+def delete_continuity(conn: Any, chart_id: int, page_ids: Sequence[int]) -> None:
+    """Drop the continuity rows of pages that no longer have one (2026-12-12: a page the duplicates
+    stage, after continuity, made a duplicate joins its original's document and keeps no row)."""
+    return conn.delete_continuity(chart_id, page_ids)
 
 
 def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, Any]) -> None:

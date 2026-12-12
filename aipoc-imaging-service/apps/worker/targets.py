@@ -23,10 +23,14 @@ CHAIN: tuple[str, ...] = (
     "member_verify:1",
     "page_subtype:1",
     "dos_extract:1",
-    "llm_assist:1",
+    "llm_page_type:1",
     "continuity:1",
-    "page_sequencing:1",
+    "duplicates:1",
     "imaging_final:1",
+    "llm_final:1",
+    "llm_encounter:1",
+    "page_sequencing:1",
+    "member_decision:1",
 )
 
 # target -> (targets it builds on, stages of its own)

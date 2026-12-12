@@ -75,7 +75,9 @@ def load_report(
     from app.services import extracted_mode
 
     # Extracted: LLM or No LLM (2026-12-05) builds its own report.
-    key = ('cosmos', source, extracted_mode.mode())
+    from app.services import final_source
+
+    key = ('cosmos', source, extracted_mode.mode(), final_source.mode())
     asked = time.monotonic()
     if not fresh:
         with _reports_lock:

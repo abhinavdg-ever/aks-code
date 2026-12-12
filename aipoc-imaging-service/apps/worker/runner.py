@@ -41,8 +41,12 @@ from modules.extraction import stage as kv_extract
 from modules.ocr import stage_section_headers as section_headers
 from modules.page_classify import stage as page_subtype
 from modules.continuity import stage as continuity
+from modules.continuity import dup_stage
 from modules.imaging_final import stage as imaging_final
-from modules.llm_assist import stage as llm_assist
+from modules.member import decision_stage as member_decision
+from modules.llm_assist import encounter_stage as llm_encounter
+from modules.llm_assist import final_stage as llm_final
+from modules.llm_assist import page_type_stage as llm_page_type
 from modules.sequencing import stage as page_sequencing
 from apps.worker.stages.utilities.download_blob import run_download
 
@@ -80,15 +84,26 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     # and non-encounter pages. Neither reads the other's output otherwise.
     ("page_subtype", 1, page_subtype.run),
     ("dos_extract", 1, dos_extract.run),
-    # 2026-12-05 (user): Extracted (LLM assist) for DOS, member and provider signature, after
-    # extraction and before continuity ("continuity to take post llm inputs only"); it works out
-    # its own preliminary documents (continuity.stage.preview). Final is built from it.
-    ("llm_assist", 1, llm_assist.run),
+    # 2026-12-12 (user; overhaul doc stage 5): the low-confidence page types go to the LLM before
+    # continuity, which reads page types (replaces the one LLM stage, llm_assist). Rotation,
+    # readability and blank / junk ask their own LLM inside their stages; member, DOS and signature
+    # questions wait in the page's cart for llm_final.
+    ("llm_page_type", 1, llm_page_type.run),
     # After page type, DOS and LLM assist: it reads them and carries them across a document.
     ("continuity", 1, continuity.run),
-    ("page_sequencing", 1, page_sequencing.run),
-    # Last: reads every stage above and writes each field's Final value.
+    # 2026-12-12 (user; overhaul doc 6a): duplicates after continuity, in their own stage; a
+    # duplicate joins its original's document.
+    ("duplicates", 1, dup_stage.run),
+    # Reads every stage above and writes each field's Final value (no LLM answer, 2026-12-12).
     ("imaging_final", 1, imaging_final.run),
+    # 2026-12-12 (user; overhaul doc stages 8-9): Final (LLM) -- one call per page in doubt (the held
+    # cart and the final checks), then one text call per chart for page types that break their encounter.
+    ("llm_final", 1, llm_final.run),
+    ("llm_encounter", 1, llm_encounter.run),
+    # 2026-12-12 (user: "Chart member decision and Page sequence should run on final_llm values"): both
+    # last, on Final (LLM); one sequence and one decision shared by Final and Final (LLM).
+    ("page_sequencing", 1, page_sequencing.run),
+    ("member_decision", 1, member_decision.run),
 ]
 
 STAGE_NAMES = [f"{name}:{pass_no}" for name, pass_no, _ in STAGE_CHAIN]
@@ -519,16 +534,6 @@ def run_pipeline_for_chart(
                     index, total_stages, force_note,
                 )
                 results["stages"][key] = fn(chart_id, force=stage_force)
-                # 2026-12-08 (user): a page the LLM turned from Blank / Junk back to a normal page is
-                # extracted again -- member, page type and DOS, that page only.
-                turned = (results["stages"][key] or {}).get("made_main_page_ids") if name == "llm_assist" else None
-                if turned:
-                    from modules.llm_assist.reextract import reextract
-
-                    results["reextracted"] = reextract(chart_id, chart["chart_name"], turned, stage_fns={
-                        "member_verify": member_extract_verify.run, "page_subtype": page_subtype.run,
-                        "dos_extract": dos_extract.run})
-
                 with connect() as conn:
                     progress = refresh_chart_status(conn, chart_id, running=(name, pass_no))
                 results["progress"] = progress
