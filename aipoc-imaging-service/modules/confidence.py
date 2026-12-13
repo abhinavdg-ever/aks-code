@@ -355,6 +355,22 @@ def floor() -> float:
     return float(settings().get("floor", 0.3))
 
 
+# 2026-12-13 (user: "drop by 30pp ... Same drop confidence for pages whose tags are removed"): what a
+# Final rule that turns a value round (codability) or removes it (a provider signature) takes off the
+# value's own confidence.
+RULE_DROP = 0.30
+# 2026-12-13 (user: "In case of multiple names extracted - Make it lower of them - 10pp.. same with dob"):
+# a member name / DOB with another person's name / another DOB beside it reads the lowest of their
+# confidences, less 10 points (member.stage.member_field_raw).
+MULTIPLE_DROP = 0.10
+
+
+def rule_drop(value: Optional[float], fallback: Optional[float] = None) -> Optional[float]:
+    """``value`` less RULE_DROP (30 points), never under the floor; ``fallback`` when there is none."""
+    if value is None:
+        return fallback
+    return at_least_floor(round(float(value) - RULE_DROP, 4))
+
 def at_least_floor(value: Optional[float]) -> Optional[float]:
     """``value`` raised to ``floor()`` (None stays None), rounded."""
     return None if value is None else round(max(floor(), min(1.0, float(value))), 4)
@@ -414,3 +430,9 @@ def rotation_after_llm(tesseract: Optional[float], opencv: Optional[float], llm:
     if algo is not None:
         values.append(_clip(algo) + _llm_number("raise_max", 0.20))
     return round(min(values), 4)
+
+
+def lowest_less(values: list[Optional[float]], drop: float = MULTIPLE_DROP) -> Optional[float]:
+    """The lowest of ``values`` (None skipped) less ``drop``, never under the floor; None when none."""
+    known = [float(v) for v in values if v is not None]
+    return at_least_floor(round(min(known) - drop, 4)) if known else None

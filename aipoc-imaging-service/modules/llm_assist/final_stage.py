@@ -133,7 +133,10 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
             new = str(bj["flag"])
             values["blank_junk_flag"] = new
             if new in ("blank", "junk"):
-                values.update(codability="Non-Codable", page_type=None, page_subtype=None, dos_from=None, dos_to=None)
+                # 2026-12-13 (user: "in Final LLM should clear others"): as Final's own Blank / Junk pages --
+                # no page type, sub-type, DOS, encounter type or specialty, Non-Codable.
+                values.update(codability="Non-Codable", page_type=None, page_subtype=None, dos_from=None, dos_to=None,
+                              encounter_type=None, specialty=None)
             elif flag in ("blank", "junk"):
                 kind, date_row = kinds.get(pid) or {}, dos.get(pid) or {}
                 values.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"),
@@ -364,30 +367,35 @@ def check_signature(found: Any, final_row: dict[str, Any], page_text: str) -> di
 
 
 def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, Any], page_text: str) -> dict[str, Any]:
-    """The member match: Yes only when the LLM says so AND a patient name and DOB on the page are the
-    member's, and no second patient name / DOB is given (two -> No). Names that sound the same are one
+    """The member match: Yes only when the LLM says so AND a patient name on the page is the member's,
+    the page's DOB (when it shows one) is the member's, and no second patient name / DOB is given
+    (two -> No). Names that sound the same are one
     person, kept as the spelling closest to the member's (2026-12-13, user)."""
     from modules import confidence as conf
     from modules.member.engine import distinct_people, names_conflict
 
     if not isinstance(found, dict):
         return {"method": "rejected", "reason": "no member answer"}
-    names = [str((n or {}).get("value") or "").strip() for n in found.get("names") or [] if isinstance(n, dict)]
-    names = [n for n in names if n and cases.name_on_page(n, page_text)]
+    # 2026-12-13 (user): the name's words only (no numbers / IDs), widened to the whole name printed
+    # on its line ("King" -> "King Robert B").
+    names = [cases.clean_name((n or {}).get("value")) for n in found.get("names") or [] if isinstance(n, dict)]
+    names = [cases.full_name_on_page(n, page_text) for n in names if n and cases.name_on_page(n, page_text)]
     dobs = {cases.iso((d or {}).get("value")) for d in found.get("dobs") or [] if isinstance(d, dict)}
     dobs.discard(None)
     member_name, member_dob = member_row.get("provided_name") or "", cases.iso(member_row.get("provided_dob"))
     names = distinct_people(names, member_name)
-    two_people = len(names) > 1 or len(dobs) > 1
+    # 2026-12-13 (user: "I just need LLM to extract member.. doesn't matter DOB or ID"): the match is
+    # the name's alone -- one patient, the member's name. The DOB is kept as a value (the member's when
+    # the page prints it, else the first printed) but never decides the match.
+    two_people = len(names) > 1
     name_ok = bool(member_name) and any(not names_conflict(n, member_name) for n in names)
-    dob_ok = bool(member_dob) and member_dob in dobs
-    match = found.get("matches_member") is True and name_ok and dob_ok and not two_people
+    match = found.get("matches_member") is not False and name_ok and not two_people
     name = next((n for n in names if member_name and not names_conflict(n, member_name)), names[0] if names else None)
-    dob = member_dob if dob_ok else (sorted(dobs)[0] if dobs else None)
+    dob = member_dob if member_dob and member_dob in dobs else (sorted(dobs)[0] if dobs else None)
     return {"method": "llm", "match": match, "name": name, "dob": dob, "names": len(names), "dobs": len(dobs),
             "two_people": two_people,
             "confidence": conf.after_llm(_conf(final_row, "member"), found.get("confidence")),
-            "reason": "two patient names or DOBs" if two_people else str(found.get("reason") or "")[:300]}
+            "reason": "two patient names" if two_people else str(found.get("reason") or "")[:300]}
 
 
 
@@ -405,14 +413,14 @@ def member_fallback(codes: list[str], staged_rows: Any, member_row: dict[str, An
     member = str(member_row.get("provided_name") or "")
     people, dates = contenders(member_row.get("extracted_name"), member_row.get("extracted_dob"), member,
                                member_row.get("provided_dob"), staged_rows("name"), staged_rows("dob"))
-    if len(people) < 2 and len(dates) < 2:
+    if len(people) < 2:  # 2026-12-13 (user): DOBs never decide the member match
         return None
     values: dict[str, Any] = {"member_match": False}
     if people:
         values["member_name"] = closest_name(people, member)
     return values, {"method": "contenders_fallback", "match": False, "names": len(people), "dobs": len(dates),
                     "two_people": len(people) > 1,
-                    "reason": "LLM gave no answer: two people or two DOBs above the model threshold"}
+                    "reason": "LLM gave no answer: two people above the model threshold"}
 
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     from modules.extraction import staging as extraction_staging
