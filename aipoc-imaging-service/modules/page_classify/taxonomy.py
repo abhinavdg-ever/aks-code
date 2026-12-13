@@ -38,14 +38,6 @@ def label_space() -> dict[str, Any]:
     return _TAXONOMY.get()["label_space"]
 
 
-def final_only() -> dict[str, str]:
-    """Final-only path -> what Extracted classifies such a page as (2026-12-06, user): a path set in
-    Final only (Progress Note > Signature from the note end; Progress Note > Medication List and the
-    other final_placement targets from re-placement), never an Extracted answer."""
-    raw = _TAXONOMY.get().get("final_only") or {}
-    return {path: str(target) for path, target in raw.items() if path != "comment" and target}
-
-
 def version() -> str:
     """The taxonomy version (``taxonomy_version`` in the model's label_space.json)."""
     return str(_TAXONOMY.get()["version"])
