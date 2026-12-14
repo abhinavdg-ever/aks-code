@@ -18,7 +18,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { CALIBRATED_FEATURES, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, scoreForAccuracy, scoreLevel, type Level } from "./confidenceLevel";
+import { CALIBRATED_FEATURES, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, scoreLevel, type Level } from "./confidenceLevel";
 import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, saveCalibration } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
 import { qaGroundTruth } from "./ImagingPanel";
@@ -1150,8 +1150,32 @@ function suggestedScores(buckets: LevelScore[]): (number | null)[] {
       pools.splice(pools.length - 2, 2, { idx: [...a.idx, ...c.idx], n: a.n + c.n, right: a.right + c.right });
     }
   }
+  // 2026-12-14 (user: "5,4,3,2,1 for all or 5,3,1"): the score is the pool's rank on this metric, not a fixed
+  // accuracy cut -- a pool under 2% of the pages joins its closer neighbour, then the two closest neighbours
+  // merge until five are left; five pools score 5 4 3 2 1, three or four 5 3 1, two 5 3, one 5.
+  const total = pools.reduce((t, p) => t + p.n, 0);
+  const rate = (p: { n: number; right: number }) => p.right / p.n;
+  const merge = (i: number) => pools.splice(i, 2, { idx: [...pools[i].idx, ...pools[i + 1].idx],
+    n: pools[i].n + pools[i + 1].n, right: pools[i].right + pools[i + 1].right });
+  for (let small = pools.findIndex((p) => p.n < 0.02 * total); small >= 0 && pools.length > 1;
+    small = pools.findIndex((p) => p.n < 0.02 * total)) {
+    const below = small > 0 ? Math.abs(rate(pools[small]) - rate(pools[small - 1])) : Infinity;
+    const above = small < pools.length - 1 ? Math.abs(rate(pools[small]) - rate(pools[small + 1])) : Infinity;
+    merge(below <= above ? small - 1 : small);
+  }
+  const closest = () => {
+    let at = 0;
+    for (let i = 1; i < pools.length - 1; i += 1) {
+      if (rate(pools[i + 1]) - rate(pools[i]) < rate(pools[at + 1]) - rate(pools[at])) at = i;
+    }
+    return at;
+  };
+  while (pools.length > 5) merge(closest());
+  if (pools.length === 4) merge(closest());
+  // pools run from the lowest accuracy up
+  const ladder = pools.length === 5 ? [1, 2, 3, 4, 5] : pools.length === 3 ? [1, 3, 5] : pools.length === 2 ? [3, 5] : [5];
   const out: (number | null)[] = buckets.map(() => null);
-  for (const pool of pools) for (const i of pool.idx) out[i] = scoreForAccuracy(pool.right / pool.n);
+  pools.forEach((pool, k) => { for (const i of pool.idx) out[i] = ladder[k]; });
   return out;
 }
 
@@ -1410,9 +1434,9 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                       </h3>
                       <p className="chart-details-note">
                         Pages with ground truth, grouped by this metric's own confidence. Score: the 1-5 the band
-                        earns now (High 5, Medium 4 / 3, Low 2 / 1). Suggested: the score these pages would give
-                        it (bands pooled so accuracy never falls as confidence rises; 5 at 95%+ accuracy, 4 at
-                        90%+, 3 at 80%+, 2 at 65%+, else 1).
+                        earns now (High 5, Medium 4 / 3, Low 2 / 1). Suggested: the score by rank on these pages
+                        (bands pooled so accuracy never falls as confidence rises, pools under 2% of the pages and then
+                        the closest pools merged; five pools score 5 4 3 2 1, three 5 3 1).
                       </p>
                       <table className="chart-details-table">
                         <thead>
@@ -1511,12 +1535,14 @@ const REPORT_OVERALL3: MetricId[] = ["member", "blankJunk", "orientation"];
  * To, Year in separate color and then overall on all"): the report's column groups, each with its colour. */
 const REPORT_GROUPS: { title: string; color: string; columns: { key: string; label: string }[] }[] = [
   { title: "Member · Blank / Junk · Orientation", color: "#dbeafe", columns: [
-    { key: "member", label: "Member" }, { key: "memberName", label: "Member Name" }, { key: "memberDob", label: "Member DOB" },
-    { key: "blankJunk", label: "Blank / Junk" },
+    { key: "member", label: "Member" }, { key: "blankJunk", label: "Blank / Junk" },
     { key: "orientation", label: "Orientation" }] },
   { title: "Other metrics", color: "#ede9fe", columns: [
     { key: "dos", label: "DOS" }, { key: "pageType", label: "Page Type" }, { key: "codeable", label: "Codability" },
     { key: "signature", label: "Provider Signature" }] },
+  // 2026-12-14 (user: "name and dob as separate member detail").
+  { title: "Member detail", color: "#fce7f3", columns: [
+    { key: "memberName", label: "Member Name" }, { key: "memberDob", label: "Member DOB" }] },
   { title: "DOS detail", color: "#fef3c7", columns: [
     { key: "dosFrom", label: "DOS From" }, { key: "dosTo", label: "DOS To" }, { key: "dosYear", label: "DOS Year" }] },
   // 2026-12-14 (user: "Overall 3 and Overall 7 shown at end together").
@@ -1528,7 +1554,8 @@ const REPORT_COLUMNS: string[] = REPORT_GROUPS.flatMap((g) => g.columns.map((c) 
 /** Each report column's group colour, in column order (the Excel's header fill). */
 const REPORT_COLORS: string[] = REPORT_GROUPS.flatMap((g) => g.columns.map(() => g.color));
 /** The same colours, lighter, for the rows (2026-12-14, user: "rows ... light of the color their column headers are"). */
-const REPORT_TINT: Record<string, string> = { "#dbeafe": "#eff6ff", "#ede9fe": "#f5f3ff", "#fef3c7": "#fffbeb", "#dcfce7": "#f0fdf4" };
+const REPORT_TINT: Record<string, string> = { "#dbeafe": "#eff6ff", "#ede9fe": "#f5f3ff", "#fef3c7": "#fffbeb", "#dcfce7": "#f0fdf4",
+  "#fce7f3": "#fdf2f8" };
 const REPORT_TINTS: string[] = REPORT_COLORS.map((c) => REPORT_TINT[c] ?? "");
 /** An accuracy cell's colour: 90%+ green, 75%+ amber, else red. */
 function reportCellClass(value: string | number): string | undefined {
@@ -1700,22 +1727,18 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
 
   return (
     <section>
-      <h3>
+      {/* 2026-12-14 (user): no description; download and copy on the right. */}
+      <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
         Confidence Report
-        <button type="button" className="action-icon-btn action-icon-only" onClick={download} disabled={busy}
-                title="Download Excel (one tab per tag)" aria-label="Download Excel (one tab per tag)">
-          {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
-        </button>
-        <CopySectionTable />
+        <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+          <button type="button" className="action-icon-btn action-icon-only" onClick={download} disabled={busy}
+                  title="Download Excel (one tab per tag)" aria-label="Download Excel (one tab per tag)">
+            {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
+          </button>
+          <CopySectionTable />
+        </span>
       </h3>
       {error ? <p className="chart-details-note">{error}</p> : null}
-      <p className="chart-details-note">
-        Each metric's accuracy on the pages in each page confidence band (the page's own confidence). DOS From / To: the labelled
-        date matches the Final or Extracted date (no labelled date = Not Found); DOS Year: the year matches. Accuracy
-        colours: 90%+ green, 75%+ amber, below red. Overall (7): every scored metric matches;
-        Overall (3): Member, Blank / Junk and Orientation match. A Partial counts as a match. In the Excel (one tab per
-        tag) each band's clusters are grouped under it (expand with +). Click a band to see its clusters here.
-      </p>
       <div className="chart-details-table-wrap">
         <table className="chart-details-table">
           <thead>
