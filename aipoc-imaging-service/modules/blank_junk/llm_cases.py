@@ -221,6 +221,28 @@ def own_list_header(own_layout: Optional[str]) -> Optional[str]:
     return None
 
 
+# 2026-12-15 (user: "LLM can't junk a electronic signature page other than that note not downloaded").
+E_SIGNED = re.compile(r"(?i)\b(?:electronically|digitally|e-?)\s*signed\b|\belectronic\s+signature\b")
+
+
+def e_signed(text: Optional[str]) -> bool:
+    """An electronic signature line on a page that is not a placeholder for a note not in the chart."""
+    from modules.blank_junk import method
+
+    return bool(E_SIGNED.search(text or "")) and method.note_not_here(text or "") is None
+
+
+HANDWRITTEN_AREA_PCT = 50.0  # 2026-12-15 (user: "skip llm check for Handwritten > 50%")
+
+
+def handwritten(stats: dict[str, Any]) -> bool:
+    """Over half of the page is handwriting (stage 1's measured share)."""
+    try:
+        return float(stats.get("handwritten_area_pct")) > HANDWRITTEN_AREA_PCT
+    except (TypeError, ValueError):
+        return False
+
+
 def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_row: Optional[dict[str, Any]],
            previous_layout: Optional[str], next_row: Optional[dict[str, Any]], headers: tuple[str, ...]) -> Optional[Case]:
     """The page's one case, or None. ``row``: the stage's classified row (flag, subtype, confidence,
@@ -234,6 +256,10 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # 2026-12-14 (user: "Invoice page - please dont junk or send to LLM"): a page the invoice step kept
     # (O2, Page Type Invoice) never goes to the LLM.
     if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
+        return None
+    # 2026-12-15 (user: "skip llm check for Handwritten > 50%"): a page over half handwritten is never sent; the
+    # rules' verdict stands.
+    if handwritten(votes.get("stats") or {}):
         return None
     # 2026-12-15 (user: "Blank page unjunked ... do blank pages need to go to LLM?"; 52759763_44608457 page 31, a fax
     # header and a footer over nothing): a Blank page goes only when it has a line in its body, between the header
@@ -413,7 +439,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         engine = layout.shared_engine([page_raws(pid)] + ([page_raws(prev_p["id"])] if prev_p else []))
         own_layout = layout.layout_text(page_raws(pid), engine)[0]
         prev_layout = layout.layout_text(page_raws(prev_p["id"]), engine)[0] if prev_p else None
-        case = detect(row, text=layout.plain_text(page_raws(pid)), layout=own_layout,
+        own_text = layout.plain_text(page_raws(pid))
+        case = detect(row, text=own_text, layout=own_layout,
                       previous_row=by_row.get(prev_p["id"]) if prev_p else None, previous_layout=prev_layout,
                       next_row=by_row.get(next_p["id"]) if next_p else None, headers=headers_by_id.get(pid) or ())
         if case is not None:
@@ -425,6 +452,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                 continue
             if carried:
                 case.values.setdefault("carried_list", carried)
+            if e_signed(own_text):
+                case.values["e_signed"] = True
             cases[pid] = case
 
     on = ready()
@@ -483,6 +512,11 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and ((row.get("votes") or {}).get("short_rule") == "S1" or cases[pid].values.get("carried_list"))):
             got = {**got, "error": "a page carrying the previous page's section on is never junked"}
+            value = None
+        # 2026-12-15 (user): never junks an electronically signed page, a placeholder for a missing note aside.
+        if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
+                and cases[pid].values.get("e_signed")):
+            got = {**got, "error": "an electronically signed page is never junked (only a 'note not downloaded' one)"}
             value = None
         # 2026-12-14 (user): an answer that junks a page it itself reads as signed is not used.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
