@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { Bot, ClipboardList, FlaskConical, LogOut, Search, Users } from "lucide-react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Bot, ClipboardList, FlaskConical, Keyboard, LogOut, Search, Users } from "lucide-react";
+import { KEYBOARD_SHORTCUTS } from "./shortcuts";
 import { type ExtractedMode } from "./extractedMode";
 import { roleLabel } from "./UsersView";
 
@@ -38,6 +39,7 @@ export default function UserProfileMenu({
   onLogout,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -168,6 +170,27 @@ export default function UserProfileMenu({
               <Users size={14} aria-hidden="true" />
               User Management
             </button>
+          ) : null}
+
+          {/* 2026-12-15 (user): the chart viewer's keyboard shortcuts, in the home page menu. */}
+          <button
+            type="button"
+            className="user-menu-item"
+            role="menuitem"
+            aria-expanded={keysOpen}
+            onClick={() => setKeysOpen((v) => !v)}
+          >
+            <Keyboard size={14} aria-hidden="true" />
+            Keyboard Shortcuts
+          </button>
+          {keysOpen ? (
+            <div className="viewer-menu-shortcuts user-menu-shortcuts" aria-label="Keyboard shortcuts">
+              <dl>
+                {KEYBOARD_SHORTCUTS.map(([keys, what]) => (
+                  <Fragment key={keys}><dt><kbd>{keys}</kbd></dt><dd>{what}</dd></Fragment>
+                ))}
+              </dl>
+            </div>
           ) : null}
 
           <button
