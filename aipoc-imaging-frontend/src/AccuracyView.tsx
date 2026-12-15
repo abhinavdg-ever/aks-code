@@ -1658,8 +1658,13 @@ function useCaseRows(charts: ChartAccuracy[], use: (typeof USE_CASES)[number]): 
   for (const chart of charts) {
     for (const page of chart.pages) {
       const verdicts = pageVerdicts(page);
-      const values = use.confidence.map((k) => page.features?.[k]).filter((x): x is number => typeof x === "number");
-      const mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+      // 2026-12-15 (user: "same approach ... use 5, 4, 3 and then scale up to 100"): as the page confidence --
+      // each metric's confidence to its 1-5 score (metricScore), the points over 5 x the metrics. Every metric
+      // weighs 1 here, Page Type too (2026-12-15, user; the page confidence keeps its half).
+      const present = use.confidence.filter((k) => typeof page.features?.[k] === "number");
+      const mean = present.length
+        ? present.reduce((sum, k) => sum + metricScore(k, page.features![k]), 0) / (5 * present.length)
+        : null;
       const scored = use.metrics.map((m) => verdicts[m.key]).filter((x): x is Verdict => x != null);
       const all: Verdict | null = scored.length ? (scored.every((x) => x === "yes" || x === "maybe") ? "yes" : "no") : null;
       for (const b of [bands[mean == null ? labels.length - 1 : bandIndex(Math.round(mean * 10000) / 10000, REPORT_BANDS)], total]) {
@@ -1690,7 +1695,7 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
             <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
           </h3>
           <p className="chart-details-note">
-            Banded by the average confidence of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}.
+            Banded by the score of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}: each confidence to its 1–5 score, the points over the maximum, scaled to 100.
             Accuracy: every scored metric of the set matches.
           </p>
           <div className="chart-details-table-wrap">
