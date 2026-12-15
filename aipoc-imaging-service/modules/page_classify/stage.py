@@ -417,6 +417,69 @@ def _record_llm_flags(chart_name: str, pages: list[dict[str, Any]], built: dict[
         logger.warning("page_subtype chart=%s: LLM flags not written (%s)", chart_name, type(exc).__name__)
 
 
+PN_SIGNATURE_MARK = "unjunked_pn_signature:"
+# Junk that stays junk: a card, a placeholder for a note not in the chart, the records vendor's page, a retrieval
+# sheet, a fax cover (by their reasons).
+_KEEP_JUNK_WORDS = ("placeholder for a note", "records vendor", "records-retrieval", "retrieval cover", "fax cover", "FAX:")
+
+
+def may_unjunk(bj: dict[str, Any]) -> bool:
+    """A junk page the Progress Note signature check may make Main again."""
+    reason = str(bj.get("reason") or "")
+    return str(bj.get("junk_subtype") or "") != "Cards" and not any(w.casefold() in reason.casefold() for w in _KEEP_JUNK_WORDS)
+
+
+def is_pn_signature(page_axes: Any) -> bool:
+    """The page model reads the page as Progress Note / Signature."""
+    from modules.page_classify.arbitration import path_of
+
+    if page_axes is None:
+        return False
+    row = _page_row(page_axes, ())
+    l1, l2, _ = path_of(row.get("page_type"), row.get("page_subtype"))
+    return l1 == "Progress Note" and str(l2 or row.get("page_subtype") or "").strip().casefold() == "signature"
+
+
+def unjunk_pn_signature_pages(chart_id: int, chart_name: str) -> int:
+    """2026-12-16 (user: "Progress Note Signature Page if Junked should get unjunked"; "yes matters"): run at the end
+    of the blank / junk stage, before member verification -- a junk page the page model reads as Progress Note /
+    Signature is Main again (not a card, placeholder, vendor, retrieval or fax cover page). Returns the pages made
+    Main. Never raises."""
+    from common.db import revise_blank_junk_final
+
+    try:
+        with connect() as conn:
+            bj_rows = get_blank_junk_final(conn, chart_id)
+            junk = {pid: row for pid, row in bj_rows.items()
+                    if str(row.get("blank_junk_flag") or "") == "junk" and may_unjunk(row)}
+            if not junk:
+                return 0
+            prelim = get_ocr_texts(conn, chart_id, "tesseract")
+            final1 = get_ocr_texts(conn, chart_id, "docling")
+            final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
+            quality = get_quality_map(conn, chart_id)
+        made: dict[int, str] = {}
+        for pid, row in junk.items():
+            f2, f1, pr = final2.get(pid), final1.get(pid), prelim.get(pid)
+            text = best_page_text(final2=f2, final1=f1, prelim=pr, quality_row=quality.get(pid))
+            if text.strip() and is_pn_signature(leaf.predict(text, tuple(_headings(f2, f1)))):
+                made[pid] = str(row.get("junk_subtype") or "Others")
+        if not made:
+            return 0
+        with connect() as conn:
+            for pid, subtype in made.items():
+                revise_blank_junk_final(conn, pid, blank_junk_flag="not_blank_junk", duplicate_of_page_id=None,
+                                        reason=f"{PN_SIGNATURE_MARK}{subtype} (Progress Note signature page -> Main)")
+            from modules.blank_junk.stage import _rewrite_csv
+
+            _rewrite_csv(conn, chart_id, chart_name)
+        logger.info("blank_junk chart=%s: %d junk Progress Note signature page(s) -> Main", chart_name, len(made))
+        return len(made)
+    except Exception as exc:  # noqa: BLE001 - the check never sinks the stage: the verdicts stand
+        logger.warning("Progress Note signature unjunk not run for %s: %s", chart_name, exc)
+        return 0
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
