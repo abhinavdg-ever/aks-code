@@ -295,7 +295,8 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
         if row.get("subtype") == "Cards":
             card = votes.get("card")
             return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
-        return Case("bj_low_confidence", ("this", "previous"),
+        # 2026-12-16 (user: "the card and visual only that"): a visual page goes alone.
+        return Case("bj_low_confidence", ("this",),
                     {"verdict": f"junk / {row['subtype']}" if row.get("subtype") else "junk",
                      "confidence": round(float(row.get("confidence") or 0.0), 2), "model_conf": "visual page",
                      "reason": str(row.get("reason") or "")[:160], "prev_verdict": prev_verdict,
@@ -304,17 +305,13 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     card = votes.get("card")
     if card and flag != "junk":
         return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
-    # 4) 2026-12-16 (user: "these are not getting junked by llm"; 65228589_55150916 p1, 65280964_55284313 p38,
-    # 52801567_47617683 p5): a kept page whose middle is empty -- a header, a banner or a title on top, a footer or a
-    # report's metadata block at the bottom, nothing between -- goes as bj_header_only, judged on itself and the next page.
-    # A signed page (the signature page of a note) is never this case.
-    if flag == "not_blank_junk" and not provider_signed(text, stats):
-        title = empty_body_title(layout)
-        if title:
-            return Case("bj_header_only", ("this", "next"),
-                        {"header_text": title[:80], "is_known": False, "model_verdict": "main", "model_conf": "unknown",
-                         "prev_verdict": prev_verdict, "prev_type": "unknown", "next_verdict": _verdict(next_row),
-                         "next_type": "unknown", "empty_body": True})
+    # 4) Removed 2026-12-16 (user: "please remove that middle page condition"; 57589924_48953552 p8): a kept page
+    # with an empty middle is no longer sent (it was bj_header_only, 53f757a0).
+    # 5) 2026-12-16 (user: "headerbox with Operative Note or Office Note and header and then blank. Marked as Junk ->
+    # Sent for test"): the rules' title box over a blank page (S21) is checked on itself and the next page.
+    # 2026-12-16 (user: "ask it to just check if it is a cover ... the image of the page should go alone").
+    if flag == "junk" and votes.get("short_rule") == "S21":
+        return Case("bj_title_cover", ("this",), {"title": str(row.get("reason") or "")[:80]})
     # 3) A short page junked as a continuation of a neighbour (its lines are the neighbour's).
     if (flag == "junk" and votes.get("is_short")
             and (votes.get("short_rule") in CONTINUATION_RULES or row.get("subtype") == "Continuation")):
@@ -343,6 +340,9 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
     if task == "bj_card":
         verdict = {"card_front": "junk", "card_back": "junk", "not_card": "main"}.get(verdict, "")
         subtype = "Cards" if verdict == "junk" else None
+    elif task == "bj_title_cover":
+        verdict = {"cover": "junk", "not_cover": "main"}.get(verdict, "")
+        subtype = "Cover Page" if verdict == "junk" else None
     else:
         subtype = None
     if task in CONTINUES_TASKS and prev_verdict == "main" and found.get("continues_note") is True:
