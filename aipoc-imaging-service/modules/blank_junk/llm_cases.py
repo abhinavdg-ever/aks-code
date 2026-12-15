@@ -20,6 +20,12 @@ compare (one case per page, in this order):
   bj_low_confidence   any other page whose blank / junk confidence is below 90%
                       (2026-12-13, user)                                                this + previous page
 
+Visual pages (2026-12-15, user: "All visual charts to go to LLM if marked junk"): a page the page-tag model calls
+visual and the stage junks or blanks always goes -- bj_card when it was junked as a card, else bj_low_confidence.
+A short page kept for carrying the previous page's last section on (short rule S1) goes as bj_low_confidence
+(2026-12-15, user). A short kept page with nothing in its body (all its text in the top 40% or the footer band: a banner and a title,
+65280964_55284313 page 38 "Perioperative Record") goes as bj_header_only (2026-12-15, user).
+
 Duplicates are not decided here (the duplicates step after continuity). The answer is the page's LLM
 verdict (``blank_junk_classification.llm_*``), its confidence the LLM's at most 0.90
 (``confidence.after_llm_capped``); later stages read it (``common.db.get_blank_junk_final``).
@@ -153,6 +159,22 @@ def header_line(lines: list[tuple[str, str]], headers: tuple[str, ...]) -> Optio
     return None
 
 
+BODY_FROM = 0.40
+
+
+def empty_body_title(layout: Optional[str]) -> Optional[str]:
+    """The last top line of a page whose body is empty: every line in the top BODY_FROM of the page or in the
+    footer band (2026-12-15, user; a banner and a title over a blank body). None when the body has a line or the
+    layout has no positions."""
+    lines = layout_lines(layout)
+    if not lines or any(y is None for y, _, _ in lines):
+        return None
+    if any(BODY_FROM <= y < FOOTER_BAND and text for y, _, text in lines):
+        return None
+    top = [text for y, _, text in lines if y < BODY_FROM and text]
+    return top[-1] if top else None
+
+
 def _verdict(row: Optional[dict[str, Any]]) -> str:
     flag = str((row or {}).get("flag") or "")
     return {"not_blank_junk": "main", "": "unknown"}.get(flag, flag)
@@ -172,6 +194,17 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # (O2, Page Type Invoice) never goes to the LLM.
     if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
         return None
+    stats = votes.get("stats") or {}
+    visual = bool(stats.get("visual")) or stats.get("document_type") == "visual"
+    if visual and flag in ("junk", "blank"):
+        if row.get("subtype") == "Cards":
+            card = votes.get("card")
+            return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
+        return Case("bj_low_confidence", ("this", "previous"),
+                    {"verdict": _verdict(row) if not row.get("subtype") else f"junk / {row['subtype']}",
+                     "confidence": round(float(row.get("confidence") or 0.0), 2), "model_conf": "visual page",
+                     "reason": str(row.get("reason") or "")[:160], "prev_verdict": _verdict(previous_row),
+                     "subtypes": list(SUBTYPES)})
     p_junk = votes.get("p_junk")
     p = None if p_junk is None else float(p_junk)
     main = flag == "not_blank_junk"
@@ -191,6 +224,13 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
                     {"char_count": len((text or "").strip()), "model_conf": model_conf,
                      "prev_verdict": prev_verdict, "subtypes": list(SUBTYPES)})
     rule = votes.get("short_rule")
+    # 2026-12-15 (user: "Do the fix for the short page. also flag it for llm check"): a short page kept because it
+    # carries the previous page's last section on (S1: a Care Timeline / Visit Diagnoses line) goes to the LLM too.
+    if main and rule == "S1":
+        return Case("bj_low_confidence", ("this", "previous"),
+                    {"verdict": "main", "confidence": round(float(row.get("confidence") or 0.0), 2),
+                     "model_conf": model_conf, "reason": str(row.get("reason") or "")[:160],
+                     "prev_verdict": prev_verdict, "subtypes": list(SUBTYPES)})
     if flag == "junk" and (rule in SPILL_RULES or (rule in TAIL_RULES and prev_verdict == "main")):
         return Case("bj_spill_over", ("this", "previous"),
                     {"prev_verdict": prev_verdict, "reason": str(row.get("reason") or "")[:160]})
@@ -218,6 +258,17 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # 2026-12-14 (user: "LLM is screwing up Lab Pages and consent forms ... I am okay not sending all types of
     # non short"): a long page the rules keep goes to the LLM only for a placeholder / retrieval or fax / cover clue
     # (above), never for a disagreement or a low confidence.
+    # 2026-12-15 (user: "LLM needs to sort these"; 65228589_55150916 page 1, a banner and "Office Notes" over an
+    # empty page): a kept page, short or not, whose body is empty goes as bj_header_only; its answer may junk it.
+    if main:
+        title = empty_body_title(layout)
+        if title:
+            # 2026-12-15 (user: "This is the first page of the document so ... the previous page wont be sent"):
+            # an empty-body page is judged on itself and the next page only.
+            return Case("bj_header_only", ("this", "next"),
+                        {"header_text": title[:80], "is_known": False, "model_verdict": "main",
+                         "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
+                         "next_verdict": _verdict(next_row), "next_type": "unknown", "empty_body": True})
     if main and not votes.get("is_short"):
         return None
     if p is not None:
@@ -363,8 +414,15 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         # 2026-12-14 (user; 52784559_46399797 page 1, a full face sheet junked): on a long page the rules keep,
         # only a placeholder / retrieval answer may junk it.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
-                and not (row.get("votes") or {}).get("is_short") and cases[pid].task != "bj_placeholder"):
+                and not (row.get("votes") or {}).get("is_short") and cases[pid].task != "bj_placeholder"
+                and not cases[pid].values.get("empty_body")):
             got = {**got, "error": "a long kept page is junked only as a placeholder / retrieval sheet"}
+            value = None
+        # 2026-12-15 (user: "Visit diagnosis continuation LLM made it junk in like 10 cases"): a short page the rules
+        # kept for carrying the previous page's last section on (S1) is checked, never junked, by the LLM.
+        if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
+                and (row.get("votes") or {}).get("short_rule") == "S1"):
+            got = {**got, "error": "a page carrying the previous page's section on is never junked"}
             value = None
         # 2026-12-14 (user): an answer that junks a page it itself reads as signed is not used.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
@@ -385,7 +443,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
             kept[pid] = {"flag": value["flag"], "junk_subtype": value["junk_subtype"],
                          "confidence": value["confidence"], "task": cases[pid].task,
                          "model": got.get("model"), "prompt_version": got.get("prompt_version"),
-                         "reason": str(((got.get("json") or {}).get("reason")) or "")[:200]}
+                         "reason": str(((got.get("json") or {}).get("reason")) or "")[:200],
+                         "empty_body": bool(cases[pid].values.get("empty_body"))}
             agrees = value["flag"] == row.get("flag") and (value["flag"] != "junk" or value["junk_subtype"] == row.get("subtype"))
             changed += 0 if agrees else 1
             if value["flag"] == "not_blank_junk" and row.get("flag") in ("blank", "junk"):
