@@ -10,7 +10,7 @@ import logging
 from collections import defaultdict
 from typing import Any, Optional
 
-from modules import confidence as conf
+from .. import confidence as conf
 
 from .engine.marker_detector import _EXPLICIT_PATTERNS, detect_markers
 from .engine.scorer import clamp_confidence
