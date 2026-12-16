@@ -1,6 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import { frozenNote, useChartFrozen } from "./chartFrozen";
 import GroundTruthBanner, { pageUpdate } from "./GroundTruthBanner";
+import { readSession } from "./session";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleMinus, Pencil, Plus, Save, X } from "lucide-react";
 import { FINAL_LLM_ROWS, finalLlmAnswered, finalLlmSent, finalLlmView, finalView, lastBlankOrJunk } from "./finalView";
 import {
@@ -157,8 +158,6 @@ type Props = {
   compact?: boolean;
   /** Admins: the current page from both X-Extracted modes, for Extracted and Extracted (LLM). */
   extractedPages?: ExtractedPages | null;
-  /** Page Details' Mark All Correct / Save & Next move here after saving (2026-12-16). */
-  onNextPage?: () => void;
 };
 
 export type GroundTruthLeave = {
@@ -166,6 +165,8 @@ export type GroundTruthLeave = {
   dirty: boolean;
   accept: () => Promise<boolean>;
   discard: () => void;
+  /** Saves the page as shown when the reviewer moves to another page (2026-12-16); unset when they may not save. */
+  autoSave?: () => Promise<boolean>;
 };
 
 const YET_TO_PROCESS = "Yet to Process";
@@ -655,7 +656,9 @@ function blankJunkCompare(_extracted: string, final: string) {
 }
 /** The merged Page Type / Page Subtype ground truth takes either kind of name. */
 const PAGE_TYPE_AND_SUBTYPE_CHOICES = [...new Set([...PAGE_TYPE_CHOICES, ...PAGE_SUBTYPE_CHOICES])];
-const DUPLICATE_CHOICES = ["Yes", "Partial", "No"] as const;
+// 2026-12-16 (user): Is Duplicate is Yes / No / Not Found (Partial dropped from the choices; a stored Partial still
+// reads as No, and Not Found scores as No, as in the accuracy report).
+const DUPLICATE_CHOICES = ["Yes", "No", "Not Found"] as const;
 // Codable or Non-Codable only (2026-10-27, user): no Not Sure, no Discharge.
 const CODEABLE_CHOICES = ["Codable", "Non-Codable"] as const;
 const TYPE_CHOICES = ["Printed", "Handwritten", "Form", "Visual", "Blank"] as const;
@@ -2872,10 +2875,7 @@ function PageDetails({
   manifest,
   extraction = null,
   extractedPages = null,
-  onNextPage,
 }: {
-  /** The next page, after Mark All Correct / Save & Next (none on the last page). */
-  onNextPage?: () => void;
   folderId: string;
   page: ImagingPageResult;
   /** Admins: the page from both X-Extracted modes (Extracted and Extracted (LLM) columns). */
@@ -2998,15 +2998,18 @@ function PageDetails({
     }
   }
 
-  async function saveAndNext() {
-    if (await acceptAll()) onNextPage?.();
-  }
+  // 2026-12-16 (user): moving to another page saves this one as it stands -- every field as shown (the algorithm's
+  // value, else the reviewer's entry) -- under the signed-in user's name. Not for a viewer, a signed-out user,
+  // a chart marked Reviewed, or the testing user's QA mode.
+  const sessionUser = readSession()?.user;
+  const canAutoSave = Boolean(sessionUser) && sessionUser?.role !== "viewer" && !frozen && !qaMode;
 
   if (groundTruthLeave) {
     groundTruthLeave.current = {
       dirty,
       accept: acceptAll,
       discard: discardReview,
+      autoSave: canAutoSave ? acceptAll : undefined,
     };
   }
   useEffect(() => {
@@ -3119,8 +3122,19 @@ function PageDetails({
     function onKey(event: globalThis.KeyboardEvent) {
       const key = event.key;
       if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Tab" && key !== "Enter" && key !== "Escape") return;
+      // 2026-12-16 (user): Escape while a field is being edited closes that edit only; the next Escape leaves the
+      // full view. (The field's own box may already have taken it.)
+      const inBox = event.target instanceof HTMLElement
+        && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName));
+      if (key === "Escape" && editingId != null && !inBox && !event.defaultPrevented
+        && Boolean(document.documentElement.dataset.fullView) === Boolean(compact)) {
+        event.preventDefault();
+        setEditingId(null);
+        setDraft(null);
+        return;
+      }
       if (editingId != null || frozen || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (Boolean(document.fullscreenElement) !== Boolean(compact)) return;
+      if (Boolean(document.documentElement.dataset.fullView) !== Boolean(compact)) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const order = editableOrder();
@@ -3130,7 +3144,8 @@ function PageDetails({
       const opens = key === "Enter";
       if (opens || key === "Escape") {
         if (at < 0) return;
-        event.preventDefault();
+        // In the full view Escape lets go of the highlight and leaves the view in one press (2026-12-16).
+        if (!(key === "Escape" && compact)) event.preventDefault();
         if (key === "Escape") {
           setFocusId(null);
         } else {
@@ -3144,8 +3159,9 @@ function PageDetails({
       const next = at < 0 ? (back ? order.length - 1 : 0) : Math.min(order.length - 1, Math.max(0, at + (back ? -1 : 1)));
       setFocusId(order[next]);
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture: a highlighted field takes Escape before the full view would close (2026-12-16).
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   });
   // The field the keys are on stays in view.
   useEffect(() => {
@@ -3251,34 +3267,11 @@ function PageDetails({
   return (
     <QaTruthContext.Provider value={qaPage}>
     <div className="imaging-page-details">
-      {/* 2026-12-16 (user): a sticky bar at the top -- Mark All Correct saves every field as shown and moves on; once
-          a value is changed it becomes Save & Next (with Discard). Not on a frozen (Reviewed) chart or the full screen. */}
-      {!frozen ? (
-        <div className="imaging-gt-sticky">
-          {dirty ? (
-            <>
-              <button type="button" className="imaging-gt-save" disabled={saving} onClick={() => void saveAndNext()}>
-                <Save size={15} aria-hidden="true" />
-                {saving ? "Saving…" : onNextPage ? "Save & Next" : "Save"}
-              </button>
-              <button type="button" className="imaging-gt-discard" disabled={saving} onClick={discardReview}>
-                <CircleMinus size={15} aria-hidden="true" />
-                Discard
-              </button>
-            </>
-          ) : (
-            <button type="button" className="imaging-gt-save is-all-correct" disabled={saving} onClick={() => void saveAndNext()}>
-              <Check size={15} aria-hidden="true" />
-              {saving ? "Saving…" : "Mark All Correct"}
-            </button>
-          )}
-        </div>
-      ) : null}
       {saveError ? <p className="imaging-gt-error">{saveError}</p> : null}
       <CompareSection
         {...sectionProps}
         title="Member Extraction"
-        toolbar={frozen ? saveBar : null}
+        toolbar={saveBar}
         rows={rows.member}
       />
       <CompareSection
@@ -4299,7 +4292,6 @@ export default function ImagingPanel({
   groundTruthLeave,
   compact = false,
   extractedPages = null,
-  onNextPage,
 }: Props) {
   if (tab === "additional") {
     return (
@@ -4476,7 +4468,6 @@ export default function ImagingPanel({
         sections={sections}
         compact={compact}
         groundTruthLeave={groundTruthLeave}
-        onNextPage={onNextPage}
         onSaved={(groundTruth) =>
           onGroundTruthSaved?.(currentPage.pageNumber, currentPage.fileName, groundTruth)
         }

@@ -372,7 +372,7 @@ export default function FolderViewer({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [folderId, outputExpanded, isFullscreen]);
+  }, [folderId, outputExpanded, isFullscreen, fsResultsOpen]);
 
   const fittedImageSize = useMemo(() => {
     if (!imageNaturalSize?.w || !imageNaturalSize?.h || !stageSize?.w || !stageSize?.h) {
@@ -426,9 +426,11 @@ export default function FolderViewer({
     };
   }, [folderId]);
 
-  useEffect(() => {
-    function onFsChange() {
-      const on = document.fullscreenElement === pageStageRef.current;
+  // 2026-12-16 (user: "Escape should escape the selection first and then only exit the full screen"): full screen is
+  // an in-page full view (the page stage fills the window), not the browser's Fullscreen API -- the browser always
+  // left that on the first Escape, and its Keyboard Lock needs https. F11 still hides the browser's own bars.
+  function setFullView(on: boolean) {
+    {
       // Leaving fullscreen closes the drawer: its unsaved ground truth asks Save / Discard.
       if (!on && fsGroundTruthLeave.current?.dirty) {
         strandedLeave.current = fsGroundTruthLeave.current;
@@ -440,11 +442,19 @@ export default function FolderViewer({
       // place at 100%.
       setZoom(1);
       resetPan();
-      if (on) setFsResultsOpen(false);
+      // 2026-12-16 (user): full screen opens with the page on the left and the results open on the right.
+      if (on) setFsResultsOpen(true);
     }
-    document.addEventListener("fullscreenchange", onFsChange);
-    return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, [resetPan]);
+  }
+
+  // Other panes ask whether the full view is up (the ground-truth keys go to the pane in view).
+  useEffect(() => {
+    if (isFullscreen) document.documentElement.dataset.fullView = "1";
+    else delete document.documentElement.dataset.fullView;
+    return () => {
+      delete document.documentElement.dataset.fullView;
+    };
+  }, [isFullscreen]);
 
   pageIndexRef.current = pageIndex;
 
@@ -510,11 +520,19 @@ export default function FolderViewer({
     const current = pageIndexRef.current;
     const next = typeof idx === "function" ? idx(current) : idx;
     if (next === current) return;
-    guardLeave(() => {
+    const move = () => {
       setPageIndex(next);
       // Outside fullscreen, new pages open at 100%. In fullscreen, keep the zoom.
       if (!isFullscreen) resetZoom();
-    });
+    };
+    // 2026-12-16 (user): the page being left is saved as it stands, under the signed-in user's name; a failed
+    // save falls back to the unsaved-changes prompt.
+    const editor = (isFullscreen ? fsGroundTruthLeave.current : null) ?? groundTruthLeave.current;
+    if (editor?.autoSave) {
+      void editor.autoSave().then((ok) => (ok ? move() : guardLeave(move)));
+      return;
+    }
+    guardLeave(move);
   }
 
   const page = folder?.pages[pageIndex] ?? null;
@@ -1091,8 +1109,9 @@ export default function FolderViewer({
       event.preventDefault();
       setPendingLeave(null);
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture: the prompt takes Escape before the full view would close.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [pendingLeave]);
 
   function downloadFullOcr() {
@@ -1297,20 +1316,8 @@ export default function FolderViewer({
     });
   }
 
-  async function toggleFullscreen() {
-    const el = pageStageRef.current;
-    if (!el) return;
-    try {
-      if (document.fullscreenElement === el) {
-        await document.exitFullscreen();
-      } else {
-        setZoom(1);
-        resetPan();
-        await el.requestFullscreen();
-      }
-    } catch {
-      /* ignore */
-    }
+  function toggleFullscreen() {
+    setFullView(!isFullscreen);
   }
 
   function takeScreenshot() {
@@ -1346,9 +1353,7 @@ export default function FolderViewer({
   }, [pageIndex, folderId, isFullscreen]);
 
   function exitFullscreen() {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen();
-    }
+    if (isFullscreen) setFullView(false);
   }
 
   usePageViewerHotkeys({
@@ -1705,7 +1710,7 @@ export default function FolderViewer({
               </div>
             </div>
             <div
-              className={`page-stage${isFullscreen ? " is-fullscreen" : ""}${stageClassName ? ` ${stageClassName}` : ""}`}
+              className={`page-stage${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && fsResultsOpen ? " has-fs-results" : ""}${stageClassName ? ` ${stageClassName}` : ""}`}
               ref={pageStageRef}
               {...stageProps}
             >
@@ -1837,8 +1842,6 @@ export default function FolderViewer({
                         extractedPages={extractedPages}
                         groundTruthLeave={fsGroundTruthLeave}
                         onGroundTruthSaved={keepSavedGroundTruth}
-                        // Full screen keeps its zoom on the next page (2026-12-16).
-                        onNextPage={pageIndex < pageCount - 1 ? () => setPageIndex((i) => Math.min(pageCount - 1, i + 1)) : undefined}
                       />
                     </div>
                   ) : null}
@@ -2126,11 +2129,6 @@ export default function FolderViewer({
                   onHeaderHighlight={setHeaderHighlight}
                   groundTruthLeave={groundTruthLeave}
                   onGroundTruthSaved={keepSavedGroundTruth}
-                  // Saved already: straight to the next page, no unsaved-changes prompt (2026-12-16).
-                  onNextPage={pageIndex < pageCount - 1 ? () => {
-                    setPageIndex((i) => Math.min(pageCount - 1, i + 1));
-                    if (!isFullscreen) resetZoom();
-                  } : undefined}
                 />
               ) : loadingOcr ? (
                 <div className="ocr-loading">Loading OCR output…</div>
