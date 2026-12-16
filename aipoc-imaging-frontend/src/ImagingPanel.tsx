@@ -1001,6 +1001,15 @@ const PERSISTED_GT = new Set([
 const UNCOMPARED = new Set(["", "na", "n/a", "not found", "not available", "yet to process", "skipped"]);
 
 /** The pipeline's value offered as the ground truth on a page nobody has labelled. */
+/** What an unsaved ground-truth cell shows and saves by default: the algorithm's value ("" for its Not Found). */
+function defaultTruth(row: CompareRow): string {
+  const memberSide = /\((yes|no)\)$/i.exec(row.processed.trim())?.[1];
+  const processedSide = memberSide ? yesNo(memberSide) : yesNo(row.processed);
+  return row.presence
+    ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
+    : confirmedValue(row.processed);
+}
+
 function confirmedValue(processed: string): string {
   // "Yes (to page 4)" is offered as the ground-truth choice "Yes".
   // A member value's "(Yes)" / "(No)" (is it the manifest member) is not part of it: the QA
@@ -1476,33 +1485,13 @@ function GroundTruthCell({
   // "Carl Rogers (Yes)" / "Trelegy Ellipta (No)": the bracket says whether it is the member.
   const memberSide = /\((yes|no)\)$/i.exec(row.processed.trim())?.[1];
   const processedSide = memberSide ? yesNo(memberSide) : yesNo(row.processed);
-  const copied = !suggest
-    ? ""
-    : row.presence
-      ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
-      : confirmedValue(row.processed);
-  const offer = suggest && !stored && !verdict;
-  // 2026-11-04 / 11-05 (user): a field with no ground truth and no change takes its Final
-  // value when the reviewer saves another field, instead of an empty (Not Found) entry --
-  // also on a page that already has ground truth for other fields.
-  if (offered) {
-    const fallback = row.presence
-      ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
-      : confirmedValue(row.processed);
-    if (!stored && !verdict && fallback) offered.current[row.id] = fallback;
-    else delete offered.current[row.id];
-  }
-  const fromStore = !verdict && Boolean(stored);
-  // 2026-12-15 (user): a page with no ground truth shows the algorithm's values as its ground truth,
-  // ticked; the reviewer edits only the ones that differ (an edit that differs turns the tick into a cross).
-  const prefilled = offer && Boolean(copied);
-  const effective = verdict ?? (fromStore ? "enter" : prefilled ? "accept" : undefined);
-  const compared =
-    stored && effective === "enter"
-      ? row.compare
-        ? row.compare(stored)
-        : enteredMark(row.extracted, row.scored ?? row.processed, stored, Boolean(row.presence))
-      : null;
+  // 2026-12-16 (user: "by default copy and show tick. on wrong becomes x"): every field with no saved ground truth
+  // shows the algorithm's value, ticked -- on any page, not only one nobody has labelled. An algorithm Not Found
+  // shows Not Found, ticked.
+  const copied = row.presence
+    ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
+    : confirmedValue(row.processed);
+  const algoNone = !row.presence && (row.processed.trim() === "" || row.processed.trim() === NOT_FOUND);
   // A blank label on a row that expects none (DOS): no date is a match, a date is wrong.
   // The 2222-02-02 placeholder is not a date.
   const truthBlank = noValue(stored);
@@ -1523,9 +1512,34 @@ function GroundTruthCell({
       : scoreFinalOnly()
         ? dated(scored)
         : dated(row.extracted) && dated(scored));
-  // 2026-11-29 (user): page-level accuracy (the tick / cross against the ground truth) is for
-  // admins only.
-  const mark = !isScoringAdmin() ? null : blankCross ? (
+  // A blank the ground-truth rules read as Not Found (a labelled page's member fields, a DOS with no labelled date)
+  // keeps its own tick / cross; everything else unsaved is the algorithm's value, ticked.
+  const offer = !stored && !verdict && !blankNone;
+  // 2026-11-04 / 11-05 (user): a field with no ground truth and no change takes its Final
+  // value when the reviewer saves another field, instead of an empty (Not Found) entry --
+  // also on a page that already has ground truth for other fields.
+  if (offered) {
+    const fallback = row.presence
+      ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
+      : confirmedValue(row.processed);
+    if (!stored && !verdict && fallback) offered.current[row.id] = fallback;
+    else delete offered.current[row.id];
+  }
+  const fromStore = !verdict && Boolean(stored);
+  // 2026-12-15 (user): a page with no ground truth shows the algorithm's values as its ground truth,
+  // ticked; the reviewer edits only the ones that differ (an edit that differs turns the tick into a cross).
+  const prefilled = offer && (Boolean(copied) || algoNone);
+  const effective = verdict ?? (fromStore ? "enter" : prefilled ? "accept" : undefined);
+  const compared =
+    stored && effective === "enter"
+      ? row.compare
+        ? row.compare(stored)
+        : enteredMark(row.extracted, row.scored ?? row.processed, stored, Boolean(row.presence))
+      : null;
+  // The tick / cross against the ground truth: admins only since 2026-11-29; everyone again since 2026-12-16
+  // (user: "in non admin on filling and saving tick x not shown"). The Accuracy page and the page-level marks
+  // stay admin-only.
+  const mark = blankCross ? (
     <span className="imaging-gt-mark gt-mismatch" aria-label="No">✕</span>
   ) : blankNone ? (
     <span className="imaging-gt-mark" aria-label="Yes">✓</span>
@@ -1541,11 +1555,11 @@ function GroundTruthCell({
     // A chart marked Reviewed: the saved ground truth and its mark, nothing to edit.
     return (
       <span className="imaging-gt-slot">
-        <span className={stored ? "imaging-gt-text" : "imaging-gt-copied"} title={stored || undefined}>
-          {row.truthShown ?? shownAs(row, stored || emptyLabel(row.id))}
+        <span className="imaging-gt-text" title={stored || undefined}>
+          {row.truthShown ?? shownAs(row, stored || (prefilled ? copied : "") || emptyLabel(row.id))}
         </span>
         {/* 2026-12-04 (user): a DOS with no labelled date shows its tick / cross too (Not Found = Not Found). */}
-        {(stored || blankCross || blankNone) && !row.noMark ? mark : null}
+        {(stored || blankCross || blankNone || prefilled) && !row.noMark ? mark : null}
       </span>
     );
   }
@@ -1565,10 +1579,10 @@ function GroundTruthCell({
     const raw = row.truthShown ?? shownAs(row, stored || (offer ? copied : "") || emptyLabel(row.id));
     // Provider Name / Credentials: several values show 1. / 2. / 3., also right after an edit.
     const shown = MULTI_ENTRY_FIELDS.has(row.id) ? numberedList(signerList(raw) || raw) : raw;
-    const dim = !stored && !prefilled && !row.key;
+    // 2026-12-16 (user: "show it in same font - some of it is like lightened"): one style for every value.
     return (
       <span className="imaging-gt-slot">
-        <span className={dim ? "imaging-gt-copied" : "imaging-gt-text"} title={shown}>{shown}</span>
+        <span className="imaging-gt-text" title={shown}>{shown}</span>
         {row.noMark ? null : mark}
         {actions}
       </span>
@@ -2896,9 +2910,16 @@ function PageDetails({
   const values = { ...stored, ...edits };
   // 2026-11-06 (user): nothing is checked across fields; Save never waits.
   const problems: Record<string, string> = {};
+  // 2026-12-16 (user: "save button only when something changed"): a change is against what the cell shows -- its
+  // saved value, else the algorithm's value it was prefilled with (Not Found = empty) -- so opening a cell or tabbing
+  // through one without changing it shows no Save.
+  const defaults = Object.fromEntries(Object.values(rows).flat().map((row) => [row.id, defaultTruth(row)]));
+  const shownBefore = (id: string) => stored[id] || defaults[id] || "";
+  const same = (a: string, b: string) =>
+    a.trim() === b.trim() || ([a, b].every((v) => v.trim() === "" || v.trim() === NOT_FOUND));
   const dirty =
-    Object.entries(edits).some(([id, value]) => value !== (stored[id] ?? "")) ||
-    (editingId != null && draft != null && draft !== (values[editingId] ?? ""));
+    Object.entries(edits).some(([id, value]) => !same(value, shownBefore(id))) ||
+    (editingId != null && draft != null && !same(draft, edits[editingId] ?? shownBefore(editingId)));
 
   function finishReview() {
     setEditingId(null);
@@ -4192,7 +4213,7 @@ function DocSummary({
 
 /** Page Confidence (2026-11-19, user): the page's level from its fields' High / Medium / Low
  * (confidenceLevel.ts), at the top of Page Details. High pages can skip review. */
-function PageConfidenceStrip({ page }: { page: ImagingPageResult }) {
+function PageConfidenceStrip({ page, inline = false }: { page: ImagingPageResult; inline?: boolean }) {
   // 2026-11-19 (user): a small strip like the member bar above it; no "check" hint.
   const finalOnly = useContext(ClientViewContext);
   const pc = pageConfidence(page);
@@ -4201,7 +4222,7 @@ function PageConfidenceStrip({ page }: { page: ImagingPageResult }) {
   // 2026-12-13 (user): each metric's score 1-5 from its confidence; the page's points over the most.
   const detail = pc.fields.map((f) => `${f.label}: ${Math.round(f.value * 100)}% -> ${f.score}/5 (${levelLabel(f.level)})`).join("\n");
   return (
-    <div className={`confidence-strip level-${pc.level}${finalOnly ? " is-final-only" : ""}`} title={detail}>
+    <div className={`confidence-strip level-${pc.level}${finalOnly ? " is-final-only" : ""}${inline ? " is-inline" : ""}`} title={detail}>
       <span>
         <strong>Page Confidence:</strong> {pageLevelLabel(pc)}
         {pc.value != null ? ` (${Math.round(pc.value * 100)}%${pc.points != null ? ` · ${pc.points}/${pc.maxPoints}` : ""})` : ""}
@@ -4397,10 +4418,13 @@ export default function ImagingPanel({
       {/* 2026-11-16 (user): Last Updated above the manifest row; the full-screen Results
           drawer (compact) shows the manifest too. */}
       {/* 2026-12-15 (user: "remove top bar"): not in the full-screen drawer. */}
-      {compact ? null : <GroundTruthBanner folderId={document.folder_id} tab="page" update={pageUpdate(currentPage.groundTruth)} />}
+      {/* 2026-12-16 (user: "Too many bars"): the Page Confidence line sits inside the Last Updated box. */}
+      {compact ? null : (
+        <GroundTruthBanner folderId={document.folder_id} tab="page" update={pageUpdate(currentPage.groundTruth)}>
+          <PageConfidenceStrip page={currentPage} inline />
+        </GroundTruthBanner>
+      )}
       <ManifestDetails manifest={manifest} />
-      {/* 2026-12-15 (user): no confidence strip on the full screen. */}
-      {compact ? null : <PageConfidenceStrip page={currentPage} />}
       <PageDetails
         folderId={document.folder_id}
         page={currentPage}
