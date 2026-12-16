@@ -158,6 +158,8 @@ type Props = {
   compact?: boolean;
   /** Admins: the current page from both X-Extracted modes, for Extracted and Extracted (LLM). */
   extractedPages?: ExtractedPages | null;
+  /** The full-screen Results drawer: the same panel as the side one (2026-12-16, user), keys only while full screen. */
+  fullView?: boolean;
 };
 
 export type GroundTruthLeave = {
@@ -168,6 +170,9 @@ export type GroundTruthLeave = {
   /** Saves the page as shown when the reviewer moves to another page (2026-12-16); unset when they may not save. */
   autoSave?: () => Promise<boolean>;
 };
+
+/** Fired with true / false around a page's ground-truth save (FolderViewer shows "Saving ground truth…"). */
+export const GT_SAVING = "gt-saving";
 
 const YET_TO_PROCESS = "Yet to Process";
 const NOT_FOUND = "Not Found";
@@ -2875,7 +2880,10 @@ function PageDetails({
   manifest,
   extraction = null,
   extractedPages = null,
+  fullView = false,
 }: {
+  /** The full-screen Results drawer's copy (the keys go to the pane in view). */
+  fullView?: boolean;
   folderId: string;
   page: ImagingPageResult;
   /** Admins: the page from both X-Extracted modes (Extracted and Extracted (LLM) columns). */
@@ -2949,7 +2957,7 @@ function PageDetails({
     finishReview();
   }
 
-  async function acceptAll(): Promise<boolean> {
+  async function acceptAll(force = false): Promise<boolean> {
     if (qaMode) return saveQa();
 
     // Every field with no ground truth that the reviewer did not touch takes its Final value
@@ -2970,7 +2978,8 @@ function PageDetails({
     const persistedChanged = [...PERSISTED_GT].some(
       (id) => (merged[id] ?? "") !== (stored[id] ?? ""),
     );
-    if (!persistedChanged) {
+    // force (moving to another page, 2026-12-16): saved even unchanged, so Last Updated shows who went through it.
+    if (!persistedChanged && !force) {
       if (editingId && draft != null && !PERSISTED_GT.has(editingId)) {
         setEdits((current) => ({ ...current, [editingId]: draft }));
       }
@@ -2979,6 +2988,8 @@ function PageDetails({
     }
     setSaving(true);
     setSaveError(null);
+    // The page shows "Saving ground truth…" for every save, side pane or full screen (2026-12-16).
+    window.dispatchEvent(new CustomEvent(GT_SAVING, { detail: true }));
     try {
       const saved = await savePageGroundTruth(folderId, groundTruthBody(page, merged));
       onSaved(saved);
@@ -2994,6 +3005,7 @@ function PageDetails({
       setSaveError(saveErrorMessage(err));
       return false;
     } finally {
+      window.dispatchEvent(new CustomEvent(GT_SAVING, { detail: false }));
       setSaving(false);
     }
   }
@@ -3009,7 +3021,7 @@ function PageDetails({
       dirty,
       accept: acceptAll,
       discard: discardReview,
-      autoSave: canAutoSave ? acceptAll : undefined,
+      autoSave: canAutoSave ? () => acceptAll(true) : undefined,
     };
   }
   useEffect(() => {
@@ -3127,14 +3139,14 @@ function PageDetails({
       const inBox = event.target instanceof HTMLElement
         && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName));
       if (key === "Escape" && editingId != null && !inBox && !event.defaultPrevented
-        && Boolean(document.documentElement.dataset.fullView) === Boolean(compact)) {
+        && Boolean(document.documentElement.dataset.fullView) === fullView) {
         event.preventDefault();
         setEditingId(null);
         setDraft(null);
         return;
       }
       if (editingId != null || frozen || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (Boolean(document.documentElement.dataset.fullView) !== Boolean(compact)) return;
+      if (Boolean(document.documentElement.dataset.fullView) !== fullView) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const order = editableOrder();
@@ -3145,7 +3157,7 @@ function PageDetails({
       if (opens || key === "Escape") {
         if (at < 0) return;
         // In the full view Escape lets go of the highlight and leaves the view in one press (2026-12-16).
-        if (!(key === "Escape" && compact)) event.preventDefault();
+        if (!(key === "Escape" && fullView)) event.preventDefault();
         if (key === "Escape") {
           setFocusId(null);
         } else {
@@ -3168,9 +3180,9 @@ function PageDetails({
     const id = editingId ?? focusId;
     if (!id) return;
     const panes = Array.from(document.querySelectorAll<HTMLElement>(`[data-gt-row="${id}"]`));
-    const row = panes.find((el) => el.closest(".is-compact") ? Boolean(compact) : !compact) ?? panes[0];
+    const row = panes.find((el) => Boolean(el.closest(".fullscreen-results-body")) === fullView) ?? panes[0];
     row?.scrollIntoView({ block: "nearest" });
-  }, [focusId, editingId, compact]);
+  }, [focusId, editingId, fullView]);
   /** The fields Tab walks through, in the order the tables show them. */
   function editableOrder(): string[] {
     const list = [rows.member, rows.quality, rows.encounter, rows.classification, rows.provider].flat();
@@ -4292,6 +4304,7 @@ export default function ImagingPanel({
   groundTruthLeave,
   compact = false,
   extractedPages = null,
+  fullView = false,
 }: Props) {
   if (tab === "additional") {
     return (
@@ -4468,6 +4481,7 @@ export default function ImagingPanel({
         sections={sections}
         compact={compact}
         groundTruthLeave={groundTruthLeave}
+        fullView={fullView}
         onSaved={(groundTruth) =>
           onGroundTruthSaved?.(currentPage.pageNumber, currentPage.fileName, groundTruth)
         }

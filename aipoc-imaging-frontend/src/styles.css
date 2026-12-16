@@ -7729,21 +7729,20 @@ tr.is-gt-focus > td.gt-shade {
 }
 
 /* The chart list's validation status, in the Status column's pill (2026-12-16). */
-.status-pill.chart-status-started,
-.status-pill.chart-status-added,
-.status-pill.chart-status-completed { color: var(--status-success-fg); background: var(--status-success-bg); }
+/* 2026-12-16 (user): Started yellow, Added light green (as IMAGING COMPLETED), Review Completed darker green. */
+.status-pill.chart-status-started { color: #854d0e; background: #fef08a; }
+.status-pill.chart-status-added { color: var(--status-success-fg); background: var(--status-success-bg); }
+.status-pill.chart-status-completed { color: #fff; background: #15803d; }
 
 
-/* 2026-12-16 (user): full screen = the page on the left, the results open on the right (more than half);
-   the page bar small, fixed at the bottom middle of the page. */
+/* 2026-12-16 (user): full screen = the page on the left, the Results drawer (its earlier size and look) open on
+   the right; the page bar small, fixed at the bottom middle of the page. */
 .page-stage.is-fullscreen.has-fs-results {
-  padding-right: 56vw;
+  padding-right: calc(50vw + 6rem);
 }
-.page-stage.is-fullscreen .fullscreen-results-body {
-  width: 56vw;
-}
-.page-stage.is-fullscreen.has-fs-results .fs-chrome {
-  left: 22vw;
+.page-stage.is-fullscreen.has-fs-results .fs-chrome,
+.page-stage.is-fullscreen.has-fs-results .gt-saving-toast {
+  left: calc((50vw - 6rem) / 2);
 }
 .page-stage.is-fullscreen .fs-chrome {
   bottom: 0.6rem;
@@ -7771,4 +7770,25 @@ tr.is-gt-focus > td.gt-shade {
   z-index: 2000;
   width: 100vw;
   height: 100vh;
+}
+
+/* 2026-12-16: shown on the page while the page being left is saved, before the next one opens. */
+.gt-saving-toast {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: rgba(20, 22, 18, 0.85);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* The full-screen drawer holds the side panel itself (2026-12-16): the right half of the screen. */
+.page-stage.is-fullscreen .fullscreen-results-body {
+  width: 50vw;
 }
