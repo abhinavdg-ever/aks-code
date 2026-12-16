@@ -1,4 +1,5 @@
 import { chartViewIsClient, finalSourceHeader } from "./clientView";
+import { showArchivedHeader } from "./tagArchive";
 import { clientLlm } from "./finalView";
 import { groundTruthQuery, readGroundTruthSource } from "./groundTruthSource";
 import { readSession, type Session } from "./session";
@@ -513,6 +514,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       // Which table Final reads (2026-12-12): the Accuracy page's Final / Final (LLM).
       ...finalSourceHeader(),
+      // An admin's Show archived (2026-12-16): charts with an archived tag are listed again.
+      ...showArchivedHeader(),
       ...init?.headers,
     },
   });
@@ -1394,4 +1397,17 @@ export function getReviewLog(opts: { userId?: number | null; allUsers?: boolean;
   q.set("limit", String(opts.limit ?? 500));
   if (opts.offset) q.set("offset", String(opts.offset));
   return api(`/api/review-log?${q.toString()}`);
+}
+
+
+/** Admins (2026-12-16): every chart tag, its chart count and whether it is archived. */
+export type AdminTag = { tag: string; charts: number; archived: boolean };
+
+export function getAdminTags(): Promise<{ tags: AdminTag[] }> {
+  return api("/api/admin/tags");
+}
+
+/** Archive a tag (its charts are hidden) or bring it back. */
+export function setTagArchived(tag: string, archived: boolean): Promise<{ archived: string[] }> {
+  return api("/api/admin/tags/archive", { method: "PUT", body: JSON.stringify({ tag, archived }) });
 }

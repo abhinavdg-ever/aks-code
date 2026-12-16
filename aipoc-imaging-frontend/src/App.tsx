@@ -10,6 +10,7 @@ import SearchView from "./SearchView";
 import ReviewLogView from "./ReviewLogView";
 import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
+import { readShowArchived, writeShowArchived } from "./tagArchive";
 import { getAppConfig, loadCalibration, type AppConfig, type OutputMode } from "./api";
 import { ClientViewContext, currentAccuracyBasis, isClientCopy, setScoreFinalOnly, setScoringAdmin } from "./clientView";
 import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
@@ -202,6 +203,16 @@ export default function App() {
             onOpenUsers={isAdmin ? () => guardedNavigate({ view: "users" }) : undefined}
             onOpenSearch={isAdmin ? () => guardedNavigate({ view: "search" }) : undefined}
             onOpenReviewLog={() => guardedNavigate({ view: "review-log" })}
+            showArchived={showArchived}
+            onChangeShowArchived={
+              isAdmin
+                ? (show) => {
+                    writeShowArchived(show);
+                    setShowArchived(show);
+                    setScoring((n) => n + 1); // the lists reload with or without the archived charts
+                  }
+                : undefined
+            }
             // 2026-12-09 (user: "Please remove the switch.. show both"): no No LLM | LLM switch;
             // admins see Extracted and Extracted (LLM) side by side in Page Details.
             onLogout={handleLogout}

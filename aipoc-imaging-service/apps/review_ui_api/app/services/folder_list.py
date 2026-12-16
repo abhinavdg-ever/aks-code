@@ -241,6 +241,14 @@ def filter_sort_page(
     """
     # Review UI never lists Queued charts — drop them before facets/filters.
     active = [f for f in rows if f.ocr_status != "QUEUED"]
+    # 2026-12-16 (user): charts with an archived tag are hidden, unless an admin shows archived (tag_archive).
+    from app.services import tag_archive
+
+    if not tag_archive.showing():
+
+        hidden = tag_archive.archived()
+        if hidden:
+            active = [f for f in active if not tag_archive.hides(f.tags or [], hidden)]
 
     run_options = sorted(
         {f.run_id for f in active if f.run_id},
