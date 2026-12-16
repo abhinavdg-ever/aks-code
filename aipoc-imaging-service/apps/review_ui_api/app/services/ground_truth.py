@@ -139,6 +139,16 @@ def charts_with_ground_truth() -> set[str]:
         return set()
 
 
+def ground_truth_page_counts() -> dict[str, int]:
+    """Pages with a ground-truth value, per chart (2026-12-16: the chart list's validation status)."""
+    try:
+        counter = getattr(backend.cosmos(), "ground_truth_page_counts", None)
+        return counter() if counter else {}
+    except Exception as exc:
+        logger.warning("ground_truth page count failed: %s", exc)
+        return {}
+
+
 def _page_id(file_name: str) -> int | None:
     stem = Path(file_name).stem
     if stem.isdigit() and int(stem) > 0:

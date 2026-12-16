@@ -24,7 +24,7 @@ from app.services.chart_tags import chart_tags_map
 # The metadata filters' option for a chart with no value.
 BLANK_OPTION = "(Blank)"
 from app.services.chart_review import reviewed_charts
-from app.services.ground_truth import charts_with_ground_truth
+from app.services.ground_truth import charts_with_ground_truth, ground_truth_page_counts
 
 
 logger = logging.getLogger("review_ui.folder_list")
@@ -402,6 +402,7 @@ def _cosmos_folder_list(params: FolderListParams, metadata_dir: Path | None) -> 
         logger.warning("Cosmos chart list failed: %s", exc)
         rows = []
     have = charts_with_ground_truth()
+    gt_pages = ground_truth_page_counts()
     from app.services.qa_ground_truth import charts_with_qa
 
     have_qa = charts_with_qa()
@@ -418,6 +419,7 @@ def _cosmos_folder_list(params: FolderListParams, metadata_dir: Path | None) -> 
     rows = [
         row.model_copy(update={
             "ground_truth_available": row.name in have,
+            "ground_truth_pages": gt_pages.get(row.name, 0),
             "qa_ground_truth_available": row.name in have_qa,
             "on_disk": False,
             **_review_fields(reviewed.get(row.name)),
