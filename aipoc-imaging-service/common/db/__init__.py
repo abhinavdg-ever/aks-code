@@ -33,20 +33,6 @@ __all_memory__ = (
 )
 
 
-# 2026-12-16 (user: "Procedure Note -> Others -> hard code change to Progress Note Others"): every Final and Final
-# (LLM) page type passes through here on its way to the database, whichever stage set it.
-HARD_PAGE_TYPES = {("procedure note", "others"): ("Progress Note", "Others")}
-
-
-def hard_page_type(values: dict[str, Any]) -> dict[str, Any]:
-    """The page type with the hard-coded rewrites applied (a copy when one applies)."""
-    key = (str(values.get("page_type") or "").strip().casefold(), str(values.get("page_subtype") or "").strip().casefold())
-    if "page_type" not in values or "page_subtype" not in values or key not in HARD_PAGE_TYPES:
-        return values
-    page_type, page_subtype = HARD_PAGE_TYPES[key]
-    return {**values, "page_type": page_type, "page_subtype": page_subtype}
-
-
 # Default sized for BATCH_WORKERS=4 × STAGE_WORKERS=4 + headroom. A batch that
 # violates workers × STAGE_WORKERS + headroom ≤ DB_POOL_MAX is rejected at the
 # API rather than discovered as a PoolTimeout under load.
