@@ -1355,7 +1355,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
       {open && data
         ? createPortal(
             <div className="modal-backdrop" role="presentation" onClick={() => setOpen(false)}>
-              <div className="modal-card chart-details-card confidence-metrics-card" role="dialog" aria-modal="true"
+              <div className={`modal-card chart-details-card confidence-metrics-card${tab === "report" ? " is-report" : ""}`} role="dialog" aria-modal="true"
                    aria-labelledby="confidence-metrics-title" onClick={(event) => event.stopPropagation()}>
                 <div className="modal-card-header">
                   <h2 id="confidence-metrics-title">
@@ -1785,7 +1785,7 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
       </h3>
       {paired ? null : <p className="chart-details-note">{note}</p>}
       <div className="chart-details-table-wrap">
-        <table className="chart-details-table confidence-report-table" style={{ minWidth: reportMinWidth(header.length) }}>
+        <table className="chart-details-table confidence-report-table">
           <ReportColumns count={header.length} />
           <thead>
             <tr>{header.map((h, i) => (
@@ -1831,10 +1831,6 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
 
 /** 2026-12-17 (user: "column width and the overflow ... finesse"): fixed widths for the band, Pages and % columns,
  * the metric columns sharing the rest evenly, so no column overflows and side-by-side tables match. */
-/** The narrowest a report table may get: each metric column keeps 4.4rem, so a value like "100.0%" never clips --
- * a wider table scrolls inside its box instead. */
-const reportMinWidth = (count: number) => `${18.7 + 4.4 * Math.max(0, count - 3)}rem`;
-
 function ReportColumns({ count }: { count: number }) {
   return (
     <colgroup>
@@ -2190,7 +2186,7 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
       </h3>
       <p className="chart-details-note">{note}</p>
       <div className="chart-details-table-wrap">
-        <table className="chart-details-table confidence-report-table" style={{ minWidth: reportMinWidth(header.length) }}>
+        <table className="chart-details-table confidence-report-table">
           <ReportColumns count={header.length} />
           <thead>
             <tr>

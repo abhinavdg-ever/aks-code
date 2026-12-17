@@ -7835,9 +7835,9 @@ html[data-full-view] .topbar {
   width: 100%;
 }
 
-.confidence-report-col-band { width: 9.5rem; }
-.confidence-report-col-pages { width: 4.4rem; }
-.confidence-report-col-share { width: 4.8rem; }
+.confidence-report-col-band { width: 7rem; }
+.confidence-report-col-pages { width: 4rem; }
+.confidence-report-col-share { width: 4.2rem; }
 
 .confidence-report-table thead th {
   white-space: normal;
@@ -7858,12 +7858,31 @@ html[data-full-view] .topbar {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 0.3rem 0.45rem;
+  padding: 0.3rem 0.35rem;
 }
 
 .confidence-report-table td.num { text-align: center; }
 .confidence-report-table td:first-child { text-align: left; }
 
+/* 2026-12-17 (user: "ensure no scroll is needed"): the tables always fit their box -- fixed layout, no minimum
+   width, no side scroll; the band / Pages / % columns shrink with the box and values and headers get smaller on a
+   narrow screen. */
 .confidence-report-box .chart-details-table-wrap {
-  overflow-x: auto;
+  overflow-x: visible;
 }
+
+.confidence-report-col-band { width: 11%; }
+.confidence-report-col-pages { width: 7%; }
+.confidence-report-col-share { width: 7%; }
+
+.confidence-report-pair .confidence-report-col-band { width: 18%; }
+.confidence-report-pair .confidence-report-col-pages { width: 11%; }
+.confidence-report-pair .confidence-report-col-share { width: 11%; }
+
+.confidence-report-table td { font-size: clamp(0.7rem, 0.75vw, 0.85rem); }
+.confidence-report-table thead th { font-size: clamp(0.58rem, 0.6vw, 0.68rem); padding-left: 0.2rem; padding-right: 0.2rem; }
+
+/* 2026-12-17 (user's screenshots: columns cut off, scrollbars): the Confidence Report uses the screen's width, so All
+   Metrics and the side-by-side pairs fit without scrolling on a laptop. */
+.confidence-metrics-card.is-report { width: min(110rem, calc(100vw - 2rem)); }
+.confidence-report-box { padding: 0.5rem 0.7rem 0.7rem; }
