@@ -1721,9 +1721,11 @@ function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (type
     confidence: use.confidence.filter((k) => k === "blank_junk" || k === "orientation") };
 }
 
-function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number], subset: ReportSubset): (string | number)[][] {
+function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number], subset: ReportSubset,
+  everyBand = false): (string | number)[][] {
   const use = useCaseOn(whole, subset);
-  const labels = [...REPORT_BANDS.map(([label]) => label), "No confidence"];
+  // 2026-12-17 (user: "No confidence ... club with <60%"): a page with no confidence is in the lowest band.
+  const labels = REPORT_BANDS.map(([label]) => label);
   const bands = labels.map(() => ({ pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore(), bj: emptyRates() }));
   const total = { pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore(), bj: emptyRates() };
   for (const chart of charts) {
@@ -1754,7 +1756,8 @@ function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number],
   const row = (label: string, b: typeof total) => [label, b.pages, share(b.pages),
     ...b.metrics.map((score) => scorePct(score)),
     scorePct(b.all)];
-  return [...bands.map((b, i) => (b.pages ? row(labels[i], b) : null)).filter((r): r is (string | number)[] => r != null),
+  // ``everyBand`` (2026-12-17, user: "align them properly"): the side-by-side tables show every band, so their rows line up.
+  return [...bands.map((b, i) => (b.pages || everyBand ? row(labels[i], b) : null)).filter((r): r is (string | number)[] => r != null),
     row("Total", total)];
 }
 
@@ -1764,24 +1767,26 @@ function useCaseHeader(whole: (typeof USE_CASES)[number], subset: ReportSubset):
 }
 
 /** One use-case table (one subset of one use case). */
-function UseCaseTable({ whole, subset, title, rows }: { whole: (typeof USE_CASES)[number]; subset: ReportSubset; title: string;
-  rows: ChartAccuracy[] }) {
+function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (typeof USE_CASES)[number]; subset: ReportSubset;
+  title: string; rows: ChartAccuracy[]; paired?: boolean }) {
   const use = useCaseOn(whole, subset);
   const header = useCaseHeader(whole, subset);
-  const body = useMemo(() => useCaseRows(rows, whole, subset), [rows, whole, subset]);
+  const body = useMemo(() => useCaseRows(rows, whole, subset, paired), [rows, whole, subset, paired]);
+  const note = `Banded by the score of ${use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}${subset === "total"
+    ? " (Blank / Junk and Orientation on a page the algorithm tagged Blank / Junk)" : ""}: each confidence to its 1–5 score, `
+    + "the points over the maximum, scaled to 100. Accuracy: every scored metric of the set matches.";
   return (
     <section>
       <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
         {title}
+        {/* Side by side, the note sits in the i so both tables start on the same line. */}
+        {paired ? <InfoTip text={note} /> : null}
         <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
       </h3>
-      <p className="chart-details-note">
-        Banded by the score of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}
-        {subset === "total" ? " (Blank / Junk and Orientation on a page the algorithm tagged Blank / Junk)" : ""}: each
-        confidence to its 1–5 score, the points over the maximum, scaled to 100. Accuracy: every scored metric of the set matches.
-      </p>
+      {paired ? null : <p className="chart-details-note">{note}</p>}
       <div className="chart-details-table-wrap">
-        <table className="chart-details-table">
+        <table className="chart-details-table confidence-report-table" style={{ minWidth: reportMinWidth(header.length) }}>
+          <ReportColumns count={header.length} />
           <thead>
             <tr>{header.map((h, i) => (
               <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: use.color } : undefined}>{h}</th>
@@ -1812,7 +1817,7 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
           {/* 2026-12-17 (user): the two tagged tables side by side, the Total under them. */}
           <div className="confidence-report-pair">
             {REPORT_SUBSETS.filter((x) => x.subset !== "total").map(({ subset, title }) => (
-              <UseCaseTable key={subset} whole={whole} subset={subset} title={title} rows={rows} />
+              <UseCaseTable key={subset} whole={whole} subset={subset} title={title} rows={rows} paired />
             ))}
           </div>
           {REPORT_SUBSETS.filter((x) => x.subset === "total").map(({ subset, title }) => (
@@ -1821,6 +1826,23 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
         </ReportBox>
       ))}
     </>
+  );
+}
+
+/** 2026-12-17 (user: "column width and the overflow ... finesse"): fixed widths for the band, Pages and % columns,
+ * the metric columns sharing the rest evenly, so no column overflows and side-by-side tables match. */
+/** The narrowest a report table may get: each metric column keeps 4.4rem, so a value like "100.0%" never clips --
+ * a wider table scrolls inside its box instead. */
+const reportMinWidth = (count: number) => `${18.7 + 4.4 * Math.max(0, count - 3)}rem`;
+
+function ReportColumns({ count }: { count: number }) {
+  return (
+    <colgroup>
+      <col className="confidence-report-col-band" />
+      <col className="confidence-report-col-pages" />
+      <col className="confidence-report-col-share" />
+      {Array.from({ length: Math.max(0, count - 3) }, (_, i) => <col key={i} />)}
+    </colgroup>
   );
 }
 
@@ -1844,7 +1866,8 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
   type Tally = { pages: number; cross: Record<string, number>; match: number };
   const empty = (): Tally => ({ pages: 0, cross: {}, match: 0 });
   const bands = metricBands("dos");
-  const labels = [...bands.map(([label]) => label), "No confidence"];
+  // 2026-12-17 (user): a page with no DOS confidence is in the lowest band.
+  const labels = bands.map(([label]) => label);
   const tallies = labels.map(empty);
   const total = empty();
   let charts = 0;
@@ -2020,7 +2043,8 @@ type ReportBand = { label: string; charts: number; byCluster: { cluster: string;
  * (the Page Confidence bands, top first, then pages with none). */
 function reportBands(charts: ChartAccuracy[], subset: ReportSubset): { bands: ReportBand[]; total: ReportBand } {
   const keys = REPORT_SUBSETS.find((x) => x.subset === subset)!.columns.keys;
-  const labels = [...REPORT_BANDS.map(([label]) => label), "No confidence"];
+  // 2026-12-17 (user: "No confidence ... club with <60%"): a page with no confidence is in "<60%".
+  const labels = REPORT_BANDS.map(([label]) => label);
   // 2026-12-14 (user: "expandable collapsible to see the metric by cluster"): each band's pages by chart cluster.
   type Cell = { pages: PageAccuracy[]; charts: Set<string> };
   const grouped = labels.map(() => new Map<string, Cell>());
@@ -2166,7 +2190,8 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
       </h3>
       <p className="chart-details-note">{note}</p>
       <div className="chart-details-table-wrap">
-        <table className="chart-details-table">
+        <table className="chart-details-table confidence-report-table" style={{ minWidth: reportMinWidth(header.length) }}>
+          <ReportColumns count={header.length} />
           <thead>
             <tr>
               <th colSpan={3} />
@@ -2188,7 +2213,7 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
                     {reportLine(b, all).map((c, i) => (
                       <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
                           style={i >= 3 ? { background: tints[i - 3] } : undefined}>
-                        {i === 0 ? `${open ? "▾" : "▸"} ${c}` : <ReportValue value={c} />}
+                        {i === 0 ? <span title={String(c)}>{`${open ? "▾" : "▸"} ${c}`}</span> : <ReportValue value={c} />}
                       </td>
                     ))}
                   </tr>
@@ -2196,7 +2221,8 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
                     <tr key={`${b.label}|${c.cluster}`} className={`confidence-report-cluster${k % 2 ? " is-odd" : ""}`}>
                       {reportClusterLine(c, all, keys, set.subset).map((v, i) => (
                         <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(v) ?? "" : ""}` : undefined}
-                            style={i ? (i >= 3 ? { background: tints[i - 3] } : undefined) : { paddingLeft: "1.6rem" }}>
+                            style={i ? (i >= 3 ? { background: tints[i - 3] } : undefined) : { paddingLeft: "1.6rem" }}
+                            title={i === 0 ? String(v).trim() : undefined}>
                           <ReportValue value={v} />
                         </td>
                       ))}
