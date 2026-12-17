@@ -1120,6 +1120,15 @@ function overallVerdict(
   return { verdict, matches };
 }
 
+/** 2026-12-17 (user: "why no match for the blank junk detected correctly"; "the others should be skipped / not
+ * scored"): a page both sides call Blank / Junk is scored on Blank / Junk and Orientation only; the other streams
+ * are not scored, so its Overall is 7/7 when those two match. */
+function bothBlankJunk(call: { expected: boolean; predicted: boolean } | null | undefined): boolean {
+  return !!call && call.expected && call.predicted;
+}
+
+const BLANK_JUNK_SCORED: ReadonlySet<MetricId> = new Set<MetricId>(["blankJunk", "orientation"]);
+
 function emptyOverall(): Tally {
   return { ...emptyTally(), matched: [], fullOnly: true };
 }
@@ -1328,6 +1337,19 @@ export function scoreChart(
         blankJunkCall: null,
       });
       continue;
+    }
+    // 2026-12-17 (user: "the others should be skipped/not scored and only the orientation and blank junk should be
+    // compared on pages that agree"): a page both sides call Blank / Junk is scored on Blank / Junk and Orientation
+    // only -- every other metric, its matrix and its precision / recall leave it out.
+    const agreedBlankJunk = bothBlankJunk(scored.blankJunk);
+    if (agreedBlankJunk) {
+      for (const metric of METRICS) if (!BLANK_JUNK_SCORED.has(metric.id)) scored.scores[metric.id] = null;
+      scored.codableCell = null;
+      scored.dosCells = [];
+      scored.signature = null;
+      scored.dos = null;
+      scored.invoiceCall = null;
+      scored.member = { ...scored.member, verdict: null };
     }
     for (const metric of METRICS) add(metrics[metric.id], scored.scores[metric.id]);
     if (scored.signature) {
