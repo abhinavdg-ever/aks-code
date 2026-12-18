@@ -281,10 +281,6 @@ def upsert_page_ground_truth(
     return backend.cosmos().upsert_page_ground_truth(chart, body.pageNumber, params[2], values, user_id)
 
 
-# Main pages 1, 2, 3 …; blank / junk pages J1, J2, J3 ….
-_SEQUENCE = re.compile(r"J?[1-9]\d*")
-
-
 def save_page_sequences(
     folder_id: str,
     pages: list[PageSequenceLabel],
@@ -298,11 +294,8 @@ def save_page_sequences(
     for page in pages:
         if page.pageNumber < 1:
             raise ValueError("invalid page number")
-        value = clean_label(page.pageSequence)
-        if value is not None and not _SEQUENCE.fullmatch(value):
-            raise ValueError(
-                f"page {page.pageNumber}: sequence must be a whole number from 1, or J1, J2 … for blank / junk"
-            )
+        # 2026-12-18 (user: "no hard stopping user in any case"): any value is saved; the screen warns when it is
+        # not a whole number or J1, J2 … (it is then not scored).
     sequences = [(page.pageNumber, clean_label(page.sourcePageId), clean_label(page.pageSequence)) for page in pages]
     backend.cosmos().save_page_sequences(chart, sequences, user_id)
     return ground_truth_by_page(chart)
