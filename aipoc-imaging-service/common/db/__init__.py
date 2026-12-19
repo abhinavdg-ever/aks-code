@@ -173,6 +173,16 @@ def set_languages(conn: Any, chart_id: int, *, chart_language: str, page_languag
     return conn.set_languages(chart_id, chart_language=chart_language, page_languages=page_languages, page_shares=page_shares)
 
 
+def upsert_chart_sequencing(conn: Any, chart_id: int, *, chart_name: Optional[str], method: Optional[str],
+                            confidence: Optional[float], min_confidence: Optional[float],
+                            p_out_of_order: Optional[float], pages_moved: Optional[int],
+                            main_pages: Optional[int]) -> None:
+    """chart_sequencing_results (2026-12-19, user: "Chart level sequencing ... another table please"): the
+    page_sequencing stage's chart summary, one row per chart. A database not migrated yet
+    (migrations/2026-12-19.sql) is left alone."""
+    return conn.upsert_chart_sequencing(chart_id, chart_name=chart_name, method=method, confidence=confidence, min_confidence=min_confidence, p_out_of_order=p_out_of_order, pages_moved=pages_moved, main_pages=main_pages)
+
+
 def set_page_image_source(
     conn: Any,
     page_id: int,
