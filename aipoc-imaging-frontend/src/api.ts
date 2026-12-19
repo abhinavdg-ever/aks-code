@@ -203,6 +203,8 @@ export type ImagingPageResult = {
   pageQualityTag?: string | null;
   /** The OCR match rate the routing ended on, 0-1 (2026-11-19, user). */
   ocrMatchRate?: number | null;
+  /** page_list.language: spanish / mixed / english / unknown (2026-12-19, user). */
+  language?: string | null;
   /** Readability (2026-11-28, user; was Visibility): is_readable, and why not. */
   isReadable?: boolean | null;
   /** Readability v2 (2026-11-28): the rule (R0 = blank page, Not Applicable), score, confidence, review. */
@@ -890,6 +892,8 @@ export type AccuracyChartPayload = {
   rrMethod?: string | null;
   tags?: string[];
   chartCluster?: string | null;
+  /** chart_list.language: spanish / mixed / english / unknown (2026-12-18, user). */
+  language?: string | null;
   metrics?: Record<string, { correct: number; wrong: number; scored: number }> | null;
   overall?: { correct: number; wrong: number; scored: number } | null;
   document?: ImagingDocumentResponse | null;

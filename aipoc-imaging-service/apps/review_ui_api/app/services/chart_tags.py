@@ -45,8 +45,10 @@ def _tag_map(rows) -> dict[str, list[str]]:
     return out
 
 
-def spanish_charts() -> frozenset[str]:
-    """2026-12-17 (user: "Spanish charts are removed from Accuracy View"): the charts chart_list.language calls
-    Spanish (utilities/spanish_check.py writes it). Read through to_jsonb, so a database without the column
-    (before schema/migrations/2026-12-17.sql) answers none. Cosmos chart documents carry no language yet: none."""
-    return frozenset()
+def chart_languages() -> dict[str, str]:
+    """2026-12-18 (user: "a rounded S logo along with the chart ... an Option for language in the Chart column"):
+    each chart's chart_list.language (spanish / mixed / english / unknown), lower case; charts with none are left
+    out. Read through to_jsonb, so a database without the column answers none. Cosmos chart documents carry no
+    language yet: none."""
+    return {}
+

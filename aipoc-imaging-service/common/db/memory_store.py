@@ -73,6 +73,8 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
      "label": "Date of Service", "is_phase1": True},
     {"stage_name": "llm_page_type", "pass_no": 1, "seq": 85,
      "label": "LLM: Page Type (low confidence)", "is_phase1": True},
+    {"stage_name": "page_sequencing", "pass_no": 1, "seq": 86,
+     "label": "Page Sequencing", "is_phase1": True},
     {"stage_name": "continuity", "pass_no": 1, "seq": 87,
      "label": "Continuity + Encounter Type", "is_phase1": True},
     {"stage_name": "duplicates", "pass_no": 1, "seq": 90,
@@ -83,8 +85,6 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
      "label": "LLM: Final checks (Final (LLM))", "is_phase1": True},
     {"stage_name": "llm_encounter", "pass_no": 1, "seq": 110,
      "label": "LLM: Encounter consistency", "is_phase1": True},
-    {"stage_name": "page_sequencing", "pass_no": 1, "seq": 115,
-     "label": "Page Sequencing", "is_phase1": True},
     {"stage_name": "member_decision", "pass_no": 1, "seq": 117,
      "label": "Member Decision (on Final (LLM))", "is_phase1": True},
 ]
@@ -367,6 +367,21 @@ class MemoryStore(StoreBackend):
                         row["image_path"] = image_path
                     row["updated_at"] = _now()
         return self.list_pages(chart_id)
+
+    def set_languages(self, chart_id: int, *, chart_language: str, page_languages: dict[int, str],
+                      page_shares: Optional[dict[int, float]] = None) -> None:
+        with self._lock:
+            row = self.charts.get(chart_id)
+            if row:
+                row["language"] = chart_language
+            for page_id, language in page_languages.items():
+                page = self.pages.get(page_id)
+                if page and page.get("chart_id") == chart_id:
+                    page["language"] = language
+            for page_id, share in (page_shares or {}).items():
+                page = self.pages.get(page_id)
+                if page and page.get("chart_id") == chart_id:
+                    page["spanish_share"] = round(float(share), 4)
 
     def set_page_image_source(
         self, page_id: int, *, use_corrected: bool, image_path: str

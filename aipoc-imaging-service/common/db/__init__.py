@@ -165,6 +165,14 @@ def upsert_pages(
     return conn.upsert_pages(chart_id, pages)
 
 
+def set_languages(conn: Any, chart_id: int, *, chart_language: str, page_languages: dict[int, str],
+                  page_shares: Optional[dict[int, float]] = None) -> None:
+    """chart_list.language and page_list.language (2026-12-19, user: "can spanish check be run during the
+    pipeline and updates?"), written by the section_headers stage once every OCR engine has read the chart.
+    A database not migrated yet (schema/migrations/2026-12-17.sql) is left alone."""
+    return conn.set_languages(chart_id, chart_language=chart_language, page_languages=page_languages, page_shares=page_shares)
+
+
 def set_page_image_source(
     conn: Any,
     page_id: int,

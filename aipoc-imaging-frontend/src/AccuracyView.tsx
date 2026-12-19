@@ -2724,6 +2724,9 @@ function RunAfterColumnFilter({
   );
 }
 
+/** chart_list.language says Spanish (2026-12-18, user). */
+const isSpanish = (value: string | null | undefined) => (value ?? "").trim().toLowerCase() === "spanish";
+
 /** A chart's values for one metadata filter: one for Scope / Source / Measure / Retrieval,
  * any number for Tag (2026-11-07). None reads "(Blank)". */
 function metaValues(row: ChartAccuracy, key: MetaFilterKey): string[] {
@@ -3056,6 +3059,9 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     /** Pages (scored pages) and Confidence column filters (2026-11-25, user). */
     pagesRange?: NumberRange | null;
     confidenceFilter?: ConfidenceFilter | null;
+    /** 2026-12-18 (user: "Just give Remove Spanish toggle"): false shows Spanish charts too; unset = on, Spanish
+     * charts left out (2026-12-17, user: "Spanish charts are removed from Accuracy View"). */
+    removeSpanish?: boolean;
   }>("accuracy", {
     query: "", page: 1, sortKey: "run", sortDir: "desc", filters: {}, runAfter: null, meta: {}, runs: [], batches: [],
   });
@@ -3074,6 +3080,8 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
   const batches = useMemo(() => view.batches ?? [], [view.batches]);
   const pagesRange = view.pagesRange ?? null;
   const confidenceFilter = view.confidenceFilter ?? null;
+  const removeSpanish = view.removeSpanish ?? true;
+  const spanishCount = useMemo(() => allRows.filter((r) => isSpanish(r.language)).length, [allRows]);
   // The chart-level filters (Run after, Run, Batch, Source, Measure, Retrieval).
   const rows = useMemo(
     () =>
@@ -3084,9 +3092,10 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
           (!runs.length || (row.runId != null && runs.includes(row.runId))) &&
           (!batches.length || (row.batchId != null && batches.includes(row.batchId))) &&
           inNumberRange(row.overall.scored, pagesRange) &&
-          passesConfidence(row.confidence, confidenceFilter),
+          passesConfidence(row.confidence, confidenceFilter) &&
+          !(removeSpanish && isSpanish(row.language)),
       ),
-    [allRows, runAfter, meta, runs, batches, pagesRange, confidenceFilter],
+    [allRows, runAfter, meta, runs, batches, pagesRange, confidenceFilter, removeSpanish],
   );
   const byNumber = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
   const runOptions = useMemo(
@@ -3238,6 +3247,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
           row.rrMethod = chart.rrMethod ?? null;
           row.tags = chart.tags ?? [];
           row.chartCluster = chart.chartCluster ?? null;
+          row.language = chart.language ?? null;
           // Runs before MIN_LAST_RUN used older rules; leave them out.
           const ranAt = row.lastUpdatedAt ? new Date(row.lastUpdatedAt) : null;
           const recent = ranAt != null && !Number.isNaN(ranAt.getTime()) && ranAt >= new Date(`${MIN_LAST_RUN}T00:00:00+05:30`);
@@ -3581,6 +3591,13 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
                   onChange={(next) => setView({ batches: next, page: 1 })}
                 />
                 <MetaFilterBar only={CHART_META_FILTERS} options={metaOptions} filters={meta} onChange={(next) => setView({ meta: next, page: 1 })} />
+                {/* 2026-12-18 (user: "Just give Remove Spanish toggle"): on by default. */}
+                <button type="button" role="switch" aria-checked={removeSpanish} className="report-switch"
+                        onClick={() => setView({ removeSpanish: !removeSpanish, page: 1 })}
+                        title={`${spanishCount.toLocaleString()} Spanish chart${spanishCount === 1 ? "" : "s"} (chart_list.language, utilities/spanish_check.py)`}>
+                  Remove Spanish
+                  <span className="report-switch-track" aria-hidden="true"><span className="report-switch-knob" /></span>
+                </button>
                 <ClearAllFilters count={allFilterCount} onClear={clearAll} />
               </div>
             </div>
@@ -3679,6 +3696,10 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
                       >
                         {row.chartName}
                       </a>
+                      {/* 2026-12-18 (user: "a rounded S logo along with the chart"): chart_list.language = spanish. */}
+                      {isSpanish(row.language) ? (
+                        <span className="chart-lang-badge" title="Spanish chart (utilities/spanish_check.py)" aria-label="Spanish">S</span>
+                      ) : null}
                       <button
                         type="button"
                         className="accuracy-chart-newtab"
