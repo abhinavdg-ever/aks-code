@@ -1,5 +1,5 @@
 import { CONFIDENCE_FIELDS, setExtractedMatches, chartConfidence, featureConfidences, rawFeatureConfidences, isCriticalPageType, levelLabel, pageConfidence, pageLevelLabel, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
-import { chartSequencing, type SequencingTally } from "./sequencing";
+import { chartSequencing, pageSequenceMarks, type SequencingTally } from "./sequencing";
 import { finalLlmView, finalView, lastBlankOrJunk } from "./finalView";
 import type { ImagingManifestDetails,
   ImagingDocumentResponse,
@@ -167,7 +167,7 @@ export type ChartAccuracy = {
   /** Class 1 = Invoice; Class 1 = a duplicate (Yes or Partial) (2026-11-14). */
   invoiceRates?: ClassRates;
   duplicateRates?: ClassRates;
-  /** Duplicate Stats: ground truth Yes / No x pipeline Yes / Partial / No. */
+  /** Duplicate Stats: ground truth Yes / No x pipeline Yes / No (2 x 2; ground-truth Partial not scored, 2026-12-19). */
   dupMatrix?: MemberMatrix;
   /** Class 1 = the ground truth says the page is signed; credMatch counts its credentials. */
   signatureRates: ClassRates;
@@ -375,7 +375,16 @@ export type PageAccuracy = {
    * window, or no date; null when that side does not call the page one (or the chart has no window). 2026-12-18:
    * ``family`` = the algorithm's page type, ``gtDated`` / ``algoDated`` = the page carries a date of its own. */
   service?: ServiceWindowCall;
+  /** 2026-12-19 (user: "Invoice and Duplicate by confidence ... sequencing accuracy by confidence"), for the
+   * Confidence Analysis: each side's call and the pipeline's confidence in it. Invoice: the Final page type's
+   * confidence; Duplicate: duplicate_confidence, only on pages with a ground-truth Is Duplicate (Yes only, Partial
+   * = No); Sequence: v9's page confidence (none on J pages / scan order). */
+  invoiceCall?: PageCall | null;
+  duplicateCall?: PageCall | null;
+  sequenceCall?: { gtJunk: boolean; algoJunk: boolean; match: boolean | null; confidence: number | null } | null;
 };
+
+export type PageCall = { expected: boolean; predicted: boolean; confidence: number | null };
 
 export type ServiceCall = "in" | "out" | "none";
 
@@ -1077,8 +1086,10 @@ function pageScores(
       orientation: orientationTurns(page).expected === orientationTurns(page).actual ? "yes" : "no",
     },
     invoiceCall: page.groundTruth ? { expected: gtInvoice(page), predicted: algoInvoice(page) } : null,
-    dupCell: dupTruth ? `dup|${dupTruth === "yes" ? "yes" : "no"}|${dupAlgo === "yes" ? "yes" : "no"}` : null,
-    dupCall: dupTruth ? { expected: dupTruth === "yes", predicted: dupAlgo === "yes" } : null,
+    // 2026-12-19 (user: "Duplicates: logic and LLM calls"): Yes / No only -- "Copy of N" scores as No, and a
+    // ground-truth Partial is not scored (left out, not counted as No); the Duplicate Stats matrix is 2 x 2.
+    dupCell: dupTruth && dupTruth !== "partial" ? `dup|${dupTruth}|${dupAlgo === "yes" ? "yes" : "no"}` : null,
+    dupCall: dupTruth && dupTruth !== "partial" ? { expected: dupTruth === "yes", predicted: dupAlgo === "yes" } : null,
     blankJunk: blankJunkCalls,
     rotation: bits.rotation,
     applicable: OVERALL_METRICS,
@@ -1330,6 +1341,15 @@ export function scoreChart(
   const overall = emptyOverall();
   const extra = emptyExtra();
   const pages: PageAccuracy[] = [];
+  const seqMarks = pageSequenceMarks(doc.pages);
+  const calls = (raw: ImagingPageResult, dupCall: { expected: boolean; predicted: boolean } | null) => {
+    const mark = seqMarks.get(raw.pageNumber);
+    return {
+      invoiceCall: { expected: gtInvoice(raw), predicted: algoInvoice(raw), confidence: featureConfidences(raw).page_type ?? null },
+      duplicateCall: dupCall ? { ...dupCall, confidence: raw.duplicateConfidence ?? null } : null,
+      sequenceCall: mark ? { ...mark, confidence: mark.algoJunk ? null : raw.sequenceConfidence ?? null } : null,
+    };
+  };
   const serviceWindow = doc.manifest?.serviceFrom && doc.manifest?.serviceTo
     ? serviceCalls(doc.pages, doc.manifest.serviceFrom, doc.manifest.serviceTo) : null;
   for (const raw of doc.pages) {
@@ -1356,6 +1376,7 @@ export function scoreChart(
         tier: raw.classificationTier ?? null,
         critical: isCriticalPageType(raw.finalPageType),
         blankJunkCall: null,
+        ...calls(raw, scored.dupCall),
       });
       continue;
     }
@@ -1399,6 +1420,7 @@ export function scoreChart(
       tier: raw.classificationTier ?? null,
       critical: isCriticalPageType(raw.finalPageType),
       blankJunkCall: scored.blankJunk ?? null,
+      ...calls(raw, scored.dupCall),
       service: serviceWindow?.get(raw.pageNumber),
     });
     if (pageOverall) {
