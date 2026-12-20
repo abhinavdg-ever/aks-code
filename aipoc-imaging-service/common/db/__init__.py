@@ -1021,6 +1021,16 @@ def insert_run_usage(conn: Any, row: dict[str, Any], columns: Sequence[str],
     return conn.insert_run_usage(row, columns, page_columns)
 
 
+def upsert_chart_llm_cost(conn: Any, row: dict[str, Any]) -> None:
+    """chart_llm_cost (2026-12-20, user): the chart's last run, its LLM cost by type and total, one row per chart."""
+    return conn.upsert_chart_llm_cost(row)
+
+
+def list_chart_llm_cost(conn: Any, limit: int = 500) -> list[dict[str, Any]]:
+    """chart_llm_cost, the latest runs first."""
+    return conn.list_chart_llm_cost(limit)
+
+
 def list_run_usage_daily(conn: Any, days: int = 14) -> list[dict[str, Any]]:
     """The last ``days`` days of v_run_usage_daily, newest first."""
     return conn.list_run_usage_daily(days)
