@@ -126,7 +126,7 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
       ) : null}
 
       <section className="accuracy-section" aria-label="Cost overall">
-        <div className="landing-history-scroll">
+        <div className="landing-history-scroll llm-cost-overall">
           <table className="landing-history-table">
             <thead>
               <tr>
@@ -162,10 +162,6 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
             </tbody>
           </table>
         </div>
-        <p className="accuracy-note">
-          Doc Intel = pages with Final OCR 2 text × $0.60 per 1000 pages (counted even when a rerun reused
-          the OCR). A batched LLM call is split evenly over the types it answered.
-        </p>
       </section>
 
       <section className="accuracy-section" aria-label="LLM cost by chart">
@@ -195,9 +191,7 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
             <thead>
               <tr>
                 <th>Chart ID</th>
-                <th>Run</th>
-                <th>Batch</th>
-                <th>Last run (IST)</th>
+                <th>Last Refreshed</th>
                 <th>Pages</th>
                 <th>LLM calls</th>
                 {shown.map((t) => (
@@ -217,8 +211,6 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
                   <td className="landing-col-name" title={String(r.chart_name)}>
                     <a href={chartHref(String(r.chart_name))}>{String(r.chart_name)}</a>
                   </td>
-                  <td className="landing-col-num">{runOf(r)}</td>
-                  <td className="landing-col-num">{batchOf(r)}</td>
                   <td className="landing-col-updated">
                     {r.last_run_completed_at ? formatIstPlain(String(r.last_run_completed_at)) : "—"}
                   </td>
@@ -243,7 +235,7 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
               ))}
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={12 + shown.length} className="accuracy-note">
+                  <td colSpan={10 + shown.length} className="accuracy-note">
                     No charts{items.length ? " match the filters" : " yet: a chart appears after its next run"}.
                   </td>
                 </tr>
@@ -255,8 +247,6 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
                   <td>
                     <strong>Total ({rows.length})</strong>
                   </td>
-                  <td />
-                  <td />
                   <td />
                   <td className="landing-col-num">{pages}</td>
                   <td className="landing-col-num">{sum("llm_calls")}</td>
