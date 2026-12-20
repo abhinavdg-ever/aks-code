@@ -21,4 +21,4 @@ def get_llm_cost(
 ) -> dict[str, Any]:
     """No chart_llm_cost in Cosmos DB: an empty list."""
     _admin_with_db(user, settings, what="see the LLM cost", kept="LLM cost is kept")
-    return {"types": list(COST_TYPES), "items": []}
+    return {"types": list(COST_TYPES), "items": [], "docintel_per_page": 0.0006, "pages_per_chart": 60}
