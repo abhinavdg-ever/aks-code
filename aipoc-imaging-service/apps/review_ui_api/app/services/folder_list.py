@@ -126,6 +126,8 @@ class FolderListParams:
     confidence_max: Optional[int] = None
     # 2026-11-25 (user): the QA Ground Truth column (Yes / No), shown to the testing user.
     qa: list[str] = field(default_factory=list)
+    # 2026-12-20 (user: "remove spanish toggle in chart dropdown"): leave out charts whose chart_list.language is spanish.
+    remove_spanish: bool = False
     sort: SortKey = "updated"
     sort_dir: SortDir = "desc"
     limit: Optional[int] = None  # None / <=0 → return all matching
@@ -333,6 +335,8 @@ def filter_sort_page(
         if truth_set and truth_label(f) not in truth_set:
             continue
         if qa_set and (TRUTH_OPTIONS[0] if f.qa_ground_truth_available else TRUTH_OPTIONS[1]) not in qa_set:
+            continue
+        if params.remove_spanish and (f.language or "").lower() == "spanish":
             continue
         if params.pages_min is not None and (f.page_count or 0) < params.pages_min:
             continue
