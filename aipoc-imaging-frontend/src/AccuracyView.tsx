@@ -1116,6 +1116,44 @@ function bandIndex(value: number, bands: [string, number][] = BANDS): number {
 }
 
 /** A metric's bands and the level of a band's lower edge (its row colour). */
+/** 2026-12-21 (user: "I want like 10 bands only for each.. basis the distribution. min 6 - max 10"; "these should
+ * be in 1s or in 5s"): 10 bands, top first. Half the pages or more at 95%+: 1% bands 99-100 .. 95-96, then 5% bands;
+ * else 5% bands from 95-100. The last band is everything below. Empty bands at the bottom are merged into it (6 kept).
+ * No values: BANDS. */
+function distributionBands(values: number[], max = 10, min = 6, floor?: number): [string, number][] {
+  const v = values.filter((x) => Number.isFinite(x));
+  if (!v.length) return BANDS;
+  const top = v.filter((x) => x >= 0.95).length * 2 >= v.length;
+  const lows: number[] = top ? [99, 98, 97, 96, 95] : [95];
+  // floor (2026-12-21, user): 5% bands down to it, then "<floor" -- however many bands that makes.
+  while (floor != null ? lows[lows.length - 1] > floor : lows.length < max - 1) lows.push(lows[lows.length - 1] - 5);
+  // An empty bottom band ("<X") goes: the band above becomes the bottom one ("<Y"), 6 bands kept.
+  while (lows.length + 1 > min && !v.some((x) => x * 100 < lows[lows.length - 1] - 1e-9)) lows.pop();
+  return bandsFrom(lows);
+}
+
+/** Bands from their lower edges in % (top first), the last band everything below. */
+function bandsFrom(lows: number[]): [string, number][] {
+  const out: [string, number][] = lows.map((lo, i) => [`${lo}-${i === 0 ? 100 : lows[i - 1]}%`, lo / 100]);
+  out.push([`<${lows[lows.length - 1]}%`, 0]);
+  return out;
+}
+
+/** Page Type, Codability, Provider Signature and Invoice (2026-12-21, user: "Invoice follow same as the page classification"). */
+const PAGE_TYPE_BANDS = bandsFrom([95, 90, 85, 80, 70, 60, 50, 40]);
+
+/** 2026-12-21 (user: "for member <50% combined; for DOS 60-80% combined; 40-60% combine, <40%; for blank junk <50%"). */
+function metricBandSet(id: MetricId, values: number[]): [string, number][] {
+  if (!values.length) return BANDS;
+  if (id === "dos") return bandsFrom([95, 90, 85, 80, 60, 40]);
+  // 2026-12-21 (user: "Oritentaion 80-90 combine; 70-80, 50-70; <50%").
+  if (id === "orientation") return bandsFrom([99, 98, 97, 96, 95, 90, 80, 70, 50]);
+  // 2026-12-21 (user: "page type - 70-80 combine; <30% not needed"; "same for codabiity"; "providersignature also same").
+  if (id === "pageType" || id === "codeable" || id === "signature") return PAGE_TYPE_BANDS;
+  if (id === "member" || id === "blankJunk") return distributionBands(values, 10, 6, 50);
+  return distributionBands(values);
+}
+
 function metricBands(id: MetricId): [string, number][] {
   const feature = METRIC_FEATURE[id];
   return TOP_FEATURES.has(feature) ? TOP_BANDS : STRICT_FEATURES.has(feature) ? STRICT_BANDS : BANDS;
@@ -1183,11 +1221,54 @@ type ConfidenceTab = "overview" | "invoice" | "duplicate" | "sequencing" | "repo
 /** 2026-12-19 (user: "Can the Invoice and Duplicate by confidence be part of the confidence analysis?"): one
  * yes / no call by the pipeline's confidence band (a page with none is in the lowest band). Yes accuracy = both Yes /
  * Yes on either side (as the Accuracy view's Invoice / Duplicate Match); accuracy = every page. */
-function CallsByConfidence({ rows, title, pick, rule }: {
+/** 2026-12-21 (user: "have another view on Precision, recall, fscore - not broken by confidence at the top. For
+ * Blank/Junk also"): one row over every scored page. */
+function YesNoSummary({ rows, title, pick }: {
+  rows: ChartAccuracy[]; title: string;
+  pick: (page: PageAccuracy) => { expected: boolean; predicted: boolean } | null | undefined;
+}) {
+  const c = { tp: 0, fp: 0, fn: 0, tn: 0 };
+  for (const chart of rows) {
+    for (const page of chart.pages) {
+      const call = pick(page);
+      if (!call) continue;
+      c[call.expected ? (call.predicted ? "tp" : "fn") : call.predicted ? "fp" : "tn"] += 1;
+    }
+  }
+  const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "—");
+  const all = c.tp + c.fp + c.fn + c.tn;
+  return (
+    <section>
+      <h3>{title}: precision, recall, F-score<CopySectionTable /></h3>
+      <table className="chart-details-table">
+        <thead>
+          <tr>
+            <th className="num">Pages</th><th className="num">Both Yes</th><th className="num">Pipeline only</th>
+            <th className="num">GT only</th><th className="num">Both No</th><th className="num">Accuracy</th>
+            <th className="num">Precision</th><th className="num">Recall</th><th className="num">F-score (Yes Accuracy)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td className="num">{all.toLocaleString()}</td><td className="num">{c.tp.toLocaleString()}</td>
+            <td className="num">{c.fp.toLocaleString()}</td><td className="num">{c.fn.toLocaleString()}</td>
+            <td className="num">{c.tn.toLocaleString()}</td><td className="num">{pct(c.tp + c.tn, all)}</td>
+            <td className="num">{pct(c.tp, c.tp + c.fp)}</td><td className="num">{pct(c.tp, c.tp + c.fn)}</td>
+            <td className="num">{pct(2 * c.tp, 2 * c.tp + c.fp + c.fn)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function CallsByConfidence({ rows, title, pick, rule, fixedBands }: {
   rows: ChartAccuracy[]; title: string; rule: string; pick: (page: PageAccuracy) => PageCall | null | undefined;
+  fixedBands?: [string, number][];
 }) {
   type Cell = { tp: number; fp: number; fn: number; tn: number };
   const empty = (): Cell => ({ tp: 0, fp: 0, fn: 0, tn: 0 });
+  const BANDS = fixedBands ?? distributionBands(rows.flatMap((c) => c.pages.map((p) => pick(p)?.confidence)).filter((x): x is number => x != null));
   const bands = BANDS.map(empty);
   const total = empty();
   for (const chart of rows) {
@@ -1195,7 +1276,7 @@ function CallsByConfidence({ rows, title, pick, rule }: {
       const call = pick(page);
       if (!call) continue;
       const key = call.expected ? (call.predicted ? "tp" : "fn") : call.predicted ? "fp" : "tn";
-      bands[call.confidence == null ? BANDS.length - 1 : bandIndex(call.confidence)][key] += 1;
+      bands[call.confidence == null ? BANDS.length - 1 : bandIndex(call.confidence, BANDS)][key] += 1;
       total[key] += 1;
     }
   }
@@ -1211,7 +1292,39 @@ function CallsByConfidence({ rows, title, pick, rule }: {
       <td className="num">{pct(2 * c.tp, 2 * c.tp + c.fp + c.fn)}</td>
     </tr>
   );
+  // 2026-12-21 (user: "Show like of the pages marked as invoice - how many were match or no match like blank junk"):
+  // the pages the pipeline called Yes, by that call's confidence; Match = the ground truth says Yes too.
+  const called = (c: Cell) => ({ pages: c.tp + c.fp, match: c.tp, no: c.fp });
+  const calledLine = (label: string, c: Cell, className?: string) => {
+    const k = called(c);
+    return (
+      <tr key={label} className={className}>
+        <td>{label}</td><td className="num">{k.pages.toLocaleString()}</td><td className="num">{k.match.toLocaleString()}</td>
+        <td className="num">{k.no.toLocaleString()}</td><td className="num">{pct(k.match, k.pages)}</td>
+      </tr>
+    );
+  };
   return (
+    <>
+    <YesNoSummary rows={rows} title={title} pick={pick} />
+    <section>
+      <h3>{title}: pages called {title}, accuracy by confidence<CopySectionTable /></h3>
+      <p className="chart-details-note">
+        Only the pages the pipeline called {title}, by that call's confidence. Match: the ground truth agrees.
+      </p>
+      <table className="chart-details-table">
+        <thead>
+          <tr>
+            <th>Confidence</th><th className="num">Pages</th><th className="num">Match</th>
+            <th className="num">No Match</th><th className="num">Accuracy</th>
+          </tr>
+        </thead>
+        <tbody>
+          {BANDS.map(([label], i) => (bands[i].tp + bands[i].fp ? calledLine(label, bands[i]) : null))}
+          {calledLine("Total", total, "chart-details-total")}
+        </tbody>
+      </table>
+    </section>
     <section>
       <h3>
         {title}: accuracy by confidence band
@@ -1232,6 +1345,7 @@ function CallsByConfidence({ rows, title, pick, rule }: {
         </tbody>
       </table>
     </section>
+    </>
   );
 }
 
@@ -1239,6 +1353,8 @@ function CallsByConfidence({ rows, title, pick, rule }: {
  * pages by v9's page confidence (none: the lowest band), then its B/J pages (no confidence). Match = the same number,
  * J for J. A Main page with no Algo. number is left out. */
 function SequencingByConfidence({ rows }: { rows: ChartAccuracy[] }) {
+  const BANDS = distributionBands(rows.flatMap((c) => c.pages.map((p) => (p.sequenceCall && !p.sequenceCall.algoJunk
+    && p.sequenceCall.match != null ? p.sequenceCall.confidence : null))).filter((x): x is number => x != null));
   const bands = BANDS.map(emptyScore);
   const junk = emptyScore();
   const total = emptyScore();
@@ -1247,7 +1363,7 @@ function SequencingByConfidence({ rows }: { rows: ChartAccuracy[] }) {
       const call = page.sequenceCall;
       if (!call || call.match == null) continue;
       const verdict = call.match ? "yes" : "no";
-      addVerdict(call.algoJunk ? junk : bands[call.confidence == null ? BANDS.length - 1 : bandIndex(call.confidence)], verdict);
+      addVerdict(call.algoJunk ? junk : bands[call.confidence == null ? BANDS.length - 1 : bandIndex(call.confidence, BANDS)], verdict);
       addVerdict(total, verdict);
     }
   }
@@ -1334,6 +1450,18 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
     const scoreBuckets = new Map<MetricId, LevelScore[]>();
     for (const metric of LIVE_METRICS) scoreBuckets.set(metric.id, SCORES.map(emptyScore));
     // Per metric, its pages by their own confidence band (BANDS, top first).
+    const bandSets = new Map<MetricId, [string, number][]>();
+    for (const metric of LIVE_METRICS) {
+      const values: number[] = [];
+      for (const row of rows) {
+        for (const page of row.pages) {
+          const value = page.features?.[METRIC_FEATURE[metric.id]];
+          if (page.scores[metric.id] != null && value != null) values.push(value);
+        }
+      }
+      bandSets.set(metric.id, metricBandSet(metric.id, values));
+    }
+    const metricBands = (id: MetricId) => bandSets.get(id)!;
     const deciles = new Map<MetricId, LevelScore[]>();
     for (const metric of LIVE_METRICS) deciles.set(metric.id, Array.from({ length: metricBands(metric.id).length }, emptyScore));
     // 2026-12-15 (user): Blank / Junk's F1 (Yes = blank or junk) in each of its confidence bands.
@@ -1431,7 +1559,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
     return { pageLevels, total, level: score?.level ?? null, reason: score?.reason ?? null, pageBands, pageMetricBands, pageStreams,
              bucketBands, bucketMetricBands, bucketStreams, chartBands, chartMetricBands, chartMean,
              mean: score ? Math.round(100 * score.value) : null, perFeature, cross, byMetric, pooled, deciles, scoreBuckets, agreement, bjRates,
-             bjCalled };
+             bjCalled, bandSets };
   }, [open, rows]);
 
   return (
@@ -1476,7 +1604,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                 </div>
                 {tab === "report" ? <ConfidenceReport rows={rows} tagRows={clusterRows} />
                   : tab === "sequencing" ? <SequencingReport rows={rows} />
-                  : tab === "invoice" ? <CallsByConfidence rows={rows} title="Invoice" pick={(p) => p.invoiceCall}
+                  : tab === "invoice" ? <CallsByConfidence rows={rows} title="Invoice" pick={(p) => p.invoiceCall} fixedBands={PAGE_TYPE_BANDS}
                       rule="Every scored page. Yes = Invoice: ground truth Is Invoice = Yes or an Invoice page type; pipeline: its Final page type is Invoice. Confidence: the page type's." />
                   : tab === "duplicate" ? <CallsByConfidence rows={rows} title="Duplicate" pick={(p) => p.duplicateCall}
                       rule="Pages with a ground-truth Is Duplicate. Yes = Duplicate (Partial counts as No on both sides). Confidence: the duplicate check's own (duplicate_confidence)." />
@@ -1490,21 +1618,30 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                   // 2026-12-21 (user: "Orientation pages, Match, No Match, Non 0 Match, Non 0 No Match, Overall Accuracy,
                   // Non Zero Recall"): the pages the ground truth turns (not 0°), by the same bands.
                   const orient = metric.id === "orientation";
-                  const nonZero = metricBands(metric.id).map(() => ({ yes: 0, no: 0 }));
+                  const nonZero = data.bandSets.get(metric.id)!.map(() => ({ yes: 0, no: 0 }));
+                  const turned = data.bandSets.get(metric.id)!.map(() => ({ yes: 0, no: 0 }));
                   if (orient) {
                     for (const chart of rows) {
                       for (const page of chart.pages) {
                         const verdict = page.scores.orientation;
                         const value = page.features?.[feature];
                         const gt = String(page.values?.["GT_Orientation"] ?? "").trim();
+                        // 2026-12-21 (user: "Add another view like for match/no match with non zero predictions"): the
+                        // pages the pipeline turned (not 0°), by the same bands.
+                        const algo = String(page.values?.["Algo_Orientation"] ?? "").trim();
+                        if (verdict != null && value != null && algo && Number(algo) !== 0) {
+                          turned[bandIndex(value, data.bandSets.get(metric.id)!)][verdict === "no" ? "no" : "yes"] += 1;
+                        }
                         if (verdict == null || value == null || !gt || Number(gt) === 0) continue;
-                        nonZero[bandIndex(value, metricBands(metric.id))][verdict === "no" ? "no" : "yes"] += 1;
+                        nonZero[bandIndex(value, data.bandSets.get(metric.id)!)][verdict === "no" ? "no" : "yes"] += 1;
                       }
                     }
                   }
                   const nzAll = nonZero.reduce((t, b) => ({ yes: t.yes + b.yes, no: t.no + b.no }), { yes: 0, no: 0 });
                   const nzPct = (b: { yes: number; no: number }) => (b.yes + b.no ? `${Math.round((100 * b.yes) / (b.yes + b.no))}%` : "—");
                   return (
+                    <>
+                    {metric.id === "blankJunk" ? <YesNoSummary rows={rows} title="Blank / Junk" pick={(p) => p.blankJunkCall} /> : null}
                     <section>
                       <h3>
                         {metric.label}: accuracy by confidence band
@@ -1528,7 +1665,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                           </tr>
                         </thead>
                         <tbody>
-                          {metricBands(metric.id).map(([label, lo], i) => {
+                          {data.bandSets.get(metric.id)!.map(([label, lo], i) => {
                             const b = buckets[i];
                             const level = bandFor(feature, lo);
                             return (
@@ -1555,6 +1692,42 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                           </tr>
                         </tbody>
                       </table>
+                      {orient ? (() => {
+                        const all = turned.reduce((t, b) => ({ yes: t.yes + b.yes, no: t.no + b.no }), { yes: 0, no: 0 });
+                        return (
+                          <>
+                            <h3>Orientation: pages the pipeline turned (not 0°), accuracy by confidence<CopySectionTable /></h3>
+                            <p className="chart-details-note">
+                              Only the pages the pipeline gave a non-zero orientation, by its confidence. Match: the ground
+                              truth has the same angle.
+                            </p>
+                            <table className="chart-details-table">
+                              <thead>
+                                <tr>
+                                  <th>Confidence</th><th className="num">Pages</th><th className="num">Match</th>
+                                  <th className="num">No Match</th><th className="num">Accuracy</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {data.bandSets.get(metric.id)!.map(([label, lo], i) => (
+                                  <tr key={label}>
+                                    <td className={`level-text-${bandFor(feature, lo)}`}>{label}</td>
+                                    <td className="num">{(turned[i].yes + turned[i].no).toLocaleString()}</td>
+                                    <td className="num">{turned[i].yes.toLocaleString()}</td>
+                                    <td className="num">{turned[i].no.toLocaleString()}</td>
+                                    <td className="num">{nzPct(turned[i])}</td>
+                                  </tr>
+                                ))}
+                                <tr className="chart-details-total">
+                                  <td>Total</td><td className="num">{(all.yes + all.no).toLocaleString()}</td>
+                                  <td className="num">{all.yes.toLocaleString()}</td><td className="num">{all.no.toLocaleString()}</td>
+                                  <td className="num">{nzPct(all)}</td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </>
+                        );
+                      })() : null}
                       {metric.id === "blankJunk" ? (() => {
                         const calledAll = data.bjCalled.reduce((t, b) => ({ pages: t.pages + b.pages, yes: t.yes + b.yes,
                           maybe: t.maybe + b.maybe, no: t.no + b.no }), emptyScore());
@@ -1573,7 +1746,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                                 </tr>
                               </thead>
                               <tbody>
-                                {metricBands(metric.id).map(([label, lo], i) => {
+                                {data.bandSets.get(metric.id)!.map(([label, lo], i) => {
                                   const b = data.bjCalled[i];
                                   return (
                                     <tr key={label}>
@@ -1625,6 +1798,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                         </tbody>
                       </table>
                     </section>
+                    </>
                   );
                 })() : (
                 <>
