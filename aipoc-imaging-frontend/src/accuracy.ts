@@ -260,20 +260,22 @@ function algoDuplicate(page: ImagingPageResult): DupState {
   return "no";
 }
 
-const INVOICE = /invoice/i;
 
 /** The ground truth's invoice (2026-11-12, user): Is Invoice = Yes / 1, or Invoice as its
  * page type (Encounter Type, else the Page Type cell). */
 function gtInvoice(page: ImagingPageResult): boolean {
   const gt = page.groundTruth;
-  return Boolean(gt) && (invoiceFlag(gt?.isInvoice) || INVOICE.test(text(gt ? gtPageTypeLabel(gt) : null)));
+  // 2026-12-21 (user: "GT should have \"Invoice\" too"; "invoice_flag is needed"): Is Invoice = Yes, or a ground-truth
+  // page type that is Invoice (not Billing & Invoices).
+  return Boolean(gt) && (invoiceFlag(gt?.isInvoice) || /^\s*invoice\b/i.test(text(gt ? gtPageTypeLabel(gt) : null)));
 }
 
 /** The pipeline's invoice (2026-11-12, user): its Final Page Type is Invoice
  * (imaging_final.page_type; shown as "Invoice (sub-type)"). */
 function algoInvoice(page: ImagingPageResult): boolean {
   // Invoice, Invoice (Invoice Page) or Invoice Page; the Final, else the Extracted type.
-  return /^\s*invoice\b/i.test(text(page.finalPageType) || text(page.pageType));
+  // 2026-12-21 (user: "Final page type = Invoice should be used"): the Final page type only, no Extracted fallback.
+  return /^\s*invoice\b/i.test(text(page.finalPageType));
 }
 
 function addExtra(extra: ExtraCounts, page: ImagingPageResult): void {
