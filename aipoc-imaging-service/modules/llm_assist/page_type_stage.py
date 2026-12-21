@@ -38,11 +38,12 @@ logger = logging.getLogger(__name__)
 STAGE = "llm_page_type"
 MODULE = "page_type"
 TASK = "page_type"
-IMAGE_KINDS = ("handwritten", "mixed", "form", "visual")
+# 2026-12-21 (user: "For visual, uncertain, handwritten - image should go"): Uncertain too.
+IMAGE_KINDS = ("handwritten", "mixed", "form", "visual", "uncertain")
 
 
 def _image_instead(quality: dict[str, Any], has_text: bool) -> bool:
-    """Handwritten, mixed, a form, visual or read Low -> the image instead of the text."""
+    """Handwritten, mixed, a form, visual, uncertain or read Low -> the image instead of the text."""
     kind = str(quality.get("printed_or_handwritten") or "").strip().lower()
     detail = quality.get("quality_detail") if isinstance(quality.get("quality_detail"), dict) else {}
     doc_type = str((detail or {}).get("document_type") or "").strip().lower()
@@ -93,7 +94,7 @@ def invoice_note(page_flags: Optional[list[dict[str, Any]]]) -> str:
         return "none"
     said = "the rules typed this page an Invoice" if found.get("invoice_typed") else "this page has invoice wording"
     return (f"{said}: answer {INVOICE_LEAF} only when the page is a bill (charges, line items with prices, amount or "
-            "balance due, bill to, invoice number); otherwise its real leaf (a tracing, a form, an authorization, "
+            "balance due, bill to, invoice number) or a payment receipt (a card slip, a sale amount); otherwise its real leaf (a tracing, a form, an authorization, "
             "payment terms, a clinical page)")
 
 
