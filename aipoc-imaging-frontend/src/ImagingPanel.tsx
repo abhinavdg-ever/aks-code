@@ -1028,13 +1028,15 @@ const UNCOMPARED = new Set(["", "na", "n/a", "not found", "not available", "yet 
 /** What an unsaved ground-truth cell shows and saves by default: the algorithm's value ("" for its Not Found). */
 function defaultTruth(row: CompareRow): string {
   if (row.noOffer) return "";
-  const memberSide = /\((yes|no)\)$/i.exec(row.processed.trim())?.[1];
-  const processedSide = memberSide ? yesNo(memberSide) : yesNo(row.processed);
+  // 2026-12-21 (user: "why tick if final no match?"): the value the view scores (Final (LLM) / Client), not Final's.
+  const shown = row.scored ?? row.processed;
+  const memberSide = /\((yes|no)\)$/i.exec(shown.trim())?.[1];
+  const processedSide = memberSide ? yesNo(memberSide) : yesNo(shown);
   // A member field the algorithm found nothing for is Not Found, not No (2026-10-28 rule; 2026-12-16).
-  if (row.presence && MEMBER_FIELDS.has(row.id) && !processedSide && !valueFound(row.processed)) return NOT_FOUND;
+  if (row.presence && MEMBER_FIELDS.has(row.id) && !processedSide && !valueFound(shown)) return NOT_FOUND;
   return row.presence
-    ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
-    : confirmedValue(row.processed);
+    ? (processedSide ? processedSide === "yes" : valueFound(shown)) ? "Yes" : "No"
+    : confirmedValue(shown);
 }
 
 function confirmedValue(processed: string): string {
@@ -1527,7 +1529,7 @@ function GroundTruthCell({
   // shows the algorithm's value, ticked -- on any page, not only one nobody has labelled. An algorithm Not Found
   // shows Not Found, ticked.
   const copied = defaultTruth(row);
-  const algoNone = !row.presence && (row.processed.trim() === "" || row.processed.trim() === NOT_FOUND);
+  const algoNone = !row.presence && ((row.scored ?? row.processed).trim() === "" || (row.scored ?? row.processed).trim() === NOT_FOUND);
   // A blank label on a row that expects none (DOS): no date is a match, a date is wrong.
   // The 2222-02-02 placeholder is not a date.
   const truthBlank = noValue(stored);
@@ -2783,6 +2785,8 @@ function pageCompareRows(
             const expected = duplicateSide(truth);
             const actual = duplicateSide(fmtDuplicate(page.isDuplicate, page.pageTypeConfidence, sections.junk, page.duplicateOf, page.isPartialDuplicate, page.isDuplicateContent));
             if (!expected || !actual) return null;
+            // 2026-12-21 (user): a ground-truth Partial matches Yes, No or Partial.
+            if (expected === "partial") return "match";
             return (expected === "yes") === (actual === "yes") ? "match" : "mismatch";
           },
         }),
@@ -4008,10 +4012,14 @@ function documentRows(pages: ImagingPageResult[], encounters: StagedEncounter[] 
       endPage: members[members.length - 1].pageNumber,
       // The main type only, no "(Subtype)" (2026-10-27, user).
       pageType: text(splitPageType(text(first.finalPageType) ?? text(first.pageType)).family),
+      // 2026-12-21 (user: "encounter not changing"): the Final (LLM) encounter type when Final (LLM) gave one (a
+      // page it re-typed to a non-visit page has none), else continuity's label.
       encounterType:
-        text(staged.get(seq)?.encounter_label)
-        ?? members.map((page) => text(page.encounterType)).find(Boolean)
-        ?? null,
+        first.finalLlm?.encounterType !== undefined
+          ? text(first.encounterType)
+          : text(staged.get(seq)?.encounter_label)
+            ?? members.map((page) => text(page.encounterType)).find(Boolean)
+            ?? null,
       dosFrom: text(first.finalDosFrom),
       dosTo: text(first.finalDosTo),
       junk: members.every((page) => lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes (junk)")),
@@ -4438,6 +4446,7 @@ export default function ImagingPanel({
   }
 
   if (tab === "encounter") {
+    const encounterPages = document.pages.map((page) => (page.finalLlm ? finalLlmView(page) : page));
     // One row per encounter (continuity document); staged encounters first. The
     // reviewer's encounters below, starting from a copy of these.
     return (
@@ -4447,7 +4456,8 @@ export default function ImagingPanel({
         <EncounterIdentification
           key={document.folder_id}
           folderId={document.folder_id}
-          pages={document.pages}
+          // 2026-12-21 (user: "encounter not changing"): the encounters as Final (LLM) / Client shows the pages.
+          pages={encounterPages}
           sections={sections}
           encounters={document.encounters ?? []}
         />
