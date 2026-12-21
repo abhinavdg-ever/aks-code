@@ -44,7 +44,8 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 MODULE = "blank_junk"
-SUBTYPES = ("Cards", "Continuation", "Cover Page", "Letter/Fax", "Record Request/Transmittal", "Invoice", "Others")
+# No "Invoice" (2026-12-21, user): an invoice is Main, never a junk sub-type.
+SUBTYPES = ("Cards", "Continuation", "Cover Page", "Letter/Fax", "Record Request/Transmittal", "Others")
 # Short-page rules that junk a page because its text is on the previous / next page (stage.short_verdict).
 SPILL_RULES = ("S5", "SR", "S17", "S18")
 # 2026-12-13 (user; 65242907_55368110 page 52 "Care Timeline", 65240069_55025546 page 10 "Flu-like
@@ -79,7 +80,7 @@ class Case:
 # 2026-12-19 (LLM design stage 4c): each live task's scenario (call group 3).
 GROUP = 3
 SCENARIOS = {"bj_card": "bj.card", "bj_low_confidence": "bj.visual_junked", "bj_contents": "bj.contents",
-             "bj_title_cover": "bj.short_header_end", "bj_spill_over": "bj.short_junked"}
+             "bj_title_cover": "bj.short_header_end", "bj_spill_over": "bj.short_junked", "bj_invoice": "bj.invoice"}
 ROLES = {"this": "this", "previous": "prev", "next": "next"}
 SCENARIO_IMAGES = {"bj.short_header_end": ("this", "next"), "bj.short_junked": ("previous", "this")}
 
@@ -103,6 +104,8 @@ def scenario_facts(case: Case, row: dict[str, Any], prev_row: Optional[dict[str,
     words = stats.get("words", stats.get("word_count", "unknown"))
     if sid == "bj.card":
         facts = {"card_clues": case.values.get("card_clues") or "card", "verdict": verdict}
+    elif sid == "bj.invoice":
+        facts = {"invoice_signs": case.values.get("invoice_signs") or "invoice wording", "verdict": verdict}
     elif sid == "bj.visual_junked":
         facts = {"subtype": row.get("subtype") or "junk", "confidence": round(float(row.get("confidence") or 0.0), 2),
                  "model_class": _model_class(row)}
@@ -332,10 +335,22 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # 2026-12-16 (user: "Note not Downloaded and p(junk) > 50% you can't unjunk"): R4g's placeholder is never sent.
     if "placeholder for a note not in the chart" in str(row.get("reason") or "") and str(row.get("flag") or "") == "junk":
         return None
-    # 2026-12-14 (user: "Invoice page - please dont junk or send to LLM"): a page the invoice step kept
-    # (O2, Page Type Invoice) never goes to the LLM.
-    if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
-        return None
+    # 2026-12-21 (user: "Junked or unjunked. anything with invoice keywords or marked invoice"): every page the
+    # invoice step kept (O2, Page Type Invoice) and every page, junked or kept, with invoice wording (not a card, a
+    # blank page or a payment terms page) is asked: invoice (Main, Page Type Invoice), junk (with its category) or
+    # Main (the page goes on through the later stages). (Was 2026-12-14: an O2 page never went.)
+    if flag != "blank" and row.get("subtype") != "Cards":
+        from modules.blank_junk.method import PageInputs, invoice_signs, terms_page
+
+        if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
+            found = votes.get("invoice_evidence") if isinstance(votes.get("invoice_evidence"), dict) else {}
+            marked = ", ".join(str(found[k]) for k in ("title", "table") if found.get(k)) or "invoice wording"
+            return Case("bj_invoice", ("this",), {"invoice_signs": f"kept as an invoice by the rules ({marked})",
+                                                  "marked_invoice": True})
+        signs = invoice_signs(text)
+        # A payment terms page (a release-of-information vendor's "Payment Terms and Conditions") is not an invoice.
+        if signs and not terms_page(PageInputs(text=text, pass_no=2)):
+            return Case("bj_invoice", ("this",), {"invoice_signs": signs})
     # 2026-12-15 (user: "skip llm check for Handwritten > 50%"): a page over half handwritten is never sent; the
     # rules' verdict stands.
     if handwritten(votes.get("stats") or {}):
@@ -403,6 +418,12 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
     if task == "bj_card":
         verdict = {"card_front": "junk", "card_back": "junk", "not_card": "main"}.get(verdict, "")
         subtype = "Cards" if verdict == "junk" else None
+    elif task == "bj_invoice":
+        # 2026-12-21 (user): invoice -> Main, Page Type Invoice; junk -> its category (never Invoice); main -> Main,
+        # through the later stages as any page.
+        invoice = verdict == "invoice"
+        verdict = {"invoice": "main", "junk": "junk", "main": "main"}.get(verdict, "")
+        subtype = None
     elif task == "bj_contents":
         verdict = {"contents": "junk", "not_contents": "main"}.get(verdict, "")
         subtype = "Others" if verdict == "junk" else None
@@ -420,7 +441,10 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
     if flag == "junk" and subtype is None:
         # The doc's subtypes onto the stored ones ("Continuation" has none of its own: Others).
         subtype = SUBTYPE_DB.get(str(found.get("junk_subtype") or "").strip().casefold(), "Others")
-    return {"flag": flag, "junk_subtype": subtype, "confidence": conf.after_llm_capped(found.get("confidence"))}
+    out = {"flag": flag, "junk_subtype": subtype, "confidence": conf.after_llm_capped(found.get("confidence"))}
+    if task == "bj_invoice":
+        out["invoice"] = invoice
+    return out
 
 
 def ready() -> bool:
@@ -521,13 +545,19 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         got = answers[pid]
         value = (checked(cases[pid].task, got.get("json"), cases[pid].values.get("prev_verdict"))
                      if "error" not in got else None)
+        # bj_invoice: the LLM's category, else the page's own (a junked page the LLM keeps junked).
+        if (value is not None and cases[pid].task == "bj_invoice" and value["flag"] == "junk"
+                and not str((got.get("json") or {}).get("junk_subtype") or "").strip() and row.get("subtype")):
+            value["junk_subtype"] = row.get("subtype")
         # 2026-12-14 (user: "Tell the LLM not to change decision unless very sure"): an answer that turns the
         # verdict round stands only at the LLM's own confidence of SURE_TO_CHANGE or more.
         # 2026-12-14 (user; 52784559_46399797 page 1, a full face sheet junked): on a long page the rules keep,
         # only a placeholder / retrieval answer may junk it.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and not (row.get("votes") or {}).get("is_short") and cases[pid].task != "bj_placeholder"
-                and not cases[pid].values.get("empty_body") and cases[pid].task != "bj_contents"):
+                and not cases[pid].values.get("empty_body") and cases[pid].task != "bj_contents"
+                # 2026-12-21 (user): a page the rules kept as an invoice may be junked by the invoice check.
+                and not cases[pid].values.get("marked_invoice")):
             got = {**got, "error": "a long kept page is junked only as a placeholder / retrieval sheet"}
             value = None
         # 2026-12-15 (user: "Visit diagnosis continuation LLM made it junk in like 10 cases"): a short page the rules
@@ -561,7 +591,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                          "confidence": value["confidence"], "task": cases[pid].task,
                          "model": got.get("model"), "prompt_version": got.get("prompt_version"),
                          "reason": str(((got.get("json") or {}).get("reason")) or "")[:200],
-                         "empty_body": bool(cases[pid].values.get("empty_body"))}
+                         "empty_body": bool(cases[pid].values.get("empty_body")),
+                         **({"invoice": value["invoice"]} if "invoice" in value else {})}
             agrees = value["flag"] == row.get("flag") and (value["flag"] != "junk" or value["junk_subtype"] == row.get("subtype"))
             changed += 0 if agrees else 1
             if value["flag"] == "not_blank_junk" and row.get("flag") in ("blank", "junk"):
