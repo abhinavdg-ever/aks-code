@@ -408,11 +408,24 @@ def llm_flags_of(row: dict[str, Any], page_axes: Optional[page_result.PageResult
     return out
 
 
-def _record_llm_flags(chart_name: str, pages: list[dict[str, Any]], built: dict[int, tuple[dict[str, Any], Any, str]]) -> None:
+def invoice_flag(row: dict[str, Any], worded: bool) -> list[dict[str, Any]]:
+    """T3 (2026-12-21, user): a page typed Invoice (blank / junk's invoice step) or with invoice wording goes to the
+    page type LLM, which keeps Invoice only for a bill."""
+    from common.llm_flags import flag
+
+    if row.get("page_type") == INVOICE_PAGE_TYPE or worded:
+        confidence = row.get("confidence")
+        return [flag("T3", None if confidence is None else float(confidence), invoice_typed=row.get("page_type") == INVOICE_PAGE_TYPE)]
+    return []
+
+
+def _record_llm_flags(chart_name: str, pages: list[dict[str, Any]], built: dict[int, tuple[dict[str, Any], Any, str]],
+                      invoice_worded: frozenset[int] | set[int] = frozenset()) -> None:
     from common import llm_flags
 
     try:
-        flagged = {pid: found for pid, (row, axes, _) in built.items() if (found := llm_flags_of(row, axes))}
+        flagged = {pid: found for pid, (row, axes, _) in built.items()
+                   if (found := llm_flags_of(row, axes) + invoice_flag(row, pid in invoice_worded))}
         llm_flags.record(chart_name, "page_type", flagged, {p["id"]: p.get("page_number") for p in pages})
     except Exception as exc:  # noqa: BLE001 - the flags never sink the stage
         logger.warning("page_subtype chart=%s: LLM flags not written (%s)", chart_name, type(exc).__name__)
@@ -525,6 +538,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # original can come later in the chart.
         built: dict[int, tuple[dict[str, Any], Any, str]] = {}
         encounter_texts: dict[int, str] = {}
+        # 2026-12-21 (user: "it is marking No. But page type is still invoice. Can it not rule out from future?"): the
+        # blank / junk stage's invoice LLM check (bj_invoice) ran before this stage; a page it says is not an invoice
+        # is classified as any page, so Extracted, Final and Final (LLM) all drop the Invoice type.
+        # 2026-12-21 (user: "For page classification it should be the check ... if we get invoice related keywords or
+        # where the final type is invoice"): those pages go to the page type LLM (flag T3).
+        from modules.blank_junk.method import invoice_signs
+
+        invoice_worded: set[int] = set()
         for page in ctx.pages:
             page_id = page["id"]
             bj = bj_rows.get(page_id) or {}
@@ -552,6 +573,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 # page-axes cascade was removed 2026-11-22, user).
                 page_axes = leaf.predict(text, headings)
                 encounter_texts[page_id] = text
+                if invoice_signs(text):
+                    invoice_worded.add(page_id)
                 row = _page_row(page_axes, conf.page_reasons(
                     text, (quality.get(page_id) or {}).get("printed_or_handwritten")))
                 if page_axes is not None:
@@ -611,7 +634,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
         # 2026-12-08 (user): the LLM stage's page-type flags (modules/llm_assist): T1 a page type under
         # T1.confidence_below (0.60); T2 nothing named a type (Others).
-        _record_llm_flags(ctx.chart_name, ctx.pages, built)
+        _record_llm_flags(ctx.chart_name, ctx.pages, built, invoice_worded)
         path = write_csv(imaging_csv(ctx.chart_name, "codeable"), CODEABLE_COLS, csv_rows)
         staged_path = write_staged(ctx.chart_name, staged)
         logger.info(
