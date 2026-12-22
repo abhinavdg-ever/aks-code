@@ -1972,21 +1972,12 @@ function algoCalledInvoice(page: PageAccuracy): boolean {
   return !algoCalledBlankJunk(page) && page.invoiceCall?.predicted === true;
 }
 
-/** 2026-12-22 (user: "B/J - Algo or GT ... Invoice ... on the confidence report"): a page the algorithm OR the ground
- * truth calls Blank / Junk is in the Blank / Junk table; else one either calls Invoice in the Invoice table. */
+/** 2026-12-22 (user: "keep it like algo says blank junk, invoice and non.. remove that or GT"): the algorithm's call
+ * alone puts a page in a table. */
 function subsetOf(page: PageAccuracy): Exclude<ReportSubset, "total"> {
-  if (algoCalledBlankJunk(page) || page.blankJunkCall?.expected === true) return "bj";
-  if (algoCalledInvoice(page) || page.invoiceCall?.expected === true) return "invoice";
-  return "main";
+  return algoCalledBlankJunk(page) ? "bj" : algoCalledInvoice(page) ? "invoice" : "main";
 }
 
-/** The confidence a page is banded by in the report: the Blank / Junk row's in the Blank / Junk table, the page
- * type's in the Invoice table (2026-12-22, user), else the page confidence. */
-function reportValue(page: PageAccuracy, subset: ReportSubset): number | null | undefined {
-  if (subset === "bj") return page.features?.[METRIC_FEATURE.blankJunk];
-  if (subset === "invoice") return page.invoiceCall?.confidence ?? page.features?.[METRIC_FEATURE.pageType];
-  return page.confidence?.value;
-}
 
 function inSubset(page: PageAccuracy, subset: ReportSubset): boolean {
   return subset === "total" || subsetOf(page) === subset;
@@ -2005,9 +1996,9 @@ function subsetVerdicts(page: PageAccuracy, subset: ReportSubset): Record<string
 }
 
 const REPORT_SUBSETS: { subset: ReportSubset; title: string; tab: string; columns: ReturnType<typeof columnsOf> }[] = [
-  { subset: "main", title: "NOT Blank / Junk & Invoice (Algo and GT)", tab: " · Non BJ", columns: columnsOf(REPORT_GROUPS) },
-  { subset: "bj", title: "Blank / Junk (Algo or GT)", tab: " · BJ", columns: columnsOf(BJ_GROUPS) },
-  { subset: "invoice", title: "Invoice (Algo or GT)", tab: " · Inv", columns: columnsOf(INVOICE_GROUPS) },
+  { subset: "main", title: "Algo Tagged NOT Blank / Junk & Invoice", tab: " · Non BJ", columns: columnsOf(REPORT_GROUPS) },
+  { subset: "bj", title: "Algo Tagged Blank / Junk", tab: " · BJ", columns: columnsOf(BJ_GROUPS) },
+  { subset: "invoice", title: "Algo Tagged Invoice", tab: " · Inv", columns: columnsOf(INVOICE_GROUPS) },
   { subset: "total", title: "Total (Weighted Average)", tab: " · Total", columns: columnsOf(REPORT_GROUPS) },
 ];
 
@@ -2425,12 +2416,8 @@ type ReportBand = { label: string; charts: number; byCluster: { cluster: string;
 function reportBands(charts: ChartAccuracy[], subset: ReportSubset): { bands: ReportBand[]; total: ReportBand } {
   const keys = REPORT_SUBSETS.find((x) => x.subset === subset)!.columns.keys;
   // 2026-12-17 (user: "No confidence ... club with <60%"): a page with no confidence is in the lowest band.
-  // 2026-12-22 (user): Blank / Junk by its row's confidence (the Blank / Junk tab's bands), Invoice by the page type's
-  // (the Page Type bands).
-  const bandSet: [string, number][] = subset === "bj"
-    ? distributionBands(charts.flatMap((c) => c.pages.filter((p) => inSubset(p, "bj")).map((p) => reportValue(p, "bj")))
-        .filter((x): x is number => x != null), 10, 6, 50)
-    : subset === "invoice" ? PAGE_TYPE_BANDS : REPORT_BANDS;
+  // 2026-12-22 (user: "lets do basis the aggregate only"): every table by the page's own (aggregate) confidence.
+  const bandSet = REPORT_BANDS;
   const labels = bandSet.map(([label]) => label);
   // 2026-12-14 (user: "expandable collapsible to see the metric by cluster"): each band's pages by chart cluster.
   type Cell = { pages: PageAccuracy[]; charts: Set<string> };
@@ -2446,7 +2433,7 @@ function reportBands(charts: ChartAccuracy[], subset: ReportSubset): { bands: Re
     const cluster = chart.chartCluster || NO_CLUSTER;
     for (const page of chart.pages) {
       if (!inSubset(page, subset)) continue;
-      const value = reportValue(page, subset);
+      const value = page.confidence?.value;
       add(grouped[value == null ? labels.length - 1 : bandIndex(value, bandSet)], cluster, chart.chartName, page);
       add(all, cluster, chart.chartName, page);
     }
@@ -2595,11 +2582,11 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
   const { keys, labels, colors, tints } = set.columns;
   const header = reportHeader(subsetLabels(labels, set.subset));
   const note = set.subset === "main"
-    ? "Pages neither the algorithm nor the ground truth calls Blank / Junk or Invoice, by page confidence. Overall (7): a page matches when none of the 7 metrics is a No Match."
+    ? "Pages the algorithm did not tag Blank / Junk or Invoice, by page confidence. Overall (7): a page matches when none of the 7 metrics is a No Match."
     : set.subset === "bj"
-      ? "Pages the algorithm or the ground truth calls Blank / Junk, by the Blank / Junk confidence: measured on Blank / Junk and Orientation only. Overall (2): both match."
+      ? "Pages the algorithm tagged Blank / Junk, by page confidence: measured on Blank / Junk and Orientation only. Overall (2): both match."
       : set.subset === "invoice"
-        ? "Pages (not Blank / Junk) the algorithm or the ground truth calls Invoice, by the page type confidence: measured on Page Type, DOS and Orientation."
+        ? "Pages the algorithm tagged Invoice (not Blank / Junk), by page confidence: measured on Page Type, DOS and Orientation."
         : "Every page, by page confidence: the two tables above together, each column weighted by its pages (a page tagged Blank / Junk counts on Blank / Junk, Orientation and Overall only).";
   return (
     <section>
