@@ -501,11 +501,13 @@ def upsert_blank_junk(
     reason: Optional[str] = None,
     is_final: bool = False,
     duplicate_confidence: Optional[float] = None,
+    page_match_score: Optional[float] = None,
+    encounter_match_score: Optional[float] = None,
 ) -> None:
     """Write one pass's verdict. `is_final` is set separately by mark_final()
     so that exactly one row per page carries it. ``duplicate_confidence`` is the
     page's highest duplicate similarity (None when it was never compared)."""
-    return conn.upsert_blank_junk(chart_id=chart_id, page_id=page_id, blank_junk_flag=blank_junk_flag, pass_no=pass_no, ocr_source=ocr_source, junk_subtype=junk_subtype, duplicate_of_page_id=duplicate_of_page_id, confidence=confidence, reason=reason, is_final=is_final, duplicate_confidence=duplicate_confidence)
+    return conn.upsert_blank_junk(chart_id=chart_id, page_id=page_id, blank_junk_flag=blank_junk_flag, pass_no=pass_no, ocr_source=ocr_source, junk_subtype=junk_subtype, duplicate_of_page_id=duplicate_of_page_id, confidence=confidence, reason=reason, is_final=is_final, duplicate_confidence=duplicate_confidence, page_match_score=page_match_score, encounter_match_score=encounter_match_score)
 
 
 def delete_blank_junk(
