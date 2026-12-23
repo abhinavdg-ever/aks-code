@@ -204,9 +204,15 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
                 # Invoice page Final's invoice step makes -- Page Type Invoice / Invoice Page, Non-Codable.
                 from apps.worker.stages._support import INVOICE_PAGE_SUBTYPE, INVOICE_PAGE_TYPE
 
+                # 2026-12-23 (user: "if invoice is confirmed - then get the invoice date too"): the LLM's invoice date
+                # (checked on the page), else the date the DOS stage read off the page.
+                date_row = dos.get(pid) or {}
+                when = bj.get("invoice_date") or cases.iso(date_row.get("date_of_service_from"))
                 values.update(page_type=INVOICE_PAGE_TYPE, page_subtype=INVOICE_PAGE_SUBTYPE, codability="Non-Codable",
-                              classification_category=CATEGORY.get("Non-Codable"), dos_from=None, dos_to=None,
+                              classification_category=CATEGORY.get("Non-Codable"), dos_from=when,
+                              dos_to=bj.get("invoice_date") or cases.iso(date_row.get("date_of_service_to")) or when,
                               encounter_type=None, specialty=None)
+                detail["invoice_locked"] = True
             elif flag in ("blank", "junk"):
                 previous = _previous_main(pid, order or [], finals)
                 if previous is not None:
@@ -246,10 +252,16 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
                                   encounter_type=None, specialty=None)
                 flag = new
             detail["duplicate"] = dict(dup)
-        changed, entry = page_type_change(pid, row, page_type.get(pid), flag, cont, groups)
-        values.update(changed)
-        if entry:
-            detail["page_type"] = entry
+        # 2026-12-23 (user: "Dont give permission to overturn later"): an invoice the blank / junk LLM confirmed keeps
+        # its type -- the page type LLM's answer is not used.
+        if detail.get("invoice_locked"):
+            if page_type.get(pid):
+                detail["page_type"] = {"method": "rejected", "error": "an invoice the blank / junk LLM confirmed is kept"}
+        else:
+            changed, entry = page_type_change(pid, row, page_type.get(pid), flag, cont, groups)
+            values.update(changed)
+            if entry:
+                detail["page_type"] = entry
         if values or detail:
             out[pid] = (values, detail)
     return out
@@ -673,6 +685,10 @@ def check_dos(found: Any, final_row: dict[str, Any], page_text: str, numbered: l
     if got is None or "refused" in got or "no_proof" in got:
         return {"method": "rejected", "reason": (got or {}).get("refused") or (got or {}).get("no_proof") or "not a date on the page"}
     confidence = conf.after_llm(_conf(final_row, "dos"), found.get("confidence"))
+    if got.get("not_found") and own_from is not None and str(final_row.get("page_type") or "").strip() == "Invoice":
+        # 2026-12-23 (user: "Invoice page invoice date should be kept by llm"): an Invoice page's own date (the
+        # invoice date) is its DOS; the LLM's Not Found does not take it away.
+        return {"method": "rejected", "reason": "an Invoice page keeps its invoice date"}
     if got.get("not_found"):
         # 2026-12-20 (user: "member case not tagged no agree disagree"): Not Found agrees when Final has no date.
         return {"method": "not_found", "from": None, "to": None, "confidence": confidence,
@@ -842,6 +858,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                      credential_rows=list(sp.rows("provider_credentials")) if sp is not None else [],
                                      page_text=texts.get(pid) or "",
                                      page_kind=page_kind(quality.get(pid) or {}))
+            # 2026-12-23 (user: "Dont give permission to overturn later"): an Invoice page with its invoice date is not
+            # asked for a DOS.
+            if found and str(finals[pid].get("page_type") or "").strip() == "Invoice" and finals[pid].get("dos_from"):
+                found = {m: r for m, r in found.items() if m != "dos"}
             if found:
                 reasons[pid] = found
         chosen: dict[str, list[Any]] = {}
