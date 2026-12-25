@@ -1834,7 +1834,8 @@ const REPORT_GROUPS: { title: string; color: string; columns: { key: string; lab
     { key: "orientation", label: "Orientation" }] },
   { title: "Other metrics", color: "#ede9fe", columns: [
     { key: "dos", label: "DOS" }, { key: "pageType", label: "Page Type" }, { key: "codeable", label: "Codability" },
-    { key: "signature", label: "Provider Signature" }, { key: "invoice", label: "Invoice" }] },
+    // 2026-12-24 (user: "Invoice pages will have Invoice in page type only"): no Invoice column -- Page Type has it.
+    { key: "signature", label: "Provider Signature" }] },
   // 2026-12-14 (user: "name and dob as separate member detail").
   { title: "Member detail", color: "#fce7f3", columns: [
     { key: "memberName", label: "Member Name" }, { key: "memberDob", label: "Member DOB" }] },
@@ -1853,8 +1854,9 @@ const BJ_GROUPS: typeof REPORT_GROUPS = [
 /** 2026-12-21 (user: "In Invoice Page - Page Classification, DOS (if part of the metric) and Orientation will be
  * considered"): the pages the algorithm tagged Invoice. */
 const INVOICE_GROUPS: typeof REPORT_GROUPS = [
-  { title: "Page Type · DOS · Orientation", color: "#dbeafe", columns: [
-    { key: "pageType", label: "Page Type" }, { key: "dos", label: "DOS" }, { key: "orientation", label: "Orientation" }] },
+  // 2026-12-24 (user: "Name pagetype in invoice table as Invoice").
+  { title: "Invoice · DOS · Orientation", color: "#dbeafe", columns: [
+    { key: "pageType", label: "Invoice" }, { key: "dos", label: "DOS" }, { key: "orientation", label: "Orientation" }] },
   { title: "Overall", color: "#dcfce7", columns: [{ key: "overallInvoice", label: "Overall (3)" }] },
 ];
 /** The same colours, lighter, for the rows (2026-12-14, user: "rows ... light of the color their column headers are"). */
@@ -1927,17 +1929,25 @@ function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
   }
   if (page.scores.member != null) {
     // 2026-12-14 (user: "member name and dob separate accuracy"): each field as the Member metric scores it --
-    // Yes / No / Not Found on both sides agree (an unlabelled or Skipped field is Not Found).
+    // Yes / No / Not Found on both sides agree (a Skipped field is Not Found; 2026-12-25, user: an unlabelled
+    // field is not scored).
     const v = page.values ?? {};
     const side = (text: string | undefined) => {
       const t = (text ?? "").trim().toLowerCase();
       return t === "yes" ? "yes" : t.startsWith("no") && t !== "not found" ? "no" : "not_found";
     };
-    out.memberName = side(v["GT_Member Name"]) === side(v["Algo_Member Name"]) ? "yes" : "no";
-    out.memberDob = side(v["GT_Member DOB"]) === side(v["Algo_Member DOB"]) ? "yes" : "no";
+    const field = (gt: string | undefined, algo: string | undefined) =>
+      !(gt ?? "").trim() ? null : side(gt) === side(algo) ? "yes" : "no";
+    const name = field(v["GT_Member Name"], v["Algo_Member Name"]);
+    const dob = field(v["GT_Member DOB"], v["Algo_Member DOB"]);
+    if (name) out.memberName = name;
+    if (dob) out.memberDob = dob;
   }
   // 2026-12-21 (user): Invoice in the RR sets -- both sides agree on Invoice (Yes or No).
   if (page.invoiceCall) out.invoice = page.invoiceCall.expected === page.invoiceCall.predicted ? "yes" : "no";
+  // 2026-12-24 (user: "In Algo tagged invoice. convert Page Type to Invoice. and compare that"): a page the algorithm
+  // tagged Invoice has Page Type Invoice -- a match when the ground truth calls it an Invoice, whatever else.
+  if (algoCalledInvoice(page) && page.invoiceCall) out.pageType = page.invoiceCall.expected ? "yes" : "no";
   out.overall7 = fullOverall(page.overall);
   out.overall2 = out.blankJunk == null ? null : out.blankJunk !== "no" && out.orientation !== "no" ? "yes" : "no";
   // 2026-12-21 (user): an Invoice page's Overall -- Page Type, DOS (when scored) and Orientation all match.
@@ -1988,9 +1998,12 @@ function inSubset(page: PageAccuracy, subset: ReportSubset): boolean {
  * so each Total cell is the two tables' accuracies weighted by their pages. */
 function subsetVerdicts(page: PageAccuracy, subset: ReportSubset): Record<string, Verdict | null> {
   const v = pageVerdicts(page);
-  if (subset !== "total" || subsetOf(page) === "main") return v;
-  if (subsetOf(page) === "bj") return { blankJunk: v.blankJunk, orientation: v.orientation, overall7: v.overall2, overall2: v.overall2 };
-  // An Invoice page on Page Type, DOS and Orientation only.
+  const own = subsetOf(page);
+  // 2026-12-24 (user: "Invoice pages will have Invoice in page type only"): an invoice page is scored on Page Type
+  // (Invoice against the ground truth's type), with no Invoice column of its own.
+  if (own === "main" || subset !== "total") return v;
+  if (own === "bj") return { blankJunk: v.blankJunk, orientation: v.orientation, overall7: v.overall2, overall2: v.overall2 };
+  // An Invoice page on Page Type (converted to Invoice), DOS and Orientation only.
   return { pageType: v.pageType, dos: v.dos, orientation: v.orientation, dosFrom: v.dosFrom, dosTo: v.dosTo,
            dosYear: v.dosYear, dosDetail: v.dosDetail, overall7: v.overallInvoice, overallInvoice: v.overallInvoice };
 }
@@ -2046,7 +2059,9 @@ const CONFIDENCE_LABEL: Record<string, string> = Object.fromEntries(CONFIDENCE_F
 function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (typeof USE_CASES)[number] {
   if (subset === "invoice") {
     // 2026-12-21 (user): Page Type, DOS (when the set has it) and Orientation.
-    return { ...use, metrics: use.metrics.filter((m) => m.key === "pageType" || m.key.startsWith("dos") || m.key === "orientation"),
+    // 2026-12-24 (user: "So Invoice pages only Page type, DOS and Orientation to be compared"): in every view.
+    return { ...use, metrics: use.metrics.filter((m) => m.key === "pageType" || m.key.startsWith("dos") || m.key === "orientation")
+      .map((m) => (m.key === "pageType" ? { ...m, label: "Invoice" } : m)),
       confidence: use.confidence.filter((k) => k === "page_type" || k === "dos" || k === "orientation") };
   }
   return subset !== "bj" ? use : { ...use, metrics: use.metrics.filter((m) => m.key === "blankJunk" || m.key === "orientation"),

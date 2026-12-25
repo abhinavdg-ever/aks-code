@@ -48,7 +48,7 @@ export const METRICS: {
     id: "member",
     label: "Member Verification",
     binary: true,
-    rule: "Name and DOB: the ground truth (Yes / No / Not Found; blank = Not Found) vs what the pipeline found. Match = both agree, Not Found = Not Found included. Not scored on a page the ground truth and the pipeline both call Blank / Junk (as Provider). Member ID is not scored.",
+    rule: "Name and DOB: the ground truth (Yes / No / Not Found; blank = not scored) vs what the pipeline found. Match = both agree, Not Found = Not Found included. Not scored on a page the ground truth and the pipeline both call Blank / Junk (as Provider). Member ID is not scored.",
   },
   {
     id: "dos",
@@ -714,12 +714,13 @@ function memberCall(
   const nameIsMember = (!manifest?.member || nameMatchesManifest(page.memberName, manifest.member))
     && !memberNameConflict(page, manifest);
   const dobIsMember = !manifest?.dob || dobMatchesManifest(page.memberDob, manifest.dob);
-  // 2026-11-14 (user): a blank (or Skipped) member label is Not Found, and Not Found =
-  // Not Found is a match that counts. A page with no ground truth row is not scored.
+  // 2026-11-14 (user): a Skipped member label is Not Found, and Not Found = Not Found is a match that
+  // counts. 2026-12-25 (user: "This shouldn't be a no match.. add in not scored"): a blank label is not
+  // scored (as Page Details and the Excel compare leave it). A page with no ground truth row is not scored.
   const side = (value: string | null | undefined): MemberSide | null => {
     if (!gt) return null;
     const t = memberTruth(value);
-    return t === "skipped" || t === null ? "not_found" : t;
+    return t === "skipped" ? "not_found" : t;
   };
   const truth = [side(gt?.memberName), side(gt?.memberDob)];
   // 2026-11-29 (user): not scored only on a page both sides call Blank / Junk.
@@ -1190,6 +1191,12 @@ function bothBlankJunk(call: { expected: boolean; predicted: boolean } | null | 
 }
 
 const BLANK_JUNK_SCORED: ReadonlySet<MetricId> = new Set<MetricId>(["blankJunk", "orientation"]);
+const INVOICE_SCORED: ReadonlySet<MetricId> = new Set<MetricId>(["pageType", "dos", "orientation"]);
+
+/** The algorithm tagged the page Invoice (its Final page type), not Blank / Junk or a duplicate (2026-12-24). */
+export function algoInvoicePage(page: ImagingPageResult): boolean {
+  return algoInvoice(page) && page.isDuplicate !== true && !(page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
+}
 
 function emptyOverall(): Tally {
   return { ...emptyTally(), matched: [], fullOnly: true };
@@ -1423,6 +1430,16 @@ export function scoreChart(
       scored.dos = null;
       scored.invoiceCall = null;
       scored.member = { ...scored.member, verdict: null };
+    } else if (algoInvoicePage(raw)) {
+      // 2026-12-24 (user: "Invoice pages only Page type, DOS and Orientation to be compared"; yes to the Accuracy view
+      // and Excel compare): a page the algorithm tagged Invoice is scored on Page Type -- Invoice, a match when the
+      // ground truth calls it an Invoice -- DOS and Orientation; the other metrics leave it out (its Overall counts
+      // them as met, as on an agreed Blank / Junk page).
+      for (const metric of METRICS) if (!INVOICE_SCORED.has(metric.id)) scored.scores[metric.id] = null;
+      if (raw.groundTruth) scored.scores.pageType = gtInvoice(raw) ? "yes" : "no";
+      scored.codableCell = null;
+      scored.signature = null;
+      scored.member = { ...scored.member, verdict: null, cells: [], excluded: true };
     }
     for (const metric of METRICS) add(metrics[metric.id], scored.scores[metric.id]);
     if (scored.signature) {
