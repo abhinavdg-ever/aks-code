@@ -1,0 +1,218 @@
+# Run the E2.0 services on a local machine or VM, without Docker
+
+This runs the same four services AKS runs, as plain processes:
+
+| # | Service | Port | Started from |
+|---|---|---|---|
+| 1 | Orchestrator API (queues charts) | 8001 | `aipoc-imaging-service` |
+| 2 | Worker (reads the queue, runs the pipeline) | none | `aipoc-imaging-service` |
+| 3 | Review UI API | 8002 | `aipoc-imaging-service/apps/review_ui_api` |
+| 4 | Frontend (Vite dev server; proxies `/api` to 8002) | 5174 | `aipoc-imaging-frontend` |
+
+The code is unchanged and Cosmos DB only. It still needs the Azure services:
+- **Cosmos DB:** results.
+- **Blob:** page images, and the models when `RESOURCES_FROM_BLOB=true`.
+- **Service Bus:** the chart queue.
+- **Optional:** Document Intelligence and OpenAI.
+
+What changes from AKS:
+- **Sign-in:** keys instead of workload identity.
+- **Settings:** your own environment files instead of the pipeline's `#{…}#` tokens.
+- **Scratch and models:** local folders.
+
+> ⚠️ Use your own Service Bus queues (or namespace) and your own Cosmos database. If you point at the real Dev ones, your worker takes charts meant for the AKS workers, and your runs land in the shared results.
+
+## 1. What the machine needs
+
+| Tool | Ubuntu | Windows |
+|---|---|---|
+| Python 3.12 (not 3.13+) | `sudo apt install python3.12 python3.12-venv` | `winget install Python.Python.3.12` |
+| Tesseract (worker) | `sudo apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd` | [UB Mannheim installer](https://github.com/UB-Mannheim/tesseract/wiki) |
+| OpenCV runtime (worker, API) | `sudo apt install libgl1 libglib2.0-0 libgomp1` | nothing |
+| Node 20+ (frontend) | `sudo apt install nodejs npm` | `winget install OpenJS.NodeJS.LTS` |
+
+Space for the worker:
+- **Models:** about 5 GB.
+- **Scratch:** a few GB for the chart being run.
+- **RAM:** 14 GB or more for the worker.
+
+## 2. Make your local settings (once)
+
+Put them in `local/` at the repo root. It is git-ignored, and `tools/sync_from_monorepo.sh` never touches it. Never commit keys.
+
+```bash
+mkdir -p local
+cp aipoc-imaging-service/apps/orchestrator_api/.env.development local/orc-api.env
+cp aipoc-imaging-service/apps/worker/.env.development           local/worker.env
+cp aipoc-imaging-service/apps/review_ui_api/.env.development    local/ui-api.env
+```
+
+Windows Command Prompt:
+
+```bat
+mkdir local
+copy aipoc-imaging-service\apps\orchestrator_api\.env.development local\orc-api.env
+copy aipoc-imaging-service\apps\worker\.env.development local\worker.env
+copy aipoc-imaging-service\apps\review_ui_api\.env.development local\ui-api.env
+```
+
+Then edit the three files.
+
+**In all three:**
+
+| Setting | AKS value | Local value |
+|---|---|---|
+| `COSMOS_AUTH` | `entra` | `key` |
+| `COSMOS_KEY` | (not set) | add it: the account key |
+| `COSMOS_ENDPOINT`, `COSMOS_DATABASE` | `#{…}#` | your account; your own database |
+| `AZURE_STORAGE_CONNECTION_STRING` | (not set) | add it. It wins over `AZURE_STORAGE_AUTH` |
+| `AZURE_CLIENT_ID` | `#{WorkloadIdentityClientId}#` | delete the line |
+| Any other `#{…}#` | token | the real value |
+
+**Orchestrator API and worker:**
+- `SERVICEBUS_CONNECTION_STRING`: your namespace.
+- `SERVICEBUS_QUEUE`, `SERVICEBUS_QUEUE_LARGE`: your queues. They need sessions on.
+
+**Worker only.** Add these. The worker image sets them itself; outside Docker you set them:
+
+```
+PYTHONPATH=.
+DATA_ROOT=./scratch/charts
+HF_HOME=./models/.hf-cache
+TESSERACT_CMD=/usr/bin/tesseract
+HW_MODEL_PATH=models/hw/handwritten_printed_convnext_tiny.pth
+BLANK_JUNK_MODEL_DIR=models/blank-junk
+RAPID_MODELS_DIR=models/rapidocr
+SECTION_HEADER_MINILM_PATH=models/semantic-model
+MEMBER_NER_MODELS_PATH=models/ner
+PAGE_LEAF_MODEL_DIR=models/page-family/page-leaf
+ENCOUNTER_MODEL_DIR=models/encounter
+CONTINUITY_MODEL_DIR=models/continuity/clue_model
+TEXT_MODEL_DIR=models/continuity/text_model
+SEQUENCING_MODEL_DIR=models/sequencing/v9
+EXTRACTION_MODELS_ROOT=models
+MALLOC_ARENA_MAX=2
+```
+
+- On Windows: `TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe`, and leave out `MALLOC_ARENA_MAX`.
+- **Models.** Pick one:
+  - Keep `RESOURCES_FROM_BLOB=true` and `RESOURCES_REQUIRED=true` if the models are published to the `imaging-models` container. The worker fetches them into `aipoc-imaging-service/models/` at start.
+  - Otherwise set both to `false` and copy the model folders into `aipoc-imaging-service/models/` by hand.
+- `BATCH_WORKERS=1` to start with: one chart at a time.
+
+**Orchestrator API only:**
+- `API_KEY_REQUIRED=false` while testing. Otherwise every POST needs `X-API-Key`.
+
+**Review UI API only:**
+- `ALLOWED_ORIGINS=http://localhost:5174`. On a VM opened from your laptop, use `http://<vm-ip>:5174`.
+- `CORE_PIPELINE_URLS=Local=http://localhost:8001`.
+- `AUTH_SECRET`, `LOGIN_USERNAME`, `LOGIN_PASSWORD`: any values for your own sign-in.
+
+## 3. Install (once)
+
+```bash
+cd aipoc-imaging-service
+python3.12 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-torch-cpu.txt
+pip install -r requirements-basic.txt -r requirements-models.txt
+pip install -r apps/review_ui_api/requirements.txt
+cd ../aipoc-imaging-frontend && npm install
+```
+
+Windows Command Prompt:
+
+```bat
+cd aipoc-imaging-service
+py -3.12 -m venv .venv
+.venv\Scripts\activate.bat
+pip install -r requirements-torch-cpu.txt
+pip install -r requirements-basic.txt -r requirements-models.txt
+pip install -r apps\review_ui_api\requirements.txt
+cd ..\aipoc-imaging-frontend
+npm install
+```
+
+## 4. Start the four services (one terminal each)
+
+The services read OS environment variables only, not `.env` files. Each terminal loads its file first.
+
+Ubuntu (bash), from the repo root:
+
+```bash
+# 1. Orchestrator API
+cd aipoc-imaging-service && . .venv/bin/activate
+set -a; . ../local/orc-api.env; set +a
+python -m uvicorn apps.orchestrator_api.main:app --host 0.0.0.0 --port 8001
+
+# 2. Worker
+cd aipoc-imaging-service && . .venv/bin/activate
+set -a; . ../local/worker.env; set +a
+mkdir -p scratch/charts models
+python -m apps.worker.queue_worker
+
+# 3. Review UI API
+cd aipoc-imaging-service && . .venv/bin/activate
+set -a; . ../local/ui-api.env; set +a
+cd apps/review_ui_api
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8002
+
+# 4. Frontend (--host 0.0.0.0 to open it from another machine)
+cd aipoc-imaging-frontend
+npx vite --host 0.0.0.0
+```
+
+Windows Command Prompt has no `set -a`. This loop sets every `KEY=value` line of a file, skipping comments:
+
+```bat
+REM 1. Orchestrator API
+cd aipoc-imaging-service
+.venv\Scripts\activate.bat
+for /f "usebackq eol=# tokens=1* delims==" %a in ("..\local\orc-api.env") do @set "%a=%b"
+python -m uvicorn apps.orchestrator_api.main:app --host 0.0.0.0 --port 8001
+
+REM 2. Worker (worker.env instead), then:
+python -m apps.worker.queue_worker
+
+REM 3. Review UI API (ui-api.env instead), then:
+cd apps\review_ui_api
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8002
+
+REM 4. Frontend
+cd aipoc-imaging-frontend
+npx vite --host 0.0.0.0
+```
+
+## 5. Check it
+
+| Check | Expect |
+|---|---|
+| `curl -s localhost:8001/health` | 200, with what is configured (`run_mode: queue`, Service Bus, Cosmos) |
+| `curl -s localhost:8001/ready` | 200 once Cosmos answers (503 names what is missing) |
+| Worker terminal | `resources` lines (models ready), then it waits on the queue |
+| `curl -s localhost:8002/api/health` | `{"status": "ok", ...}` |
+| Browser `http://localhost:5174` | the sign-in page |
+
+On Windows use `curl.exe`.
+
+## 6. Run a chart
+
+```bash
+curl -X POST localhost:8001/api/charts/run -H 'Content-Type: application/json' \
+  -d '{"input_type":"blob","container_name":"<container>","input_path":"<folder of chart folders>",
+       "chart_name":"<chart>","output_path":"<processed folder>"}'
+```
+
+- The API puts one message on your queue, and the worker picks it up.
+- Follow it in the worker terminal, with `GET localhost:8001/api/charts/<chart_id>`, or in the UI's chart list (Stage k/4).
+- The worker deletes the chart's scratch folder when the chart ends. Results are only in Cosmos and Blob.
+
+## Troubleshooting
+
+| Symptom | Cause |
+|---|---|
+| Worker exits at start: `RESOURCES_REQUIRED` | The models did not come from Blob. Publish them, or set `RESOURCES_FROM_BLOB=false` and `RESOURCES_REQUIRED=false` with the models copied in. |
+| `Cosmos needs COSMOS_KEY` | `COSMOS_AUTH` is still `entra`, or `COSMOS_KEY` is empty. |
+| `DefaultAzureCredential failed` | `AZURE_CLIENT_ID` is still set, or the storage connection string is missing. |
+| A queued chart never starts | The worker reads another queue than the API writes (`SERVICEBUS_QUEUE`), or sessions are off on the queue. |
+| UI loads, `/api` calls fail | The Review UI API is not on 8002, or `ALLOWED_ORIGINS` is not the address in the browser. |
+| `no matching distribution` on pip | Python 3.13+. Use 3.12. |

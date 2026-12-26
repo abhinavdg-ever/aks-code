@@ -6,6 +6,8 @@ backend, its driver, its settings and the admin store switch are left out (the R
 `services/backend.py` and `store/factory.py` are AKS's own Cosmos-only versions). This repo adds
 only what AKS needs: Dockerfiles, `.env.development` templates and this guide.
 
+To run the four services on a local machine or VM without Docker, see [LOCAL_RUN.md](LOCAL_RUN.md).
+
 | Service | Repo | Type | DNS | Source path | Azure services |
 |---|---|---|---|---|---|
 | ai-poc-img-frontend | `aipoc-imaging-frontend` | Frontend (UI) | ai-img-dev-e2.advantmed.com | `/` | none directly (calls the UI API); later SSO |
