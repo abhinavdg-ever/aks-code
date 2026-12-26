@@ -115,7 +115,7 @@ The full lists are in the four `.env.development` files. Every `#{…}#` token:
 
 - Normal workers never take large charts.
 - Each pod runs one chart at a time.
-- On SIGTERM a pod finishes its current chart first, so give it a long termination grace period (about 30 minutes).
+- On SIGTERM a pod finishes its current chart first, so give it a long termination grace period: about 30 minutes for `worker`, longer for `worker-large` (see Scaling with KEDA below).
 
 Disk per pod:
 - **Models:** about 5 GB (synced from Blob at start).
@@ -125,6 +125,48 @@ Disk per pod:
 
   These sizes are estimates; check them on the first real charts.
 - **Memory:** about 10-14 GB per worker pod, because the models are held in RAM.
+
+#### Scaling with KEDA (suggested)
+
+Nothing in these repos scales the workers: the replica counts above are where each deployment starts, and scaling belongs in the AKS manifests. The design fits **KEDA with its Azure Service Bus scaler**, one `ScaledObject` per worker deployment:
+
+| | `ai-poc-img-worker` | `ai-poc-img-worker-large` |
+|---|---|---|
+| Scale on | message count of `chart-runs` | message count of **`chart-runs-large` only** (a trigger on its spare queue would add large pods for small charts) |
+| `messageCount` (target per pod) | `1`: each pod runs one chart at a time | `1` |
+| Min / max replicas | e.g. 1 / 6 | e.g. 1 / 2 |
+| `terminationGracePeriodSeconds` | ~1800 | ~7200–10800 (a 500+ page chart can run past 30 minutes) |
+| Pod resources | ~14 GiB RAM, ~20 Gi ephemeral disk | more RAM, ~40 Gi ephemeral disk |
+
+How it plays out:
+- **Routing:** the orchestrator API sends a chart of more than `LARGE_CHART_PAGES` pages to `chart-runs-large`, anything else (or an unknown page count) to `chart-runs`. Each chart is one Service Bus session, so one pod holds it.
+- **Scale up:** a new pod first downloads about 5 GB of models from Blob, so it takes minutes before it serves. Keep at least one warm pod per deployment (`minReplicaCount: 1`) instead of scaling from zero.
+- **Scale down:** KEDA removes a pod, the pod gets SIGTERM, finishes its current chart and exits. If the grace period runs out first, Kubernetes kills it mid-chart. The chart is not lost: its session lock expires and another pod runs it again from the start, so the time already spent is wasted. Hence the long grace periods.
+- **Lock renewal:** a pod renews its session lock for up to `WORKER_LOCK_RENEW_HOURS` (6). A chart that runs longer than that loses its lock.
+
+A sketch for the normal worker. The large one is the same with its own deployment, queue and limits:
+
+```yaml
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: ai-poc-img-worker
+spec:
+  scaleTargetRef:
+    name: ai-poc-img-worker
+  minReplicaCount: 1
+  maxReplicaCount: 6
+  cooldownPeriod: 600          # seconds with no messages before scaling down
+  triggers:
+    - type: azure-servicebus
+      metadata:
+        queueName: chart-runs
+        messageCount: "1"
+      authenticationRef:
+        name: ai-poc-img-servicebus   # TriggerAuthentication: the Service Bus connection string secret, or workload identity
+```
+
+The numbers above are starting points. Check them against the memory test (`docs/API.md` in the monorepo, "The one-worker memory test") and real chart times.
 
 ### (c) Health endpoints
 
