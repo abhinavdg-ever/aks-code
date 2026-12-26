@@ -353,6 +353,28 @@ def get_ocr_texts(conn: Any, chart_id: int, ocr_type: str) -> dict[int, str]:
     return conn.get_ocr_texts(chart_id, ocr_type)
 
 
+def get_ocr_contents(conn: Any, chart_id: int, ocr_type: str) -> dict[int, str]:
+    """get_ocr_texts with each page's text taken out of its JSON (2026-12-26, memory): {page_id: text}. The
+    Docling / Doc Intel rows hold the whole page (document, words, polygons), 10-20x the text; a stage that
+    only reads the text keeps this instead. Rows are unwrapped one at a time. Same keys as get_ocr_texts;
+    each value is an OcrContent, which unwrap_ocr_content / best_page_text read as they read the row."""
+    from apps.worker.stages._support import OcrContent, unwrap_ocr_content
+
+    return {page_id: OcrContent(unwrap_ocr_content(raw))
+            for page_id, raw in iter_ocr_texts(conn, chart_id, ocr_type)}
+
+
+def iter_ocr_texts(conn: Any, chart_id: int, ocr_type: str) -> Iterator[tuple[int, str]]:
+    """(page_id, raw_text) for one engine; each row becomes a Python string only as it is reached."""
+    return conn.iter_ocr_texts(chart_id, ocr_type)
+
+
+def get_ocr_text(conn: Any, chart_id: int, page_id: int, ocr_type: str) -> Optional[str]:
+    """One page's text for one engine (2026-12-26: was get_ocr_texts(...).get(page_id), the whole chart
+    per page). None when the page has none."""
+    return conn.get_ocr_text(chart_id, page_id, ocr_type)
+
+
 def upsert_quality(
     conn: Any,
     *,
@@ -997,7 +1019,10 @@ def count_manifest_members(conn: Any, record_id: str) -> int:
     return conn.count_manifest_members(record_id)
 
 
-# Manifests (manifest_member_list) are written by db-utilities, never here (2026-11-07).
+def upsert_manifest_members(conn: Any, members: list[dict[str, Any]], *, batch_size: int = 100) -> dict[str, int]:
+    """Bulk upsert of manifest rows, keyed (record_id, MemberID) when a MemberID is given, else
+    (record_id, lower(name), DOB); the last row wins within a call. ``{inserted, updated}``."""
+    return conn.upsert_manifest_members(members, batch_size=batch_size)
 
 
 # ---------------------------------------------------------------------------
