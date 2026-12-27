@@ -11,7 +11,7 @@ Code added since the first AKS drop, what each change does, and what to set or r
 | Slim orchestrator API | `apps/worker/stage_names.py`, `apps/orchestrator_api/*`, `requirements-api.txt`, `Dockerfile.api` | The API no longer imports the stage modules (it reads only the stage names), so its image drops OpenCV, Pillow, NumPy, Pandas, pytesseract and libgl | nothing; rebuild `Dockerfile.api` |
 | Worker startup probe | `apps/worker/queue_worker.py` (`mark_ready`) | Writes `WORKER_READY_FILE` once the models are in from Blob and the worker is about to read the queue; removed on stop | `WORKER_READY_FILE=/tmp/worker-ready` (already in the worker `.env.development`); startup probe `exec: test -f /tmp/worker-ready`, ~15–20 min |
 | Memory on large charts | `common/memory_release.py`, `common/db/cosmos_store.py`, OCR stages | One GLiNER copy per process; each chart is dropped from memory when it ends; OCR JSON written a page at a time; stages keep page text, not the whole OCR JSON | `MALLOC_ARENA_MAX=2` (already set) |
-| Memory test (one worker) | `common/memory_profile.py`, monorepo `utilities/memory_report.py` | `MEMORY_PROFILE=true` records memory at each stage's peak, per chart and per model load | off by default; for load tests only |
+| Memory test (one worker) | `common/memory_profile.py`, monorepo `utilities/memory_report.py` | `MEMORY_PROFILE=true` records memory at each stage's peak, per chart and per model load | off by default; the test runs on the monorepo queue set-up (`docs/specials/MEMORY_TEST.md`) |
 | Run APIs | `apps/orchestrator_api/main.py` | `POST /api/charts/register` (CSV of charts and members) and `POST /api/charts/first-run` (by name, fresh OCR); progress in four steps (Stage k/4) | nothing |
 | Fast lane (queue) | `apps/orchestrator_api/main.py`, `apps/worker/queue_worker.py` | A run call with `X-Urgent-Key` goes on `chart-fast-lane`, which every worker reads first | **off on AKS**: leave `SERVICEBUS_QUEUE_URGENT` / `URGENT_API_KEY` unset |
 | Current Final source | `apps/review_ui_api/app/services/final_source.py` | The Final / Final (LLM) / Client toggle works as in the main UI (the copy before was an older version without Client) | nothing |
@@ -51,12 +51,8 @@ startupProbe:
   failureThreshold: 40          # 20 min for the models to come in from Blob
 ```
 
-**Memory test, one worker** (load tests only; full steps in [MEMORY_TEST.md](MEMORY_TEST.md))
-
-```bash
-MEMORY_PROFILE=true                                     # worker env, then run a few charts
-python utilities/memory_report.py core-pipeline/logs --date 2026-12-27   # monorepo: peaks per stage / chart / model
-```
+**Memory test, one worker:** done on the monorepo's queue set-up, not on AKS: `docs/specials/MEMORY_TEST.md` in
+`advantmed-imaging-pipeline`.
 
 ## Models in Blob (monorepo)
 
