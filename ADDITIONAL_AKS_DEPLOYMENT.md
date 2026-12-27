@@ -32,11 +32,14 @@ Code added since the first AKS drop, what each change does, and what to set or r
   `imaging-models` with SHA-256 per file. Use `--dry-run` first, then `--list` to check.
 - Workers pull them at start (`RESOURCES_FROM_BLOB=true`, `RESOURCES_REQUIRED=true`).
 
-## Database tools (monorepo)
+## Database tools (monorepo, db-utilities)
 
-| Script | Use |
+Run from `db-utilities` with core-pipeline's venv: `python -m dbutil <job>`.
+
+| Job | Use |
 |---|---|
-| `utilities/migrate_postgres_to_cosmos.py` | Postgres → Cosmos (existing): `--chart-list charts.txt`, `--all`, `--since-last` |
-| `utilities/migrate_cosmos_to_postgres.py` | Cosmos → Postgres: `--chart-list charts.txt` copies only those charts; `--dry-run` reads Cosmos only |
-| `utilities/cosmos_final_names.py` | Reports old field names in `imaging_final` / `imaging_final_llm` page documents; `--fix` renames them |
-| `utilities/clear_cosmos.py` | One-time: empties `charts`, `pages`, `runs` (and optionally the rest). Counts only unless `--yes`, then asks for the database name |
+| `copy-to-cosmos` | Postgres → Cosmos: `--chart-list charts.txt`, `--all`, `--since-last` |
+| `copy-to-postgres` | Cosmos → Postgres: `--chart-list charts.txt`, `--all`; `--dry-run` reads Cosmos only |
+| `clear` | Deletes charts from `--db postgres`, `cosmos` or `both` (`--chart-list` or `--all`). Counts only unless `--yes`, then asks for the database name |
+
+Postgres keeps its column names and Cosmos its field names; one map (`FINAL_TO_COSMOS`) converts both ways.
