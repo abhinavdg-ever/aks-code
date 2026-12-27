@@ -26,6 +26,4 @@ Each service has a `.env.development` under `apps/<service>/`. In it, `#{Name}#`
 
 ## Source
 
-The code is taken unchanged from the monorepo `advantmed-imaging-pipeline`. To run it on your machine, see the parent README, section "Run locally".
-
-The parent folder's `README.md` covers the rest: the answers about environment variables, workers and health checks, the open items, and the roles each identity needs.
+The code is copied from the monorepo `advantmed-imaging-pipeline` (Cosmos DB only). Deployment details are in the parent `README.md`; running it without Docker is in `LOCAL_RUN.md`.
