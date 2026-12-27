@@ -322,7 +322,7 @@ def export_xlsx(path: Path) -> int:
         "Codability is not here: it comes from page_taxonomy.json.",
     ):
         notes.append([line])
-    book.save()
+    book.save(path)
     return len(data["nodes"])
 
 

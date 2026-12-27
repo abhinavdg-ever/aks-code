@@ -28,8 +28,7 @@ def get_accuracy(
     if not store_usable(settings):
         raise HTTPException(status_code=503, detail="Database is not configured")
     try:
-        report = load_report(settings, ground_truth, fresh=refresh)
-        return report.model_copy(update={"calibration": _calibration(settings, refresh)})
+        return load_report(settings, ground_truth, fresh=refresh)
     except NotOnCosmos as exc:
         raise HTTPException(status_code=501, detail=exc.detail) from exc
     except Exception as exc:
@@ -37,49 +36,6 @@ def get_accuracy(
         raise HTTPException(status_code=502, detail="Could not load accuracy") from exc
 
 
-
-
-def _calibration(settings: Settings, fresh: bool = False) -> dict:
-    """The Page Type / Codability confidence curves; {} without a store (raw values). From
-    Cosmos."""
-    from app.services import confidence_calibration
-    from app.services.backend import store_usable
-
-    if not store_usable(settings):
-        return {}
-    return confidence_calibration.load(fresh=fresh)
-
-
-@router.get("/accuracy/calibration")
-def get_calibration(settings: Settings = Depends(get_settings)) -> dict:
-    """feature -> knots [[raw, accuracy],...]."""
-    return {"features": _calibration(settings)}
-
-
-class CalibrationEntry(BaseModel):
-    knots: list[list[float]] = Field(default_factory=list)
-    pages: int = 0
-
-
-class CalibrationRequest(BaseModel):
-    features: dict[str, CalibrationEntry]
-
-
-@router.put("/accuracy/calibration")
-def put_calibration(body: CalibrationRequest, user=Depends(current_user),
-                    settings: Settings = Depends(get_settings)) -> dict:
-    """An admin stores the curves the Confidence Analysis fitted; empty knots clear a feature."""
-    from app.services import confidence_calibration
-    from app.services.accuracy_cache import clear_report_cache
-
-    admin = _admin_with_db(user, settings, "calibrate confidence", "Calibration is kept")
-    try:
-        table = confidence_calibration.save({k: v.model_dump() for k, v in body.features.items()}, admin.id)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    clear_report_cache()
-    logger.info("confidence calibration saved by %s: %s", admin.username, sorted(body.features))
-    return {"features": table}
 
 
 # --- the Accuracy View's download as an.xlsx. The browser sends the tables it built; this only lays them out.
@@ -154,7 +110,7 @@ def write_xlsx(sheets: list[XlsxSheet], out: _Any) -> None:
                 else:
                     out_row.append(value)
             ws.append(out_row)
-    book.save()
+    book.save(out)
 
 
 def _write_outlined(sheets: list[XlsxSheet], out: _Any) -> None:
@@ -207,7 +163,7 @@ def _write_outlined(sheets: list[XlsxSheet], out: _Any) -> None:
             longest = max([len(str(title))] + [len(str(r[i - 1])) for r in rows[:500] if len(r) >= i])
             ws.column_dimensions[get_column_letter(i)].width = min(60, max(8, longest + 2))
         ws.freeze_panes = "A2"
-    book.save()
+    book.save(out)
 
 
 def build_xlsx(sheets: list[XlsxSheet]) -> bytes:

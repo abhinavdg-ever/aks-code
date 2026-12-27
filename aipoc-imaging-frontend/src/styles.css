@@ -7123,7 +7123,7 @@ input {
 .accuracy-col-confidence .chart-glance-pill { font-size: 0.75rem; margin-right: 0.35rem; }
 .accuracy-conf-counts { opacity: 0.8; }
 
-/* 2026-11-25: the profile menu's calibration status line. */
+/* 2026-11-25: a profile menu status line. */
 .user-menu-note {
   margin: 0;
   padding: 2px 12px 8px 34px;
@@ -8085,4 +8085,30 @@ html[data-full-view] .topbar {
 .llm-cost-table .landing-col-name {
   max-width: 11rem;
   text-overflow: ellipsis;
+}
+
+/* Profile menu: Deployment (2026-12-27, user): the version shown and the ones left out. */
+.deployment-row {
+  flex-wrap: wrap;
+}
+
+.deployment-row select {
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.deployment-include {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  width: 100%;
+  padding-left: 1.4rem;
+  font-size: 0.78rem;
+}
+
+.deployment-include label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  cursor: pointer;
 }

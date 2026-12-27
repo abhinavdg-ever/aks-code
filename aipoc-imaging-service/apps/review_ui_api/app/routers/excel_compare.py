@@ -52,22 +52,11 @@ class _PipelineCharts:
         # DB_BACKEND=cosmos: each chart through the repository (its page docs, cached).
         self._docs: dict[str, ImagingDocumentResponse | None] = {}
         self._runs: dict[str, datetime | None] | None = None
-        self._calibration: dict | None = None
-
-    def calibration(self) -> dict:
-        """The Page Type / Codability curves, read once."""
-        if self._calibration is None:
-            from app.services import confidence_calibration
-
-            self._calibration = (
-                confidence_calibration.load()
-            )
-        return self._calibration
 
     def load(self, pdf_id: str) -> bytes | None:
         """None when there is no output for the chart."""
         doc = self._cosmos_doc(pdf_id)
-        return excel_compare.database_system.system_csv([(pdf_id, doc)], self.calibration()) if doc else None
+        return excel_compare.database_system.system_csv([(pdf_id, doc)]) if doc else None
 
     def last_run(self, pdf_id: str) -> str | None:
         """ISO time of the chart's last pipeline run; None when never run."""

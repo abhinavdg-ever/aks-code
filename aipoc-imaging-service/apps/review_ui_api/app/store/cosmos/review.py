@@ -22,8 +22,7 @@ Documents, all in database ``COSMOS_DATABASE``:
                  updated_at} the chart level of the QA ground truth
                 Every ground_truth doc carries ground_truth (reviewer | qa) and level (page | chart),
                 ``gt_kind``; entries = every save (what, how, who, when), updated_at = the last one.
-  metrics {id: "<feature>", period: "confidence_calibration", feature, knots, pages,
-                 user_id, created_at, updated_at}
+  metrics partitions "archived_tags", "summary" (chart summaries), "cost" (chart cost)
   users {id: "<users.id>", username, name, role, password_hash, is_active,
                  last_login_at, last_login_ip, last_login_user_agent, login_count,
                  created_at, updated_at, logins: [{ip_address, user_agent, created_at}]}
@@ -63,7 +62,6 @@ logger = logging.getLogger("review_ui.cosmos.review")
 CHART_DOC = "chart"
 QA_CHART_DOC = "qa-chart"   # the chart's QA loads: files, pages, who and when
 # metrics partition of the Page Type / Codability confidence curves.
-CALIBRATION_PERIOD = "confidence_calibration"
 ARCHIVED_TAGS_PERIOD = "archived_tags"  # : review-ui's archived chart tags
 META = "_meta"
 SERVICE = "_service"
@@ -653,31 +651,6 @@ class CosmosReviewStore:
             users.sort(key=lambda u: str(u["name"]))
         items.sort(key=lambda item: item.at, reverse=True)
         return ReviewLogResponse(items=items[offset: offset + limit], total=len(items), users=users)
-
-    # -- confidence calibration (metrics, partition "confidence_calibration") ---
-
-    def calibration_rows(self) -> list[tuple[str, Any]]:
-        """(feature, knots) as SELECT feature, knots FROM confidence_calibration."""
-        docs = self.query("metrics", "SELECT c.feature, c.knots FROM c", CALIBRATION_PERIOD)
-        return [(str(d.get("feature") or ""), d.get("knots")) for d in docs if d.get("feature")]
-
-    def save_calibration(self, feature: str, knots: list | None, pages: int, user_id: int | None) -> None:
-        """One feature's curve; no ``knots`` deletes it (raw values again)."""
-        if not knots:
-            try:
-                self.c("metrics").delete_item(feature, partition_key=CALIBRATION_PERIOD)
-            except Exception as exc:
-                if _status(exc) != 404:
-                    raise
-            return
-
-        def change(doc: dict[str, Any] | None) -> dict[str, Any]:
-            now = _now()
-            doc = doc or {"id": feature, "period": CALIBRATION_PERIOD, "feature": feature, "created_at": now}
-            doc.update({"knots": knots, "pages": int(pages), "user_id": user_id, "updated_at": now})
-            return doc
-
-        self.modify("metrics", feature, CALIBRATION_PERIOD, change)
 
     # -- archived chart tags --
 

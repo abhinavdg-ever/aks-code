@@ -100,7 +100,7 @@ def image_of(path: Optional[Path], side: Optional[int] = None, crop: Optional[st
                 img = img.crop((int(x0 * w), int(y0 * h), int(x1 * w), int(y1 * h)))
             img.thumbnail((side, side))
             buffer = io.BytesIO()
-            img.save(format="JPEG", quality=80)
+            img.save(buffer, format="JPEG", quality=80)
     except Exception as exc:  # noqa: BLE001 - a page without an image is not sent as one
         logger.warning("LLM caller: a page image was not read (%s)", type(exc).__name__)
         return None

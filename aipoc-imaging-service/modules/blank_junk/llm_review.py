@@ -120,7 +120,7 @@ def image_part(chart_name: str, page_name: str) -> Optional[dict[str, Any]]:
             image = image.convert("RGB")
             image.thumbnail((IMAGE_SIDE, IMAGE_SIDE))
             buffer = io.BytesIO()
-            image.save(format="JPEG", quality=70)
+            image.save(buffer, format="JPEG", quality=70)
     except Exception as exc:  # noqa: BLE001 - a page without an image is sent as text only
         logger.warning("llm review: image of a page not read (%s)", type(exc).__name__)
         return None

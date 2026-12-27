@@ -93,8 +93,9 @@ def load_report(
     from app.services import final_source
 
     from app.services import tag_archive
+    from app.services import deployment_choice
 
-    key = ('cosmos', source, extracted_mode.mode(), final_source.mode(), tag_archive.showing())
+    key = ('cosmos', source, extracted_mode.mode(), final_source.mode(), tag_archive.showing(), deployment_choice.key())
     asked = time.monotonic()
     if not fresh:
         with _reports_lock:

@@ -37,6 +37,16 @@ class ExtractedSwitch:
             if key.decode("latin-1").lower() == final_source.HEADER:
                 final_wanted = value.decode("latin-1").strip().lower()
         final_token = final_source.use(final_wanted)
+        # : which deployment's output to read on Cosmos (latest unless chosen; some excluded).
+        from app.services import deployment_choice
+
+        found = {}
+        for key, value in scope.get("headers") or []:
+            name = key.decode("latin-1").lower()
+            if name in (deployment_choice.HEADER, deployment_choice.EXCLUDE_HEADER):
+                found[name] = value.decode("latin-1")
+        deployment_token = deployment_choice.use(found.get(deployment_choice.HEADER),
+                                                 found.get(deployment_choice.EXCLUDE_HEADER))
         # : X-Show-Archived: 1 from a signed-in admin only.
         from app.services import tag_archive
 
@@ -60,6 +70,8 @@ class ExtractedSwitch:
                 headers.append((b"vary", extracted_mode.HEADER.encode("latin-1")))
                 headers.append((b"vary", final_source.HEADER.encode("latin-1")))
                 headers.append((b"vary", tag_archive.HEADER.encode("latin-1")))
+                headers.append((b"vary", deployment_choice.HEADER.encode("latin-1")))
+                headers.append((b"vary", deployment_choice.EXCLUDE_HEADER.encode("latin-1")))
                 message = {**message, "headers": headers}
             await send(message)
 
@@ -69,6 +81,7 @@ class ExtractedSwitch:
             extracted_mode.reset(token)
             final_source.reset(final_token)
             tag_archive.reset(show_token)
+            deployment_choice.reset(deployment_token)
 
 
 def _is_admin(authorization: str) -> bool:

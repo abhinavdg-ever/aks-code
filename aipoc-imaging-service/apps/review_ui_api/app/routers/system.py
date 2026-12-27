@@ -26,6 +26,27 @@ def health(request: Request) -> HealthResponse:
     return HealthResponse(status="ok", data_mode=data_mode, mode_label=label)
 
 
+@router.get("/deployments")
+def deployments() -> dict:
+    """The deployment versions with output on Cosmos, oldest first, and this request's choice.
+    ``enabled`` false when the store keeps no versions."""
+    from app.services import backend, deployment_choice
+    from app.store.cosmos import deployment
+
+    version, skip = deployment_choice.choice()
+    out = {"enabled": False, "versions": [], "selected": version, "excluded": list(skip)}
+    try:
+        docs = backend.cosmos().query_all(
+            "charts", "SELECT c.deployment, c.deployments FROM c WHERE c.id = 'chart'")
+    except Exception as exc:  # noqa: BLE001 - the picker is a convenience
+        logger.warning("deployments not read: %s", exc)
+        return out
+    found: set[str] = set()
+    for d in docs:
+        found.update(deployment.available(d))
+    return {**out, "enabled": True, "versions": sorted(found, key=deployment.order)}
+
+
 @router.get("/config", response_model=AppConfigResponse)
 def app_config(request: Request) -> AppConfigResponse:
     """Public UI config. Does not expose secrets."""

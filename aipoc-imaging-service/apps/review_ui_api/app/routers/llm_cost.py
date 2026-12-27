@@ -53,5 +53,24 @@ def get_llm_cost(
     except Exception as exc:
         logger.warning("llm cost read failed: %s", exc)
         raise HTTPException(status_code=502, detail="Could not read the LLM cost") from exc
-    docs = sorted(docs, key=lambda d: str(d.get("last_run_completed_at") or ""), reverse=True)[:limit]
+    docs = sorted(_shown_deployment(docs), key=lambda d: str(d.get("last_run_completed_at") or ""),
+                  reverse=True)[:limit]
     return {**base, "items": [_row(d, tags.get(str(d.get("chart_name")), [])) for d in docs]}
+
+
+def _shown_deployment(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One cost document per chart: the deployment this request reads (latest unless chosen, some left out)."""
+    from app.services import deployment_choice
+    from app.store.cosmos import deployment
+
+    by_chart: dict[str, list[dict[str, Any]]] = {}
+    for d in docs:
+        by_chart.setdefault(str(d.get("chart_name")), []).append(d)
+    version, skip = deployment_choice.choice()
+    out = []
+    for found in by_chart.values():
+        mine = {deployment.of(d): d for d in found}
+        shown = deployment.choose(mine, version, skip)
+        if shown is not None:
+            out.append(mine[shown])
+    return out

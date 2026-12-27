@@ -12,7 +12,8 @@ import ReviewLogView from "./ReviewLogView";
 import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
 import { readShowArchived, writeShowArchived } from "./tagArchive";
-import { getAppConfig, loadCalibration, type AppConfig, type OutputMode } from "./api";
+import { readDeploymentChoice, writeDeploymentChoice, type DeploymentChoice } from "./deployment";
+import { getAppConfig, fetchDeployments, type AppConfig, type OutputMode } from "./api";
 import { ClientViewContext, currentAccuracyBasis, isClientCopy, setScoreFinalOnly, setScoringAdmin } from "./clientView";
 import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
 
@@ -122,6 +123,15 @@ export default function App() {
       setShowArchived(false);
     }
   }, [isAdmin]);
+  // : Cosmos deployment versions, for every user; latest by default.
+  const [deploymentChoice, setDeploymentChoice] = useState<DeploymentChoice>(readDeploymentChoice);
+  const [deployments, setDeployments] = useState<string[]>([]);
+  useEffect(() => {
+    if (!session) return;
+    fetchDeployments()
+      .then((info) => setDeployments(info.enabled ? info.versions : []))
+      .catch(() => setDeployments([]));
+  }, [session]);
   const leaveGuard = useRef<((run: () => void) => void) | null>(null);
 
   function guardedNavigate(next: Route) {
@@ -143,9 +153,8 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    // The Page Type / Codability confidence curves load with the config, so the first scoring has them.
-    Promise.all([getAppConfig(), loadCalibration()])
-      .then(([cfg]) => {
+    getAppConfig()
+      .then((cfg) => {
         if (cancelled) return;
         setScoreFinalOnly(Boolean(cfg.client_view));
         if (cfg.client_view) {
@@ -237,6 +246,13 @@ export default function App() {
                   }
                 : undefined
             }
+            deployments={deployments}
+            deploymentChoice={deploymentChoice}
+            onChangeDeployment={(choice) => {
+              writeDeploymentChoice(choice);
+              setDeploymentChoice(choice);
+              setScoring((n) => n + 1); // the views reload with that deployment's output
+            }}
             // : no No LLM | LLM switch;
             // admins see Extracted and Extracted (LLM) side by side in Page Details.
             onLogout={handleLogout}
