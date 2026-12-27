@@ -3,7 +3,8 @@
 Provider Name (``rendering_provider``) and Provider Credentials (``provider_credentials``) are
 stored comma separated ("MD, NP"). In a Cosmos ``ground_truth`` document several
 values are a JSON array (["MD", "NP"]); one value, and Not Found, stay text. Written by review-ui
-(here), db-utilities (``dbutil/cosmos.py``), each with the same small rule; read back as "MD, NP".
+(here), db-utilities (``dbutil/cosmos.py``) and the migration (``utilities/
+db-utilities ``copy_to_cosmos.py``), each with the same small rule; read back as "MD, NP".
 """
 from __future__ import annotations
 
