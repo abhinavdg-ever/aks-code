@@ -138,7 +138,14 @@ cd aipoc-imaging-service  && docker build -f Dockerfile.ui-api -t ai-poc-img-ui-
 cd aipoc-imaging-service  && docker build -f Dockerfile.worker -t ai-poc-img-worker .   # worker and worker-large
 ```
 
-- **Settings:** put the non-secret lines in a ConfigMap and the `#{…}#` lines in Secrets or Key Vault.
+- **Settings:** one ConfigMap and one Secret per service, both loaded with `envFrom`.
+  - **Secret** (or Key Vault through the CSI driver): only the names in the Secrets column above:
+    `ServiceBusConnectionString`, `DocumentIntelligenceKey`, `OpenAiKey`, `OrchestratorApiKey`,
+    `ReviewUiAuthSecret`, `ReviewUiLoginPassword`.
+  - **ConfigMap:** every other line, including the per-environment `#{…}#` values (`CosmosEndpoint`,
+    `StorageAccountName`, `WorkloadIdentityClientId`, endpoints, `BackendUrl`, `UiOrigin`, `CorePipelineUrls`).
+    A `#{…}#` token means "differs per environment", not "secret".
+  - Cosmos and Blob need no secret: workload identity signs in.
 - **Workload identity:** orc-api, ui-api and both workers need the label `azure.workload.identity/use: "true"` and
   the bound service account.
 - **Read-only root filesystem:** mount an emptyDir at each writable path (`/tmp`, plus the worker's two folders,
