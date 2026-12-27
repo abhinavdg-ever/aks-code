@@ -5,6 +5,7 @@ Cosmos DB only as it is copied. This repo adds only what AKS needs: Dockerfiles,
 this guide.
 
 - Answers to the AKS / Cursor review: [REVIEW_RESPONSES.md](REVIEW_RESPONSES.md)
+- Changes since the first drop: [ADDITIONAL_AKS_DEPLOYMENT.md](ADDITIONAL_AKS_DEPLOYMENT.md)
 - Running the services on a machine without Docker: [LOCAL_RUN.md](LOCAL_RUN.md)
 
 ## Services
