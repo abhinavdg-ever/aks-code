@@ -55,8 +55,8 @@ environment by the release pipeline; everything else is the same in every enviro
 | ui-api | `ReviewUiAuthSecret`, `ReviewUiLoginPassword`, `OrchestratorApiKey` | `CosmosEndpoint`, `StorageAccountName`, `WorkloadIdentityClientId`, `UiOrigin`, `CorePipelineUrls` |
 | worker | `ServiceBusConnectionString`, `DocumentIntelligenceKey`, `OpenAiKey` | `CosmosEndpoint`, `StorageAccountName`, `WorkloadIdentityClientId`, `DocumentIntelligenceEndpoint`, `OpenAiEndpoint`, `OpenAiDeployment` |
 
-`CLIENT_VIEW=true` on the ui-api shows the client's view (Final values only); set it to `false` for the full
-review view.
+The AKS UI is the main review UI (`review-ui`, not the client copy): `CLIENT_VIEW=false` on the ui-api. `true` would
+turn it into the client's view (Final values only).
 
 ## Workers
 

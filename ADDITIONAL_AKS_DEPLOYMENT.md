@@ -14,7 +14,8 @@ Code added since the first AKS drop, what each change does, and what to set or r
 | Memory test (one worker) | `common/memory_profile.py`, monorepo `utilities/memory_report.py` | `MEMORY_PROFILE=true` records memory at each stage's peak, per chart and per model load | off by default; for load tests only |
 | Run APIs | `apps/orchestrator_api/main.py` | `POST /api/charts/register` (CSV of charts and members) and `POST /api/charts/first-run` (by name, fresh OCR); progress in four steps (Stage k/4) | nothing |
 | Fast lane (queue) | `apps/orchestrator_api/main.py`, `apps/worker/queue_worker.py` | A run call with `X-Urgent-Key` goes on `chart-fast-lane`, which every worker reads first | **off on AKS**: leave `SERVICEBUS_QUEUE_URGENT` / `URGENT_API_KEY` unset |
-| Client view reads Client mode | `apps/review_ui_api/app/services/final_source.py` | The client's view shows Final (LLM) with Final's provider signature (the copy before was an older version) | `CLIENT_VIEW=true` on the ui-api, as before |
+| Current Final source | `apps/review_ui_api/app/services/final_source.py` | The Final / Final (LLM) / Client toggle works as in the main UI (the copy before was an older version without Client) | nothing |
+| Main UI, not the client copy | `apps/review_ui_api/.env.development` | `CLIENT_VIEW=false`: the full review UI (Extracted, Final, Final (LLM), Client) | `CLIENT_VIEW=false` |
 | No VM host names | `apps/review_ui_api/app/core/config.py` | `CORE_PIPELINE_URLS` defaults to empty (Playground off until set); no VM IP or `host.docker.internal` anywhere | `CORE_PIPELINE_URLS=#{CorePipelineUrls}#` |
 | Plain comments | all code | Dated decision notes removed from comments and docstrings; code unchanged (each file's syntax tree is checked) | nothing |
 
