@@ -1,10 +1,7 @@
 # ai-poc-img-orc-api (RUN_MODE=queue): the orchestrator API only queues charts on Service Bus;
-# the workers run them. No torch / transformers / docling / GLiNER / models / tesseract binary.
-# Cosmos DB only.
-#
-# opencv-python-headless, pytesseract, Pillow, numpy and pandas are here only because
-# apps/worker/runner.py (which the API imports for the stage names) imports every stage module
-# at load time. Making those imports lazy in the monorepo would drop them; see README.md.
+# the workers run them. No torch / transformers / docling / GLiNER / models / tesseract, and since
+# 2026-12-27 no OpenCV / Pillow / NumPy / Pandas either: the API no longer imports the stage modules
+# (stage names live in apps/worker/stage_names.py). Cosmos DB only.
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 pydantic>=2.0
@@ -13,9 +10,3 @@ azure-identity>=1.17
 azure-cosmos>=4.7
 azure-servicebus>=7.11
 python-dotenv>=1.0
-# Load-time imports of the stage modules (see above); same pins as the worker.
-opencv-python-headless>=4.8
-pytesseract>=0.3.10
-Pillow>=10.0
-numpy==2.5.3
-pandas==3.0.5
