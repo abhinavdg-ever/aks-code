@@ -639,10 +639,16 @@ def upsert_dos(
     return conn.upsert_dos(chart_id=chart_id, page_id=page_id, date_of_service_from=date_of_service_from, date_of_service_to=date_of_service_to, date_of_service_from_doclevel=date_of_service_from_doclevel, date_of_service_to_doclevel=date_of_service_to_doclevel, confidence=confidence, all_dates=all_dates, extraction_method=extraction_method)
 
 
-def set_llm_review_required(conn: Any, *, chart_id: int, page_id: int, value: str) -> None:
-    """Why the page needed an LLM review ("" = it did not), e.g. "readability Q2: side cut". Cosmos only (the page
-    document's ``llm_review_required``); the SQL store keeps no column for it, so this is a no-op there."""
+def set_llm_review_required(conn: Any, *, chart_id: int, page_id: int, value: dict[str, Any]) -> None:
+    """The page's LLM review, one entry per check (common/llm_review.py). Cosmos only (the page document's
+    ``llm_review_required``); the SQL store keeps no column for it, so this is a no-op there."""
     return conn.set_llm_review_required(chart_id=chart_id, page_id=page_id, value=value)
+
+
+def set_chart_llm_review(conn: Any, *, chart_id: int, value: dict[str, Any]) -> None:
+    """The chart's LLM review per check and in total (common/llm_review.py). Cosmos only (the chart document's
+    ``llm_review_required``); a no-op on the SQL store."""
+    return conn.set_chart_llm_review(chart_id=chart_id, value=value)
 
 
 def set_readability_llm(conn: Any, *, chart_id: int, page_id: int, value: dict[str, Any]) -> None:
