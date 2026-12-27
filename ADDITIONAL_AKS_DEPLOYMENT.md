@@ -51,7 +51,7 @@ startupProbe:
   failureThreshold: 40          # 20 min for the models to come in from Blob
 ```
 
-**Memory test, one worker** (load tests only)
+**Memory test, one worker** (load tests only; full steps in [MEMORY_TEST.md](MEMORY_TEST.md))
 
 ```bash
 MEMORY_PROFILE=true                                     # worker env, then run a few charts
