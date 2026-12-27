@@ -155,4 +155,4 @@ cd aipoc-imaging-service  && docker build -f Dockerfile.worker -t ai-poc-img-wor
 
 `charts`, `pages`, `runs`, `manifest` and `ground_truth` are partitioned on `/chart_name`; `users` on `/id`; `metrics`
 on `/period`. The Review UI keeps its data in these containers too: client and QA ground truth in `ground_truth`,
-confidence calibration in `metrics`, users in `users`. There is nothing extra to create.
+chart summaries, accuracy scores and LLM cost in `metrics`, users in `users`. There is nothing extra to create.
