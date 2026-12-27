@@ -92,7 +92,7 @@ class Settings(BaseSettings):
     # Playground (admins): the core-pipeline APIs a run can be sent to, as comma-separated
     # "Label=URL" pairs (a bare URL is its own label); the first is the default. Empty =
     # off. The only place review-ui calls core-pipeline.
-    core_pipeline_urls: str = "VM=http://172.20.4.170:8001,Local=http://localhost:8001"
+    core_pipeline_urls: str = ""  # AKS: set by CORE_PIPELINE_URLS (#{CorePipelineUrls}#); empty = off
     playground_container: str = "imaging-pipeline"
     # Sent as X-API-Key on Playground runs: core-pipeline's ORCHESTRATOR_API_KEY (needed when
     # core-pipeline has API_KEY_REQUIRED=true). Empty = no header.
@@ -263,8 +263,8 @@ class Settings(BaseSettings):
     @property
     def playground_targets(self) -> list[dict[str, str]]:
         """CORE_PIPELINE_URLS as [{label, url}], each URL without a trailing slash. A bare
-        URL is labelled Local when it names this machine (localhost, 127.0.0.1,
-        host.docker.internal), else VM."""
+        URL is labelled Local when it names this machine (localhost, 127.0.0.1), else
+        Remote."""
         seen: list[dict[str, str]] = []
         for item in self.core_pipeline_urls.split(","):
             label, _, url = item.strip().partition("=") if "=" in item.split("//")[0] else ("", "", item.strip())
@@ -272,8 +272,8 @@ class Settings(BaseSettings):
             if not url or any(t["url"] == url for t in seen):
                 continue
             if not label.strip():
-                local = any(h in url for h in ("localhost", "127.0.0.1", "host.docker.internal", "[::1]"))
-                label = "Local" if local else "VM"
+                local = any(h in url for h in ("localhost", "127.0.0.1", "[::1]"))
+                label = "Local" if local else "Remote"
             seen.append({"label": label.strip(), "url": url})
         return seen
 

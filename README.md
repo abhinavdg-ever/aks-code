@@ -69,7 +69,7 @@ Only two things touch the pod's disk:
   - Every model folder has to be published first (open item 1).
 - **Scratch:** set by `DATA_ROOT=/scratch/charts`, on the pod's ephemeral storage, and holding only the chart being run (it is deleted when the chart ends).
 - **Logs:** go to stdout only (`LOG_TO_FILE=false`).
-- **No VM addresses:** no `172.20.4.170`, `host.docker.internal` or bind mounts.
+- **No VM addresses:** no VM IP, `host.docker.internal` or bind mounts. Playground targets come only from `CORE_PIPELINE_URLS` (empty = off).
   - The Playground calls the orchestrator API at `http://ai-poc-img-orc-api:8001`.
   - The frontend calls the UI API at `http://ai-poc-img-ui-api:3000`.
 - **Credentials:**
