@@ -1,4 +1,4 @@
-"""The family priority order (Brief 4 section 3, 2026-11-22, user): which family a page may be,
+"""The family priority order: which family a page may be,
 checked after the keyword gates and before the rank points (``leaf.decide``). Settings live in
 ``page_keywords.json`` -> ``priority``, not here.
 
@@ -12,7 +12,7 @@ checked after the keyword gates and before the rank points (``leaf.decide``). Se
    ``without_groups`` note-section groups).
 4. ``progress_note_headers``: a visit header, one strong header, or headers from
    ``min_groups`` note groups -- never on a letter (opens "Dear", closes "Sincerely") nor on an
-   order page (an order title in the title zone, 2026-11-29); it yields to a sure model for
+   order page; it yields to a sure model for
    Order and Requisition too.
 
 The first rule that fires restricts the winner to its family, unless the model is more than
@@ -119,7 +119,7 @@ def is_letter(text: str, not_when: dict[str, Any]) -> bool:
 
 
 def order_title(zone: str, not_when: dict[str, Any], max_words: int) -> Optional[str]:
-    """2026-11-29 (user): the title zone's order title ("Follow Up Orders", "Physician Orders",
+    """: the title zone's order title ("Follow Up Orders", "Physician Orders",
     "Lab Requisition"): a line of at most ``max_words`` words, no ':', matching ``order_title_pattern``."""
     pattern = not_when.get("order_title_pattern")
     if not pattern:

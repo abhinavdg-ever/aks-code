@@ -1,4 +1,4 @@
-"""imaging_final in Cosmos uses the ground truth's field names (2026-11-14, user).
+"""imaging_final in Cosmos uses the ground truth's field names.
 
 Inside a Cosmos page document, ``imaging_final`` carries the ground truth's names where the two
 mean the same thing; the schema keeps its own column names. core-pipeline writes them

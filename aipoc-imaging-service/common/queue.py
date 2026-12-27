@@ -101,7 +101,7 @@ def run_message(
 
 
 def queue_for(pages: Optional[int]) -> str:
-    """The queue a chart of ``pages`` pages goes to (2026-11-19, user): SERVICEBUS_QUEUE_LARGE
+    """The queue a chart of ``pages`` pages goes to: SERVICEBUS_QUEUE_LARGE
     when it is set and the chart has more than LARGE_CHART_PAGES pages, else SERVICEBUS_QUEUE.
     An unknown page count stays on the normal queue."""
     from common.config import LARGE_CHART_PAGES, SERVICEBUS_QUEUE, SERVICEBUS_QUEUE_LARGE

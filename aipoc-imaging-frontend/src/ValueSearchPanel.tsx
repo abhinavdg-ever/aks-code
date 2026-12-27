@@ -27,7 +27,7 @@ function blankCondition(column = "page_type"): ValueCondition {
 }
 
 /** Charts drawn at first, and added each time the end of the table comes into view
- * (2026-11-16, user: lazy loading for searches of hundreds of charts). */
+ *. */
 const CHART_STEP = 100;
 
 /** Draws ``CHART_STEP`` more each time ``ref``'s element nears the viewport; back to the

@@ -2,7 +2,7 @@ import { useState } from "react";
 
 /** A text input whose list of options drops down once ``minChars`` letters are typed, those
  * that start with them first, as Page Details' ground-truth cells do. Any text is kept; one
- * not in the list shows ``warning`` (2026-10-27, user). */
+ * not in the list shows ``warning``. */
 export function SearchInput({
   value,
   options,

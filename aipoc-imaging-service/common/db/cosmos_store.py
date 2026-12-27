@@ -1,4 +1,4 @@
-"""Cosmos DB (NoSQL) backend for the storage layer (2026-11-07, user).
+"""Cosmos DB (NoSQL) backend for the storage layer.
 
 ``CosmosStore`` is ``MemoryStore`` with persistence: the same 69 methods and the same
 behaviour (the tests cover MemoryStore), plus
@@ -10,15 +10,15 @@ behaviour (the tests cover MemoryStore), plus
 * **ids from Cosmos:** chart, page, job and manifest ids come from one counter document,
   taken in blocks with an etag check, so two processes never hand out the same id.
 
-Documents (database ``COSMOS_DATABASE``; containers created 2026-11-07):
+Documents:
 
-  charts   {id: "chart", chart_name, chart, member_summary}           pk /chart_name
-           {id: "counters", chart_name: "_meta", next_id}             (id allocation)
-  pages    {id: "page-<page_id>", chart_name, page_id, page, stages, ocr, quality,
+  charts {id: "chart", chart_name, chart, member_summary} pk /chart_name
+           {id: "counters", chart_name: "_meta", next_id} (id allocation)
+  pages {id: "page-<page_id>", chart_name, page_id, page, stages, ocr, quality,
             blank_junk, dos, classification, encounter, sequencing, continuity,
             additional_details, imaging_final, imaging_final_llm, provider_signature,
             member_extraction}
-  runs     {id: "job-<id>", chart_name, type: "job", job}   (chart_name "_service" when none)
+  runs {id: "job-<id>", chart_name, type: "job", job} (chart_name "_service" when none)
            {id: "usage-<run>", chart_name, type: "usage", usage}
   manifest {id: "m-<id>", chart_name: <record_id>, member}
 
@@ -60,7 +60,7 @@ PAGE_FIELDS = {
 }
 TUPLE_FIELDS = {"ocr": "ocr", "blank_junk": "blank_junk", "page_stages": "stages"}
 
-# 2026-11-14 (user): a page doc's imaging_final uses the ground truth's field names where they
+# : a page doc's imaging_final uses the ground truth's field names where they
 # mean the same thing (the schema keeps its own). review-ui app/store/cosmos/final_names.py has the
 # same table; tests/test_cosmos_sync.py keeps them equal. Page type / encounter type keep theirs.
 FINAL_TO_COSMOS = {
@@ -90,7 +90,7 @@ def final_from_cosmos(row: Any) -> Any:
     return {COSMOS_TO_FINAL.get(k, k) if k not in FINAL_TO_COSMOS else k: v for k, v in row.items()}
 WRITE_PREFIXES = ("upsert_", "set_", "init_", "reset_", "clear_", "delete_", "mark_", "revise_",
                   "create_", "update_", "heartbeat_", "insert_", "prune_",
-                  # 2026-12-26: replace_imaging_final_llm clears a chart's Final (LLM) before llm_final; without
+                  # : replace_imaging_final_llm clears a chart's Final (LLM) before llm_final; without
                   # the prefix Cosmos (and the both-mode copy) kept the old rows of pages it no longer writes.
                   "replace_")
 CROSS_CHART = {"list_stages", "list_jobs", "get_job", "list_run_usage_daily", "list_finished_chart_names",
@@ -228,7 +228,7 @@ class CosmosStore(MemoryStore):
             self._loaded.add(chart_name)
 
     def evict_chart(self, chart_name: str) -> int:
-        """Forget one chart's cached documents (2026-12-26, user: "Remove the memory redundancies"): its pages,
+        """Forget one chart's cached documents: its pages,
         page results, OCR text, jobs and manifest rows. Every write was already upserted (write-through), so
         nothing is lost; the next call that touches the chart reads it from Cosmos again (``load_chart``). The
         cache used to keep every chart the process had run, 20-60 MB each. Returns the pages dropped."""
@@ -515,14 +515,14 @@ def _containers() -> dict[str, Any]:
 
 
 # How to sign in to Cosmos. COSMOS_AUTH:
-#   key (default)          the account key, COSMOS_KEY
-#   managed_identity       the host's managed identity (2026-11-11, user); COSMOS_CLIENT_ID, else
+#   key (default) the account key, COSMOS_KEY
+#   managed_identity the host's managed identity; COSMOS_CLIENT_ID, else
 #                          AZURE_CLIENT_ID, names a user-assigned one, blank = system-assigned
-#   service_principal      an Entra ID app registration (2026-11-14, user): COSMOS_TENANT_ID,
+#   service_principal an Entra ID app registration: COSMOS_TENANT_ID,
 #                          COSMOS_CLIENT_ID, COSMOS_CLIENT_SECRET (else the AZURE_* ones)
-#   entra                  Entra ID through DefaultAzureCredential (2026-11-14, user): environment
+#   entra Entra ID through DefaultAzureCredential: environment
 #                          variables, the managed identity, or `az login` on a laptop
-#   entra_interactive      (2026-11-19, user) the managed identity, then `az login`, then a browser
+#   entra_interactive the managed identity, then `az login`, then a browser
 #                          prompt as the last resort: the VM answers with its identity and never
 #                          sees a prompt; a laptop signs in once (remembered in ~/.advantmed/,
 #                          shared with Blob's entra_interactive)

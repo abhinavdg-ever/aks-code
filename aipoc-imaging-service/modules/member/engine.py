@@ -96,7 +96,7 @@ class PageResult:
     page_verified: bool
     page_status: str          # V1 bucket: Verified / Wrong_Member / Not_Verified
     ner_names: list[str] = field(default_factory=list)
-    # The people the page names who are not the manifest member (2026-10-27).
+    # The people the page names who are not the manifest member.
     other_names: list[str] = field(default_factory=list)
 
     @property
@@ -116,7 +116,7 @@ class RecordResult:
     pages_wrong_member: int
     pages_not_verified: int
     reject_threshold: int
-    document_decision: str    # Accept / Reject / Split (2026-11-29)
+    document_decision: str    # Accept / Reject / Split
     ner_enabled: bool
     model_id: Optional[str]
     pages: list[PageResult] = field(default_factory=list)
@@ -277,7 +277,7 @@ def verify_page(
     dob: str,
     member_id: str,
 ) -> bool:
-    # 2026-11-29 (user; client workbook rows 14, 23): the DOB / member ID read must BE the
+    # : the DOB / member ID read must BE the
     # manifest's, not merely be there. A wrong DOB and an unreadable one both count as no DOB.
     # A manifest without the value keeps the old test (present).
     from .rules.field_match import dob_matches, member_id_matches
@@ -367,7 +367,7 @@ def trim_extracted_name(extracted: str, expected: dict[str, str]) -> str:
     return " ".join(tokens[start : end + 1])
 
 
-# 2026-12-02 (user): KV Extract's other person counts only when its model_score is above this.
+# : KV Extract's other person counts only when its model_score is above this.
 MODEL_CONFLICT_MIN_SCORE = 0.9
 
 
@@ -386,17 +386,17 @@ NAME_SUFFIXES = frozenset({"sr", "jr", "ii", "iii", "iv"})
 
 
 def names_conflict(model: str, member: str) -> bool:
-    """2026-12-02 (user): the model's name and the member's name are two people -- not a close
+    """: the model's name and the member's name are two people -- not a close
     match and neither contained in the other. Every word of the shorter name found in the longer
     (an initial or an OCR slip counts) is one person: "Jerry Williams" / "Jerry W". "William
     Jerry" / "Jerry Eduara": two."""
-    # 2026-12-14 (user; 70097908_56517826: "Barbara Sr contained so should be 1 name"): a suffix (Sr, Jr, II ...)
+    # : a suffix (Sr, Jr, II...)
     # is not a name word.
     a = [w.casefold() for w in tokenize(model) if w and w.casefold().rstrip(".") not in NAME_SUFFIXES]
     b = [w.casefold() for w in tokenize(member) if w and w.casefold().rstrip(".") not in NAME_SUFFIXES]
     if not a or not b:
         return False
-    # 2026-12-17 (user; 56188460_51108016 "why 2 names?"): a surname written joined or split
+    # : a surname written joined or split
     # ("Martinez-Cruz" / "MartinezCruz") is one word: next words are also tried joined.
     def found(short: list[str], long_: list[str]) -> bool:
         pool = long_ + [x + y for x, y in zip(long_, long_[1:])]
@@ -426,7 +426,7 @@ def _soundex(word: str) -> str:
 
 
 def sounds_same(a: str, b: str) -> bool:
-    """2026-12-13 (user: "if they sound same names - then keep one"): one person written two ways --
+    """: one person written two ways --
     every word of the shorter name matches a word of the longer one (equal, an initial, an OCR slip,
     or the same Soundex with a 60% alike spelling: "Kathy Andersen" / "Cathy Anderson")."""
     wa = [w.casefold() for w in tokenize(a) if w]
@@ -516,7 +516,7 @@ def overlay_staged_fields(
     def ours(value: str) -> bool:
         return bool(name_mode) and name_matches(value, first, last, middle, name_mode)
 
-    # 2026-11-01 (user), in this order:
+    # , in this order:
     #  1. The extraction's name rows (accepted or not, the selected first): a value, else an
     #     ner_text, that is the manifest member (name_matches) is the name, as written. One
     #     that only contains the member: the member's phrase in it, as written.
@@ -592,7 +592,7 @@ def overlay_staged_fields(
             fields["Detection_Source_Name"] = source(pick)
             fields["ner_key_source_Name"] = pick.get("key") or ""
 
-    # 2026-12-02 (user): KV Extract's own pick (accepted and selected, a person): kept beside the
+    # : KV Extract's own pick (accepted and selected, a person): kept beside the
     # member's name when they are two people (verify_record, names_conflict).
     from .name_filter import looks_like_person as _person
 
@@ -610,9 +610,9 @@ def overlay_staged_fields(
     fields["Model_Name"] = " ".join(str(model_row.get("value") or "").split()) if model_row is not None else ""
 
     # DOB and member ID: the manifest's value in the sentences of their own field first
-    # (2026-11-01, user: each field searches its own rows only).
+    # .
     def own_sentences(field_id: str) -> list[dict[str, Any]]:
-        # KV Extract's accepted + selected rows first (2026-11-20, user): the member's date or ID
+        # KV Extract's accepted + selected rows first: the member's date or ID
         # is credited to the row KV Extract chose, not a rejected row with the same sentence.
         return sorted(
             (row for row in staged.rows(field_id) if str(row.get("sentence") or "").strip()),
@@ -703,7 +703,7 @@ def verify_record(
         from .name_filter import looks_like_person
 
         shown = fields["Detected_Full_Name"]
-        # A phrase that is not a person ("Elderly Woman") is no name (name_filter, 2026-10-28).
+        # A phrase that is not a person ("Elderly Woman") is no name.
         not_a_person = is_present(shown) and not looks_like_person(shown) and not (
             name_mode and _is_member(shown, expected.get("DummyFirstName", ""), expected.get("DummyLastName", ""),
                                      expected.get("DummyMiddleName", ""), name_mode)
@@ -715,7 +715,7 @@ def verify_record(
         kv_names = [name for name in kv_names if not is_age_name(name)]
         read.append((page, text, page_no, fields, people, kv_names))
 
-    # The DOBs across the chart (2026-11-19, user): a date after 2000 far from the manifest's,
+    # The DOBs across the chart: a date after 2000 far from the manifest's,
     # or not the chart's majority DOB, is dropped before any page is verified.
     from .dob_filter import drop_reasons
 
@@ -751,7 +751,7 @@ def verify_record(
         from .extractors.rule_based.name_common import name_matches
         others: list[str] = []
         # A page whose name is the member's lists no other names: the extraction's pick
-        # beside it (a drug name read as the patient) was the mistake (2026-10-27, user).
+        # beside it (a drug name read as the patient) was the mistake.
         member_on_page = bool(name_mode) and is_present(fields["Detected_Full_Name"]) and name_matches(
             fields["Detected_Full_Name"], expected.get("DummyFirstName", ""), expected.get("DummyLastName", ""),
             expected.get("DummyMiddleName", ""), name_mode,
@@ -764,7 +764,7 @@ def verify_record(
                 and names_conflict(model_name, " ".join(filter(None, (expected.get("DummyFirstName", ""),
                                                                       expected.get("DummyMiddleName", ""),
                                                                       expected.get("DummyLastName", "")))))):
-            # 2026-12-02 (user): the member was found by the manifest search, but the model chose
+            # : the member was found by the manifest search, but the model chose
             # another person (accepted, selected, model_score > 0.9): both are shown -- the member
             # (Yes) and this name (No) -- the page is a wrong-member page (a candidate for
             # rejection), and the name's confidence is the average of the two.
@@ -856,7 +856,7 @@ def summary_status(result: RecordResult) -> tuple[str, str]:
     if not result.name_mode:
         return "needs_review", "manifest_name_incomplete"
     if result.document_decision == SPLIT:
-        # 2026-11-29 (user): another member's pages, over the limit, all in the first / last 5 pages.
+        # : another member's pages, over the limit, all in the first / last 5 pages.
         return "split", "wrong_member_at_chart_edges"
     if result.document_decision == REJECT:
         if result.pages_verified == 0:

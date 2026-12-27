@@ -14,7 +14,7 @@ Most Finals are the page's own value. Three are decided across a document:
   Progress Note: Progress Note / Lab and Imaging Results; ``final_placement``).
   ``page_type_source`` is page / continuation / embedded, and
   ``continuation_rule`` names the rule.
-* **Date of service** (2026-12-04, user; ``final_dos.py``): the page's own (Extracted) DOS or
+* **Date of service**: the page's own (Extracted) DOS or
   none; a weak selected Key/Value Extract date on a continuation page is none; the document's
   first dated page's date (``continuity.engine.document_finals``) only cuts the confidence where
   it differs. **Encounter type**: the document's first page's.
@@ -26,7 +26,7 @@ content values of the page it duplicates (``COPIED_FROM_REFERENCE``):
 names that page. A copied page continuity's duplicate check made a Main page again
 ("duplicate content") fills the values it has none of from that page.
 
-Confidences (2026-11-14, docs/specials/CONFIDENCE_LOGIC.md section 12, ``final_confidences``):
+Confidences:
 the anchor page keeps its own; a value carried from it reads anchor x 0.90; a page rules 7 / 8
 re-placed reads flipped; member name / DOB / ID are three keys.
 """
@@ -70,8 +70,8 @@ logger = logging.getLogger(__name__)
 
 STAGE = "imaging_final"
 
-DEFAULT_SPECIALTY = "General"  # 2026-10-25 (user): never Unknown
-# 2026-11-01 (user): a specialty is given only to a page whose Final L1 is one of these;
+DEFAULT_SPECIALTY = "General"  # : never Unknown
+# : a specialty is given only to a page whose Final L1 is one of these;
 # every other page has none.
 SPECIALTY_FAMILIES = frozenset({
     "Progress Note", "Lab Report", "Discharge Summary", "Operative Note", "Procedure Note",
@@ -118,8 +118,7 @@ COPIED_FROM_REFERENCE = (
 
 def take_original(row: dict[str, Any], reference: dict[str, Any], original: int) -> None:
     """A duplicate page's Final values: its original's content values and their confidences; its own
-    blank / junk verdict and image values stay. 2026-12-09 (user: "its anchor page has Yes - copy that
-    from anchor page too"): the signature too -- the anchor's Final signature, after the one signature
+    blank / junk verdict and image values stay.: the signature too -- the anchor's Final signature, after the one signature
     per encounter rule (encounter_signature.apply runs first)."""
     row.update({key: reference[key] for key in COPIED_FROM_REFERENCE})
     row["page_type_source"] = "duplicate" if reference["page_type"] else None
@@ -132,7 +131,7 @@ def take_original(row: dict[str, Any], reference: dict[str, Any], original: int)
 def fill_from_original(row: dict[str, Any], reference: dict[str, Any], dos_blocked: bool) -> None:
     """A "Copy of N" page (a Main page): the values it has none of are its original's. A copy the
     date-of-service block stopped keeps its own document's DOS; its signature is always its own
-    (encounter_signature kept or cleared it, 2026-12-07)."""
+."""
     from modules.imaging_final import encounter_signature
 
     for key in COPIED_FROM_REFERENCE:
@@ -174,7 +173,7 @@ def _raw_member(member: dict[str, Any]) -> dict[str, Any]:
 
 def _with_llm_member(fields: Optional[dict[str, Optional[float]]], member: dict[str, Any],
                      changed: Optional[set[str]]) -> Optional[dict[str, Optional[float]]]:
-    """A member field the LLM changed takes the LLM-assist confidence (2026-12-05)."""
+    """A member field the LLM changed takes the LLM-assist confidence."""
     if not changed or fields is None:
         return fields
     llm = _number(member.get("llm_confidence"))
@@ -183,7 +182,7 @@ def _with_llm_member(fields: Optional[dict[str, Optional[float]]], member: dict[
 
 def _visit_setting(setting: Any) -> Optional[str]:
     """The encounter type Final shows: blank for a document encounter type does not apply
-    to (2026-11-02, user: only Progress, Procedure and Operative Notes carry one)."""
+    to."""
     return None if not setting or setting == "not_applicable" else setting
 
 
@@ -206,8 +205,8 @@ def _signatures(rows: dict[int, dict[str, Any]]) -> dict[int, dict[str, Any]]:
 
         out[page_id] = {
             "signature_present": bool(row.get("signature_present")),
-            # Without stray marks at either end ("→ Sameera T Raza"), 2026-10-28.
-            # Role words out ("Legal Authenticator", "Signing Authority"), 2026-11-01.
+            # Without stray marks at either end ("→ Sameera T Raza").
+            # Role words out ("Legal Authenticator", "Signing Authority").
             "provider_name": trim_provider_name(row.get("provider_name")) or None,
             "provider_credentials": row.get("provider_credentials") or None,
             "signers": trim_signers(signers) or None,
@@ -217,7 +216,7 @@ def _signatures(rows: dict[int, dict[str, Any]]) -> dict[int, dict[str, Any]]:
     return out
 
 
-# 2026-11-24 (user) rule undone 2026-12-03 (user): no signature is dropped. In a Progress Note
+# 2026-11-24 rule undone: no signature is dropped. In a Progress Note
 # document a middle page's signature (not the first page, the last page, nor the last page that is
 # not short) reads x MIDDLE_SIGNATURE_FACTOR.
 MIDDLE_SIGNATURE_FACTOR = 0.90
@@ -227,12 +226,12 @@ def progress_note_signatures(signatures: dict[int, dict[str, Any]], documents: d
                              verdicts: dict[int, Any], short: frozenset[int] | set[int] = frozenset(),
                              sections: Optional[dict[int, dict[str, Any]]] = None,
                              ) -> dict[int, dict[str, Any]]:
-    """2026-12-03 (user): in a Progress Note document of three pages or more, the first page, the
+    """: in a Progress Note document of three pages or more, the first page, the
     last page and the last page that is not short keep their signature's confidence; every other
     page's reads x MIDDLE_SIGNATURE_FACTOR. Nothing is dropped; other documents are unchanged.
     provider_signature_results keeps every signature as extracted.
 
-    2026-12-05 (user): when continuity found the note-end page (``sections``: page id -> its
+: when continuity found the note-end page (``sections``: page id -> its
     continuity row, ``pn_section`` / ``is_note_end``), the note's signature is the note-end page's:
     the first page and the note-end page keep theirs, the Note pages between read x the factor, and
     the Additional pages after it (attachments, signed by their own authors) keep theirs."""
@@ -283,7 +282,7 @@ def _documents(
 
 
 def _progress_note_always_codable() -> bool:
-    """page_final_rules.json ``progress_note_always_codable.enabled`` (2026-12-13, user; on)."""
+    """page_final_rules.json ``progress_note_always_codable.enabled``."""
     from modules.imaging_final.pn_subtype import _RULES
 
     got = (_RULES.get() or {}).get("progress_note_always_codable")
@@ -294,7 +293,7 @@ def encounter_specialties(
     documents: dict[int, list[int]], classification: dict[int, dict[str, Any]]
 ) -> dict[int, str]:
     """Page id -> its encounter's specialty: only the first page of the document decides
-    (2026-10-25, user), and every page takes it, so it never changes midway. A first
+, and every page takes it, so it never changes midway. A first
     page with none (or Unknown / Others) gives General."""
     out: dict[int, str] = {}
     for document_pages in documents.values():
@@ -312,7 +311,7 @@ MEMBER_CONFIDENCE_KEYS = {"name": "member_name", "dob": "member_dob", "member_id
 
 def _own_or_carried(page_id: int, anchor: Optional[int], value: Optional[float]) -> Optional[float]:
     """The anchor page keeps its own confidence; a page that took the value from it carries
-    anchor x ``carried_factor`` (2026-11-14, user: CONFIDENCE_LOGIC.md 12.1 rule 6)."""
+    anchor x ``carried_factor``."""
     if value is None:
         return None
     return value if anchor is None or anchor == page_id else conf.carried(value)
@@ -340,10 +339,10 @@ def final_confidences(
     member_fields: Optional[dict[str, Optional[float]]] = None,
     member_raw: Optional[dict[str, tuple[Optional[float], str]]] = None,
 ) -> dict[str, Any]:
-    """Each Final value's confidence (2026-11-14, user; CONFIDENCE_LOGIC.md section 12),
+    """Each Final value's confidence,
     from the page that decided it (the anchor): the anchor keeps its own; every other page
     of the document carries the anchor's x ``carried_factor`` (0.90). Page type and
-    codability from the page whose type the document took (``decider``); 2026-12-06: a page of the
+    codability from the page whose type the document took (``decider``): a page of the
     same family reads min(anchor x 0.90, own), a page re-placed under the document's L1
     (``replaced``: a lab page inside a Progress Note) join x own (into Others: join x min(own,
     0.50)), ``confidence.final_page_type``. Specialty and encounter type from the encounter's first page; DOS
@@ -354,7 +353,7 @@ def final_confidences(
     left out."""
     out: dict[str, Optional[float]] = {}
     if page_type:
-        # 2026-12-06 (user; Overview stage 12): anchor its own; same family min(anchor x 0.90, own);
+        # : anchor its own; same family min(anchor x 0.90, own);
         # re-placed with a mapped sub-type join x own (<= 0.85, >= 0.30); re-placed into Others
         # join x min(own, 0.50) (>= 0.30). Codability follows the page type.
         anchor = _number((classification.get(decider) or {}).get("confidence"))
@@ -367,7 +366,7 @@ def final_confidences(
         out["specialty"] = _own_or_carried(
             page_id, specialty_page,
             _number(page_result.stored(classification.get(specialty_page) or {}).get("specialty_confidence")))
-    # 2026-12-01 (user): a DOS or encounter type not found reads not_found (0.90).
+    # : a DOS or encounter type not found reads not_found (0.90).
     if dos_page is not None:
         out["dos"] = _own_or_carried(page_id, dos_page, _number((dos.get(dos_page) or {}).get("confidence")))
     else:
@@ -382,7 +381,7 @@ def final_confidences(
         # No extraction staging to read the fields' own confidences from: the row's one value
         # for each identifier it has.
         single = _number(member.get("confidence"))
-        # 2026-11-23 (user): a field not found reads member_not_found (0.90 since 2026-12-01).
+        # : a field not found reads member_not_found.
         member_fields = {
             field: single if member.get(column) not in (None, "") else (conf.member_not_found() if member else None)
             for field, column in (("name", "extracted_name"), ("dob", "extracted_dob"),
@@ -394,10 +393,10 @@ def final_confidences(
     # Every page's verdict, Main included: a page kept Main on a weak verdict is flagged too.
     out["blank_junk"] = _number((blank_junk.get(page_id) or {}).get("confidence"))
     out["handwriting"] = _number((quality.get(page_id) or {}).get("hw_confidence"))
-    # 2026-11-19 (user): no Final confidence below the floor (0.20), whichever stage gave it.
+    # : no Final confidence below the floor (0.20), whichever stage gave it.
     final: dict[str, Any] = {k: conf.at_least_floor(v) for k, v in out.items() if v is not None}
     if member_raw:
-        # 2026-11-23: each member field's raw value and source, so the calibration is refitted on
+        # : each member field's raw value and source, so the calibration is refitted on
         # raw scores (modules/member/calibration.py). Not a number: readers that take numbers skip it.
         final["member_raw"] = {key: {"raw": member_raw[field][0], "source": member_raw[field][1]}
                                for field, key in MEMBER_CONFIDENCE_KEYS.items()
@@ -422,7 +421,7 @@ SHORT_PAGE = "short_page"
 
 
 def short_pages(chart_name: str) -> set[str]:
-    """2026-12-02 (user): the page names blank / junk pass 2 judged as short pages
+    """: the page names blank / junk pass 2 judged as short pages
     (staging/blank_junk.json pass_2.short_page); none when the file cannot be read."""
     import json
 
@@ -441,9 +440,8 @@ SHORT_CARRY = "short_page_carry"
 
 def carry_short_pages(rows: dict[int, dict[str, Any]], pages: list[dict[str, Any]], short_names: set[str],
                       classification: dict[int, dict[str, Any]]) -> int:
-    """2026-12-15 (user): each short page kept Main takes the previous Main page's Final page type, sub-type and
-    codability -- only inside its own continuity document (2026-12-16, user: "Progress Note becoming Procedure Note
-    across encounters", 52745472_45728400 p5): a short page that starts a document keeps its own type, so a run of
+    """: each short page kept Main takes the previous Main page's Final page type, sub-type and
+    codability -- only inside its own continuity document: a short page that starts a document keeps its own type, so a run of
     short pages no longer carries one encounter's type into the next. Returns the pages changed."""
     changed = 0
     previous: Optional[dict[str, Any]] = None
@@ -454,14 +452,14 @@ def carry_short_pages(rows: dict[int, dict[str, Any]], pages: list[dict[str, Any
         kind = classification.get(page["id"]) or {}
         own_kind = kind.get("decided_by") in (INVOICE_DECIDED_BY, SIGNATURE_LOG_DECIDED_BY)
         same_document = previous is not None and previous.get("document_seq") == row.get("document_seq")
-        # 2026-12-21 (user: "Invoice pages have no continue logic"): nothing is carried from an Invoice page.
+        # : nothing is carried from an Invoice page.
         from_invoice = previous is not None and str(previous.get("page_type") or "") == INVOICE_PAGE_TYPE
         if (page["page_name"] in short_names and previous is not None and same_document and not own_kind
                 and not from_invoice and previous.get("page_type")):
             from apps.worker.stages._support import not_invoice
 
             subtype = previous.get("page_subtype")
-            # 2026-12-21 (user): an Invoice page's type is not carried as Invoice (Billing & Invoices).
+            # : an Invoice page's type is not carried as Invoice (Billing & Invoices).
             carried_type, subtype = not_invoice(previous.get("page_type"), subtype)
             new = {"page_type": carried_type,
                    "page_subtype": "Others" if str(subtype or "").casefold() == "signature" else subtype,
@@ -483,7 +481,7 @@ def page_texts(conn: Any, chart_id: int, pages: list[dict[str, Any]], quality: d
     from apps.worker.stages._support import best_page_text
 
     prelim = get_ocr_texts(conn, chart_id, "tesseract")
-    final1 = get_ocr_contents(conn, chart_id, "docling")  # 2026-12-26 (memory): text only
+    final1 = get_ocr_contents(conn, chart_id, "docling")  # Text only
     final2 = get_ocr_contents(conn, chart_id, "azuredocintel")
     return {
         page["id"]: best_page_text(final2=final2.get(page["id"]), final1=final1.get(page["id"]),
@@ -533,7 +531,7 @@ def chart_quality_from_final(chart_id: int, rows: dict[int, dict[str, Any]], pag
 
 
 def write_final_csv(chart_id: int, chart_name: str, pages: list[dict[str, Any]]) -> Any:
-    """2026-12-12 (user): ``imaging/<chart>_final.csv`` (the deliverable) from Final (LLM),
+    """: ``imaging/<chart>_final.csv`` (the deliverable) from Final (LLM),
     imaging_final_llm; Final's rows where a page has none (the chain stopped before llm_final)."""
     from common.db import get_imaging_final_llm_map, get_imaging_final_map
 
@@ -570,7 +568,7 @@ def _page_layouts(chart_name: str, pages: list[dict[str, Any]]) -> dict[int, tup
 
 def apply_llm_page_types(chart_name: str, rows: dict[int, dict[str, Any]],
                          continuity: Optional[dict[int, dict[str, Any]]]) -> int:
-    """Final takes the page type LLM's answers (2026-12-20); returns the pages whose type changed."""
+    """Final takes the page type LLM's answers; returns the pages whose type changed."""
     from common import llm_answers
     from modules.llm_assist.encounter_stage import codability_of
     from modules.llm_assist.final_stage import page_type_change, page_type_groups
@@ -586,7 +584,7 @@ def apply_llm_page_types(chart_name: str, rows: dict[int, dict[str, Any]],
         if not values.get("page_type"):
             continue
         if values.get("blank_junk_flag") == "junk":
-            # The invoice check junked the page (2026-12-21, user): as Final's own junk pages.
+            # The invoice check junked the page: as Final's own junk pages.
             row.update(values)
             row["continuation_rule"] = "llm_page_type"
             changed += 1
@@ -621,8 +619,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             sequencing = get_sequencing_map(conn, chart_id)
             continuity = get_continuity_map(conn, chart_id)
             texts = page_texts(conn, chart_id, ctx.pages, quality)
-        # 2026-12-12 (user): Final reads only Extracted (the stage tables); every LLM answer goes to Final
-        # (LLM), imaging_final_llm (llm_final). Was: Extracted (LLM assist) replaced them (2026-12-05).
+        # : Final reads only Extracted (the stage tables); every LLM answer goes to Final
+        # (LLM), imaging_final_llm (llm_final). Was: Extracted (LLM assist) replaced them.
         llm_dos_pages: set[int] = set()
         llm_member_fields: dict[int, set[str]] = {}
         signatures = _signatures(provider_rows)
@@ -631,16 +629,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
         # Member name / DOB / member ID confidences from the extraction rows they came from.
         staged = extraction_staging.read(ctx.chart_name)
-        # 2026-11-02 (user): a page junked after page type / DOS / member ran on it (continuity's
+        # : a page junked after page type / DOS / member ran on it (continuity's
         # short page contained in a nearby page) shows what any blank / junk page shows:
         # none of those stages' values.
-        # 2026-11-14 (user, "for now"): the member and provider extraction stay on blank / junk
-        # pages (pass 1 and 2) -- kv_extract reads them -- so they are shown (was cleared
-        # 2026-11-02 / 2026-11-06). Page type, DOS and encounter type are still cleared.
+        # The member and provider extraction stay on blank / junk
+        # pages (pass 1 and 2) -- kv_extract reads them -- so they are shown. Page type, DOS and encounter type are still cleared.
+        # 2026-11-02 /). Page type, DOS and encounter type are still cleared.
         for pid, row in blank_junk.items():
             if (row or {}).get("blank_junk_flag") not in ("blank", "junk"):
                 continue
-            # 2026-12-03 (user): a Junk / Invoice page keeps its DOS, as any other page.
+            # : a Junk / Invoice page keeps its DOS, as any other page.
             invoice = row.get("blank_junk_flag") == "junk" and str(row.get("junk_subtype") or "") == "Invoice"
             for values in ((classification, encounters) if invoice else (classification, dos, encounters)):
                 values.pop(pid, None)
@@ -668,7 +666,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         )
         documents = _documents(ctx.pages, continuity, junk_pages)
         carried: dict[int, dict[str, Any]] = {}
-        # 2026-12-05 (user): a Progress Note document's DOS and encounter type come from its Note pages
+        # : a Progress Note document's DOS and encounter type come from its Note pages
         # (continuity's pn_section); its Additional pages take them.
         section_of = {pid: (continuity.get(pid) or {}).get("pn_section") for pid in own}
         for document_pages in documents.values():
@@ -694,7 +692,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         for packet in packets([[final_pages[pid] for pid in pages] for _, pages in sorted(documents.items())]):
             for p in packet:
                 type_document_of[p.page_id] = [q.page_id for q in packet]
-        # 2026-12-07 (user): continuity's page type and DOS do not reach past a Progress Note's
+        # : continuity's page type and DOS do not reach past a Progress Note's
         # main section -- an Additional page (after the note end) is decided on its own, and the
         # Note pages agree without it.
         additional = {pid for pid in own if section_of.get(pid) == "additional"}
@@ -710,7 +708,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
              for pages in documents.values() for pid in pages},
             short={page["id"] for page in ctx.pages if page["page_name"] in short_names},
             sections=continuity)
-        # 2026-12-05 (user): a Progress Note's Note pages and its Additional pages are read apart for
+        # : a Progress Note's Note pages and its Additional pages are read apart for
         # the document's credentials (an attachment's nurse line does not change the note).
         section_pages: dict[int, list[int]] = {}
         for pages in documents.values():
@@ -735,13 +733,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 [final_pages[pid] for pid in type_document_of.get(page_id, [])] or None,
             )
             if kind.get("decided_by") == INVOICE_DECIDED_BY:
-                # 2026-11-05 (user): an invoice blank / junk kept stays Invoice / Invoice Page.
+                # : an invoice blank / junk kept stays Invoice / Invoice Page.
                 verdict = replace(verdict, page_type=INVOICE_PAGE_TYPE, page_subtype=INVOICE_PAGE_SUBTYPE,
                                   codability="Non-Codable", source="page", continuation_rule="invoice_page",
                                   needs_review=False)
             signature_log = kind.get("decided_by") == SIGNATURE_LOG_DECIDED_BY
             if signature_log:
-                # 2026-11-28 (user): a filled Signature Log stays Signature Page / Signature Log in any
+                # : a filled Signature Log stays Signature Page / Signature Log in any
                 # document, Non-Codable, with no specialty.
                 verdict = replace(verdict, page_type=SIGNATURE_LOG_PAGE_TYPE, page_subtype=SIGNATURE_LOG_PAGE_SUBTYPE,
                                   codability="Non-Codable", source="page", continuation_rule="signature_log",
@@ -750,22 +748,22 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # the page belongs to one, else its own.
             document = carried.get(page_id)
             # A stand-alone non-visit document (dos_default): each page its own date, or none
-            # (2026-12-01, user; was 2222-02-22).
+            # .
             dates = own[page_id] if not document or document.get("dos_default") else document
-            # 2026-12-03 (user): an Invoice page keeps its own date (Key/Value Extract's selected one); 2026-12-21
-            # (user: "Invoice pages have no continue logic"): its own or none, never its document's.
+            # : an Invoice page keeps its own date (Key/Value Extract's selected one)
+            # : its own or none, never its document's.
             if kind.get("decided_by") == INVOICE_DECIDED_BY or str(kind.get("page_type") or "") == "Invoice":
                 dates = own[page_id]
             dos_origin = "document" if dates is document else "page"
             with_specialty = has_specialty(verdict.page_type, verdict.page_subtype) and not signature_log
-            # 2026-11-01 (user): a Codable page is Non-Codable when every provider credential
-            # in its *document* is a non-codable one (RN, LPN, MA, PharmD ...): one nurse's
+            # : a Codable page is Non-Codable when every provider credential
+            # in its *document* is a non-codable one (RN, LPN, MA, PharmD...): one nurse's
             # line on a page of a physician's note does not change that page.
             codability = verdict.codability
             downgraded = codability == "Codable" and only_non_codable(
                 _document_signature(section_pages.get(page_id) or document_of.get(page_id) or [page_id], signatures)
             ) is not None
-            # 2026-12-13 (user: "Progress Note codable irrespective of encounter and sign for now"): a Progress
+            # : a Progress
             # Note page is Codable -- no credential downgrade (signed_codable_progress_note in page_final_rules.json).
             progress_note = path_of(verdict.page_type, verdict.page_subtype)[0] == "Progress Note"
             if progress_note and _progress_note_always_codable():
@@ -773,12 +771,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             if downgraded:
                 codability = "Non-Codable"
                 non_codable_pages += 1
-            # 2026-11-19 (user): a Blank / Junk page is Non-Codable (its confidence below is the
+            # : a Blank / Junk page is Non-Codable (its confidence below is the
             # Blank / Junk verdict's).
             blank_or_junk = flag in ("blank", "junk")
             if blank_or_junk:
                 codability = "Non-Codable"
-            # 2026-12-12 (user): Final's readability is the rules'; the LLM's goes to Final (LLM).
+            # : Final's readability is the rules'; the LLM's goes to Final (LLM).
             readable: dict[str, Any] = {}
             row = {
                 "member_name": member.get("extracted_name") or None,
@@ -787,16 +785,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 "printed_or_handwritten": q.get("printed_or_handwritten"),
                 "handwritten_area_pct": _number(q.get("handwritten_area_pct")),
                 "is_visible": q.get("is_visible"),
-                # 2026-11-28 (user): Yes / No; NULL on a page routed before it (shown as visibility).
+                # : Yes / No; NULL on a page routed before it (shown as visibility).
                 # R0 -- a Blank page is Not Applicable (NULL, rule R0, the Blank verdict's confidence);
-                # 2026-11-29 (user): every Blank page, whether or not stage 5 measured it.
+                # : every Blank page, whether or not stage 5 measured it.
                 "is_readable": None if flag == "blank" else readable.get("is_readable", q.get("is_readable")),
                 "readability_confidence": (
                     _number((blank_junk.get(page_id) or {}).get("confidence"))
                     if flag == "blank" else _number(readable.get("confidence", q.get("readability_confidence")))),
                 "readability_rule": "R0" if flag == "blank" else ("LLM" if readable else q.get("readability_rule")),
                 "quality_tag": q.get("quality_tag"),
-                # 2026-12-23 (user: "Blank image as 90 degrees"): a Blank page has nothing to turn -- 0 degrees, level.
+                # : a Blank page has nothing to turn -- 0 degrees, level.
                 "orientation_angle": 0.0 if flag == "blank" else _number(q.get("orientation_angle")),
                 "tilt_angle": 0.0 if flag == "blank" else _number(q.get("tilt_angle")),
                 "mirrored": False if flag == "blank" else q.get("mirrored"),
@@ -831,7 +829,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 "duplicate_of_page_id": None,
                 # The page's own, like the sub-type; not carried across the document.
                 # Unknown on a classified page the axes gave no specialty.
-                # 2026-12-13 (user: "continue logic shouldn't change speciality"): the page's own specialty
+                # : the page's own specialty
                 # (no longer its encounter's first page's), a type with a fixed one taking it (type_specialty).
                 "specialty": (
                     fixed_specialty(verdict.page_subtype, verdict.page_type)
@@ -876,7 +874,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 blank_junk=blank_junk,
                 quality=quality,
             )
-            # 2026-12-04 (user): the Final DOS is the page's own (Extracted) DOS; a weak selected
+            # : the Final DOS is the page's own (Extracted) DOS; a weak selected
             # Key/Value Extract date on a continuation page is none; the document's carried date
             # only cuts the confidence where it differs (final_dos.py).
             staged_page = staged.page(page["page_name"]) if staged is not None else None
@@ -884,7 +882,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # document's date: Final keeps it and its confidence (no weak-continuation or
             # carried-date cut on top).
             by_llm = page_id in llm_dos_pages
-            # 2026-12-07 (user; 10 days since 2026-12-12): a middle page's date more than 10 days from
+            # : a middle page's date more than 10 days from
             # its encounter's first page's DOS (when the first page has one) is Not Found, and one
             # within 10 days but different loses confidence -- unless its DOS was flagged for
             # LLM assist (answered, rejected or dropped; not "extracted"). An Additional page (after a
@@ -892,7 +890,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             flagged_llm = by_llm or (dos.get(page_id) or {}).get("llm_method") not in (None, "", "extracted")
             is_additional = page_id in additional
             in_doc = document_of.get(page_id) or []
-            # 2026-12-23 (user): nor an Invoice page -- its own date, never measured against the document's first page.
+            # : nor an Invoice page -- its own date, never measured against the document's first page.
             invoice_page = kind.get("decided_by") == INVOICE_DECIDED_BY or str(kind.get("page_type") or "") == "Invoice" \
                 or str(verdict.page_subtype or "") == INVOICE_PAGE_SUBTYPE
             first_from = (own[in_doc[0]]["dos_from"] if in_doc and in_doc[0] != page_id
@@ -902,7 +900,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 _number((dos.get(page_id) or {}).get("confidence")),
                 carried_from=None if by_llm or is_additional else dates["dos_from"],
                 carried_to=None if by_llm or is_additional else dates["dos_to"],
-                # 2026-12-23 (user: "continuity logic ruining my DOS/invoice date"): an Invoice page takes none of the
+                # : an Invoice page takes none of the
                 # document-position rules (weak continuation, middle page): its own Extracted DOS.
                 position=None if is_additional or invoice_page else (continuity.get(page_id) or {}).get("position"),
                 kv=selected_kv_dos(staged_page.rows("dos")) if staged_page is not None and not by_llm else None,
@@ -912,7 +910,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             row["dos_from"], row["dos_to"] = dos_from, dos_to
             row["dos_source"] = "page" if dos_from else None
             if dos_confidence is not None:
-                # Every Final confidence is at least the floor (0.30 since 2026-12-04, user).
+                # Every Final confidence is at least the floor.
                 row["confidences"]["dos"] = conf.at_least_floor(dos_confidence)
             if dos_rule != "extracted":
                 logger.debug("final dos %s page %s: %s", ctx.chart_name, page["page_name"], dos_rule)
@@ -920,7 +918,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 row["confidences"]["codability"] = row["confidences"]["blank_junk"]
             rows[page_id] = row
 
-        # 2026-12-14 (user): a Diagnostic Study page with no DOS takes the study's date before it (final_dos.py 7).
+        # : a Diagnostic Study page with no DOS takes the study's date before it (final_dos.py 7).
         from modules.imaging_final.final_dos import carry_diagnostic_study
 
         study_dates = carry_diagnostic_study(
@@ -928,7 +926,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         if study_dates:
             logger.info("diagnostic study dates carried: %d", study_dates)
 
-        # 2026-12-09 (user): a Lab Report page right after an unsigned Progress Note page with the same
+        # : a Lab Report page right after an unsigned Progress Note page with the same
         # note title (and no other DOS) is Progress Note / Lab and Imaging Results (lab_in_note.py).
         from modules.imaging_final import lab_in_note
 
@@ -937,7 +935,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         if in_note:
             logger.info("lab pages kept in their note: %d", in_note)
 
-        # 2026-12-05 (user): the first Demographics page alone is Codable, a visual EKG is
+        # : the first Demographics page alone is Codable, a visual EKG is
         # Non-Codable, and a Non-Codable page has no provider signature in Final.
         from modules.imaging_final import chart_codability
 
@@ -947,12 +945,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         if any(codability_counts.values()):
             logger.info("chart codability: %s", codability_counts)
 
-        # 2026-12-05 (user): a mid-page signature is dropped; one signature per encounter (the end --
+        # : a mid-page signature is dropped; one signature per encounter (the end --
         # a Progress Note's note-end page -- else the first page, else none); the note-end page is
         # the Progress Note's Signature page (encounter_signature.py).
         from modules.imaging_final import encounter_signature
 
-        # 2026-12-09 (user: "provider signature is still valid"): on a page where a new note starts
+        # : on a page where a new note starts
         # partway down, the signature above the start ends the earlier note -- not a mid-page one.
         from modules.continuity import note_start
 
@@ -961,11 +959,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         if any(signature_counts.values()):
             logger.info("encounter signature: %s", signature_counts)
 
-        # 2026-12-12 (user; overhaul doc stage 7): a Progress Note page's sub-type is its dominant
-        # recognised section header's L2 (pn_subtype.apply_dominant; replaces the 2026-12-07 rule).
+        # : a Progress Note page's sub-type is its dominant
+        # recognised section header's L2.
         from modules.imaging_final import pn_subtype
 
-        # An Additional page carries no section from the page before it (2026-12-07): alone.
+        # An Additional page carries no section from the page before it: alone.
         subtype_documents = {**{doc: [pid for pid in pages if pid not in additional] for doc, pages in documents.items()},
                              **{("additional", pid): [pid] for pid in additional}}
         subtype_counts = pn_subtype.apply_dominant(rows, subtype_documents, _page_layouts(ctx.chart_name, ctx.pages))
@@ -981,7 +979,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 continue
             take_original(row, rows[original], original)
 
-        # A "Copy of N" page (2026-11-11): a Main page; the values it has none of (a copy the
+        # A "Copy of N" page: a Main page; the values it has none of (a copy the
         # date-of-service block stopped was skipped by the stages after blank / junk) are its
         # original's.
         for page_id, row in rows.items():
@@ -996,21 +994,21 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # Not a duplicate: the page-type row's duplicate_flag was written before the check.
             row["is_duplicate"] = False
 
-        # 2026-12-15 (user: "a short page non junked the page type - same as last page in Final"): a short page kept
+        # : a short page kept
         # Main takes the previous Main page's Final type, sub-type and codability (an Invoice / Signature Log page
         # keeps its own; a Signature sub-type is not carried).
         carried_short = carry_short_pages(rows, ctx.pages, short_pages(ctx.chart_name), classification)
         if carried_short:
             logger.info("short pages typed as the page before: %d", carried_short)
 
-        # 2026-12-20 (user: "build it"; LLM design 2026-12-19 "page type LLM into Final"): the page type LLM's answer
+        # : the page type LLM's answer
         # (llm_page_type) is Final's, placed in its encounter as Final (LLM) places it; a page whose multi-page
         # document has one type keeps it. The rules below (a Progress Note stays one) still have the last word.
         llm_typed = apply_llm_page_types(ctx.chart_name, rows, continuity)
         if llm_typed:
             logger.info("page type from the LLM: %d", llm_typed)
 
-        # 2026-12-16 (user: "Progress Note in Extracted can't become Demographics.. it will retain"): the last word on
+        # : the last word on
         # the type -- a page Extracted as Progress Note keeps it whatever a step above turned it into.
         from modules.page_classify.arbitration import (
             _CATEGORY_OF_TAG, CODABILITY_OF, consent_must_stay, final_tag, progress_note_must_stay,
@@ -1027,14 +1025,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                            page_type_source="page", continuation_rule="progress_note_kept")
             elif consent_must_stay(kind.get("page_type"), kind.get("page_subtype"),
                                    row.get("page_type"), row.get("page_subtype")):
-                # 2026-12-16 (user): only Extracted Clinical Summary / Forms / Administrative / Others may become Demographics in Final.
+                # : only Extracted Clinical Summary / Forms / Administrative / Others may become Demographics in Final.
                 tag = final_tag(kind.get("page_type"), kind.get("page_subtype"))
                 kept = CODABILITY_OF.get(_CATEGORY_OF_TAG.get(tag or "", "")) or row.get("codability")
                 row.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"), codability=kept,
                            classification_category=CATEGORY.get(kept) if kept else row.get("classification_category"),
                            page_type_source="page", continuation_rule="kept_not_demographics")
 
-        # 2026-12-09 (user): the last word -- no Non-Codable page keeps a provider signature, whatever
+        # : the last word -- no Non-Codable page keeps a provider signature, whatever
         # the duplicate / copy / sub-type steps above did.
         late = chart_codability.clear_non_codable_signatures(rows)
         if late:
@@ -1043,12 +1041,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         if flipped:
             logger.info("codability turned round by Final (confidence flipped): %d", flipped)
 
-        # Below the review line anywhere: the page needs review (2026-10-25, user).
+        # Below the review line anywhere: the page needs review.
         short = short_pages(ctx.chart_name)
         names_by_id = {page["id"]: page["page_name"] for page in ctx.pages}
         for page_id, row in rows.items():
             row["review_fields"] = review_fields(row.get("confidences") or {})
-            # 2026-12-02 (user): a short page is never High: "short_page" caps the page confidence
+            # : a short page is never High: "short_page" caps the page confidence
             # at Medium in review-ui.
             if names_by_id.get(page_id) in short:
                 row["review_fields"] = sorted({*row["review_fields"], SHORT_PAGE})
@@ -1075,7 +1073,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 )
 
         path = write_csv(imaging_csv(ctx.chart_name, "final"), FINAL_COLS, csv_rows)
-        # Chart quality from Final; the member decision runs last, on Final (LLM) (2026-12-12, user:
+        # Chart quality from Final; the member decision runs last, on Final (LLM).
         # modules/member/decision_stage.py).
         quality_share = chart_quality_from_final(chart_id, rows, ctx.pages, quality)
         member_decision = None

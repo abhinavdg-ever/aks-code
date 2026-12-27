@@ -12,7 +12,7 @@ from app.services import backend
 
 logger = logging.getLogger("review_ui.ground_truth")
 
-# "skipped": no Skipped answer any more (2026-11-14, user); an old one is an empty cell.
+# "skipped": no Skipped answer any more; an old one is an empty cell.
 _EMPTY = {"", "na", "n/a", "not found", "not available", "skipped"}
 
 # Which ground truth the screens show: the latest value, whoever wrote it, or
@@ -44,9 +44,9 @@ def clean_label(value: str | None) -> str | None:
 
 def yes_no_label(value: str | None) -> str | None:
     """Member name, DOB, member id, and provider signature are only Yes or No, or
-    Skipped (the pipeline rightly skipped the page; 2026-10-26, user)."""
+    Skipped."""
     raw = (value or "").strip().casefold()
-    # Not Found (nothing on the page) is its own answer, not No and not empty (2026-10-28).
+    # Not Found (nothing on the page) is its own answer, not No and not empty.
     if raw == "not found":
         return "Not Found"
     text = clean_label(value)
@@ -64,21 +64,21 @@ def yes_no_label(value: str | None) -> str | None:
 
 def member_label(value: str | None) -> str | None:
     """Member name, DOB and member id: Yes / No / Not Found. Skipped and an empty cell
-    (blank, NA, NULL) are stored as Not Found (2026-11-14, user); Provider Signature keeps
+    (blank, NA, NULL) are stored as Not Found; Provider Signature keeps
     Skipped (``yes_no_label``)."""
     label = yes_no_label(value)
     return "Not Found" if label in (None, "Skipped") else label
 
 
 def invoice_label(value: str | None, page_type: str | None) -> str | None:
-    """Is Invoice; Page Type Invoice makes it Yes (2026-11-14, user)."""
+    """Is Invoice; Page Type Invoice makes it Yes."""
     if re.match(r"\s*invoice\b", page_type or "", re.IGNORECASE):
         return "Yes"
     return clean_label(value)
 
 
 def signature_label(value: str | None) -> str | None:
-    """Provider Signature: Yes / No; Skipped is No (2026-11-14, user: no Skipped option)."""
+    """Provider Signature: Yes / No; Skipped is No."""
     if (value or "").strip().casefold() == "skipped":
         return "No"
     return yes_no_label(value)
@@ -88,7 +88,7 @@ _SIGNER_NUMBER = re.compile(r"(?:^|(?<=\s))\d+\.\s+")
 
 
 def credentials_label(value: str | None) -> str:
-    """Provider Credentials: the credentials, or Not Found (2026-11-14, user). Blank, NA,
+    """Provider Credentials: the credentials, or Not Found. Blank, NA,
     NULL and Skipped are stored as Not Found. Several signers' numbered lines ("1. MD" /
     "2. NP", as the pipeline shows them) are stored as one list: "MD, NP"; a Not Found line
     is dropped and a repeat is kept once."""
@@ -110,7 +110,7 @@ def signer_list(value: str | None) -> str | None:
 
 
 def no_skip_label(value: str | None) -> str | None:
-    """Provider name / credentials: a value, or empty; Skipped is empty (2026-11-14, user)."""
+    """Provider name / credentials: a value, or empty; Skipped is empty."""
     text = clean_label(value)
     return None if text is not None and text.casefold() == "skipped" else text
 
@@ -140,7 +140,7 @@ def charts_with_ground_truth() -> set[str]:
 
 
 def ground_truth_page_counts() -> dict[str, int]:
-    """Pages with a ground-truth value, per chart (2026-12-16: the chart list's validation status)."""
+    """Pages with a ground-truth value, per chart."""
     try:
         counter = getattr(backend.cosmos(), "ground_truth_page_counts", None)
         return counter() if counter else {}
@@ -294,7 +294,7 @@ def save_page_sequences(
     for page in pages:
         if page.pageNumber < 1:
             raise ValueError("invalid page number")
-        # 2026-12-18 (user: "no hard stopping user in any case"): any value is saved; the screen warns when it is
+        # : any value is saved; the screen warns when it is
         # not a whole number or J1, J2 … (it is then not scored).
     sequences = [(page.pageNumber, clean_label(page.sourcePageId), clean_label(page.pageSequence)) for page in pages]
     backend.cosmos().save_page_sequences(chart, sequences, user_id)

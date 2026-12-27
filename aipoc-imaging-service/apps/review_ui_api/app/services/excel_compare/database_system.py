@@ -8,11 +8,11 @@ codability and page type. A page with no date is left blank, not given
 the 2222-02-02 default Download Results ships. Page Type and Page Subtype
 are the page classifier's, split back out of its ``Type (Sub-type)``
 display. The Extracted value rides beside the Final one (``Extracted Value: <field>``)
-and a ground truth matching either is a match, as on the Accuracy tab (2026-10-29).
+and a ground truth matching either is a match, as on the Accuracy tab.
 
-Values read as Page Details shows them (2026-10-29, user): a blank / junk page's member
+Values read as Page Details shows them: a blank / junk page's member
 and DOS fields are Skipped, a value the stage did not find is Not Found, and a non-visit
-page's Final DOS is its own date, or Not Found (2026-12-01, user; was "2222-02-22 (E: <its own date>)").
+page's Final DOS is its own date, or Not Found.
 """
 
 from __future__ import annotations
@@ -25,9 +25,9 @@ from app.core.schemas import ImagingDocumentResponse, ImagingPageResult
 
 from .field_comparator import ALTERNATE_FIELDS, ALTERNATE_PREFIX, CONFIDENCE_PREFIX
 
-# Manual Review column -> the Final confidence it shows in brackets (2026-11-25, user). Read as
+# Manual Review column -> the Final confidence it shows in brackets. Read as
 # the chart view reads them: Page Type / Codability through the calibration curve, a Discharge
-# Summary's Codability at most 49%, a member field not found 90% on a scored page (80% before 2026-12-01).
+# Summary's Codability at most 49%, a member field not found 90% on a scored page.
 CONFIDENCE_KEYS = {
     "Extracted Name": "member_name",
     "Extracted DOB": "member_dob",
@@ -92,7 +92,7 @@ def _shown(value: object, skipped: bool) -> str:
 
 def _final_date(final: str, own: str) -> str:
     """A non-visit page's Final DOS as Page Details shows it: its own date, else nothing (Not
-    Found) -- no 2222-02-22 (2026-12-01, user; older runs still store it)."""
+    Found) -- no 2222-02-22."""
     if final.startswith(NON_VISIT_DATE):
         return own if own and not own.startswith(NON_VISIT_DATE) else ""
     return final
@@ -100,7 +100,7 @@ def _final_date(final: str, own: str) -> str:
 
 def _is_skipped(page: ImagingPageResult) -> bool:
     """A blank / junk page, not a duplicate (a duplicate shows its original's values), nor an
-    Invoice page (2026-12-02, user: read as any other page)."""
+    Invoice page."""
     if _text(page.finalPageType or page.pageType).lower().startswith("invoice"):
         return False
     return page.isDuplicate is not True and _text(page.blankOrJunk).lower().startswith("y")
@@ -111,7 +111,7 @@ def _yes_no(value: bool | None) -> str:
 
 
 def _duplicate(page: ImagingPageResult) -> str:
-    """Yes / No; not run stays blank. A "Copy of N" page (2026-11-11, user) stays in the chart
+    """Yes / No; not run stays blank. A "Copy of N" page stays in the chart
     as a normal page: a No."""
     if page.isDuplicate:
         return "Yes"
@@ -119,7 +119,7 @@ def _duplicate(page: ImagingPageResult) -> str:
 
 
 def _blank_or_junk(value: str | None) -> str:
-    """"Yes (Blank)" / "Yes (Junk)" / "No" (a duplicate too, 2026-10-29) -> Yes / No; not run stays blank."""
+    """"Yes (Blank)" / "Yes (Junk)" / "No" -> Yes / No; not run stays blank."""
     text = _text(value)
     if not text:
         return ""
@@ -175,7 +175,7 @@ def system_csv(docs: Iterable[tuple[str, ImagingDocumentResponse]], calibration:
             dos_to = _final_date(_date(page.finalDosTo) or _date(page.finalDosFrom), own_to) or own_to
             page_type, page_subtype = _page_type(page.finalPageType or page.pageType)
             own_type, own_subtype = _page_type(page.pageType)
-            # 2026-11-29 (user): a duplicate shows its original's type (imaging_overlays copies it).
+            # : a duplicate shows its original's type (imaging_overlays copies it).
             writer.writerow(
                 {
                     "PDF ID": chart_name,

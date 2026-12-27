@@ -131,8 +131,8 @@ def resolved_blob_account_url(settings: Settings | None = None) -> str:
 
 # The same names core-pipeline takes for AZURE_STORAGE_AUTH.
 _MANAGED_IDENTITY_MODES = {"managed_identity", "managed-identity", "mi", "msi"}
-# An Entra app's client secret, used only when asked for by name (2026-10-27): core-pipeline
-# never uses one, and a stale AZURE_CLIENT_SECRET copied into .env broke every image.
+# An Entra app's client secret, used only when asked for by name: core-pipeline
+# never uses one, and a stale AZURE_CLIENT_SECRET copied into.env broke every image.
 _CLIENT_SECRET_MODES = {"client_secret", "client-secret", "service_principal", "sp"}
 # A client secret's ID is a GUID; its Value is not. The ID is a common paste mistake and
 # Entra rejects it: "secret should be a Microsoft Entra application's client secret".
@@ -184,7 +184,7 @@ def _pooled_session():
 
 # Page images in one GET (up to 64 MB) rather than 4 MB chunks, with the SDK's own retries
 # on a dropped connection and room for a slow read: a broken chunked read surfaced as
-# "Unable to stream download" (2026-10-27).
+# "Unable to stream download".
 _CLIENT_KWARGS = {
     "max_single_get_size": 64 * 1024 * 1024,
     "max_chunk_get_size": 8 * 1024 * 1024,

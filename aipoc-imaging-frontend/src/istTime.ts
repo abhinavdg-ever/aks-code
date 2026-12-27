@@ -1,4 +1,4 @@
-/** Every time the UI shows is IST (2026-10-28, user). The server runs on GMT: a timestamp
+/** Every time the UI shows is IST. The server runs on GMT: a timestamp
  * it sends without a zone ("2026-10-28T09:15:00") is GMT, not the browser's local time. */
 
 const HAS_ZONE = /(?:Z|[+-]\d{2}:?\d{2})$/i;

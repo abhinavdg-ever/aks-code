@@ -1,15 +1,15 @@
-"""Docling's first and last row against Tesseract's (2026-11-19, user).
+"""Docling's first and last row against Tesseract's.
 
 Docling sometimes drops a page's top (or bottom) row, or runs its words together
 ("Webb, PaulDate of Birth:"). Tesseract reads that row as one line. Per edge:
 
-  match           the row is in Docling as Tesseract has it (or 80%+ of its words are there:
+  match the row is in Docling as Tesseract has it (or 80%+ of its words are there:
                   a letter read differently is not a missing row)
-  spacing_fixed   the row is in Docling letter for letter but split or run together
+  spacing_fixed the row is in Docling letter for letter but split or run together
                   differently: Docling's span is replaced by Tesseract's line
-  missing         the row is not in Docling: the routing caps the match rate under 90%,
+  missing the row is not in Docling: the routing caps the match rate under 90%,
                   so the page is Medium and goes to Doc Intel (modules/ocr/routing.py)
-  skipped         Tesseract's row has under 3 words: nothing to compare
+  skipped Tesseract's row has under 3 words: nothing to compare
 
 Only on pages whose Tesseract text is trusted (printed, not low quality). No text is logged.
 """
@@ -98,7 +98,7 @@ def edge_missing(status: Optional[dict[str, str]]) -> bool:
 
 
 def lines_match(status: Optional[dict[str, str]]) -> bool:
-    """The first and last lines agree (2026-12-06, user; the Azure rule): neither edge is missing.
+    """The first and last lines agree: neither edge is missing.
     An edge with nothing to compare (skipped), or a page never checked, does not count against it."""
     return not edge_missing(status)
 
@@ -106,7 +106,7 @@ def lines_match(status: Optional[dict[str, str]]) -> bool:
 def spacing_fix(docling: str, tesseract: str) -> tuple[str, int]:
     """Docling's text with every line that differs from a Tesseract line ONLY in spacing (the same
     letters and digits in the same order, split or run together differently: "PaulDate of Birth")
-    replaced by Tesseract's line (2026-12-06, user; Overview stage 3). Lines that differ in any
+    replaced by Tesseract's line. Lines that differ in any
     letter are left alone. Returns (text, lines fixed)."""
     by_compact: dict[str, str] = {}
     for line in (tesseract or "").splitlines():

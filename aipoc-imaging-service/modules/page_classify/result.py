@@ -158,8 +158,7 @@ def decision_confidence(kind: dict[str, Any]) -> Optional[float]:
 
 
 def names_of(kind: dict[str, Any]) -> tuple[str, ...]:
-    """Every name of a classified page, most specific first: L3, L2, L1 (and the canon page
-    type of rows written before 2026-11-22). Lists downstream (encounter tier 1, default-DOS types,
+    """Every name of a classified page, most specific first: L3, L2, L1. Lists downstream (encounter tier 1, default-DOS types,
     inside-note rules) match against these. A row without axes gives its
     page_subtype and page_type."""
     a = stored(kind)

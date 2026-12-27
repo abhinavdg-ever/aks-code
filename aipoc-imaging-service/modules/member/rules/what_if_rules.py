@@ -11,7 +11,7 @@ REJECT = "Reject"
 
 SPLIT = "Split"
 
-# The client's Member Verification workbook (2026-11-29, user; replaces the 2026-10-28 x2 buffer):
+# The client's Member Verification workbook:
 # wrong-member pages are tolerated up to 5 pages in a chart of 50 or more pages, or 10% of the pages
 # (rounded up) in a smaller chart; one page more rejects. Only pages naming another person count.
 MAX_WRONG_PAGES = 5
@@ -64,7 +64,7 @@ def apply_what_if(page_statuses: list[str], total_pages: int,
         return REJECT
     total = total_pages if total_pages > 0 else len(page_statuses)
     if PAGE_VERIFIED not in page_statuses:
-        return REJECT  # 2026-11-29 (user): no information for the requested member
+        return REJECT  # : no information for the requested member
     wrong = count_wrong_member(page_statuses)
     if wrong < reject_threshold(total):
         return ACCEPT

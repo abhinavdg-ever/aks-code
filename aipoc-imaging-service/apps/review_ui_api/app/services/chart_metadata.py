@@ -100,7 +100,7 @@ def chart_facts(chart: str, *,
                 metadata_dir: Path | None = None) -> dict[str, Optional[str]]:
     """One chart's cluster (chart_list.chart_cluster) and Scope / Source / Measure / Retrieval
     (its first manifest_member_list row with any, the metadata CSVs filling gaps), for the
-    chart's Analysis card (2026-11-19, user). Missing values are left out."""
+    chart's Analysis card. Missing values are left out."""
     out: dict[str, Optional[str]] = {}
     # The cluster comes with the chart's own document (CosmosFolderRepository.get_folder).
     out.update(cosmos_chart_metadata().get(chart) or {})

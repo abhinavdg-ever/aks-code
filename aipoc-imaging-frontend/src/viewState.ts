@@ -33,7 +33,7 @@ function scrollParent(node: HTMLElement | null): HTMLElement {
   return (document.scrollingElement as HTMLElement) ?? document.documentElement;
 }
 
-/** Back from a chart lands where the reader was scrolled, not at the top (2026-11-16, user):
+/** Back from a chart lands where the reader was scrolled, not at the top:
  * the list's scroll position is kept for this tab and put back once ``ready`` (its rows are
  * on screen). Attach the returned ref to the list page's root element. */
 export function useScrollRestore(key: string, ready: boolean): (node: HTMLElement | null) => void {

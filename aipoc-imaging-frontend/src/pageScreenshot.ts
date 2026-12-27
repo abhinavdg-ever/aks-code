@@ -1,6 +1,6 @@
 import { formatIst } from "./istTime";
 
-/** Full View screenshot (2026-12-08, user): the part of the page on screen, at the image's own
+/** Full View screenshot: the part of the page on screen, at the image's own
  * resolution, and a downloaded PNG with the chart, page, time and a comment under it. */
 
 const MAX_SIDE = 4000;

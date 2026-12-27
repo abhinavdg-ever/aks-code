@@ -1,4 +1,4 @@
-"""The page as FULL LAYOUT TEXT for the LLM (2026-12-06, user; Overview stage 9): the whole page,
+"""The page as FULL LAYOUT TEXT for the LLM: the whole page,
 nothing cut, never flat text. One helper for every LLM question asked on text, the blank / junk
 neighbours included.
 

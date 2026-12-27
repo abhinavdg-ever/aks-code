@@ -1,6 +1,6 @@
 """The date-of-service block on duplicates, once continuity knows the documents.
 
-2026-11-11 (user: Duplicate_Logic.md, block 1). The blank / junk stage finds duplicates on their
+. The blank / junk stage finds duplicates on their
 text (``modules/blank_junk/dup_rules.py``); the documents and their Final DOS exist only here. A
 pair is never a duplicate when both are Progress Note pages and their documents have different
 dates of service (the document's Final DOS, not dates on the page). The copy has no page type of
@@ -16,7 +16,6 @@ A blocked duplicate is a Main page again: "Copy of N" when its text is a 100% ma
 ``DOS_NOTE`` and the duplicate reason they replaced, so the next continuity run checks the page
 again and restores it when the dates no longer differ.
 
-(Replaces the 2026-10-29 encounter-against-encounter re-check, removed 2026-11-11, user.)
 """
 from __future__ import annotations
 

@@ -1,15 +1,14 @@
-"""The continuity clue table (Brief 3 E2, 2026-11-22): every reviewed meeting point (page n -> n+1)
+"""The continuity clue table: every reviewed meeting point (page n -> n+1)
 with its label and the clues ``clues.py`` computes -- the same code the pipeline runs -- written
 for ``training/continuity/clue-model`` to train on. Labels are never edited here: the meeting
 points, ``doc_breaks``, ``unsure`` and ``split`` come from the reviewed documents
-(``Training/segmentation_training_data/continuity/document_pairs.csv``, split by chart, frozen, and since
-2026-12-07 every ``document_pairs_*.csv`` beside it: the photographed charts, ``document_pairs_photo.csv``),
-plus ``label_corrections.csv`` and the reviewer-added pairs of ``added_pairs.jsonl`` (2026-11-29).
+,
+plus ``label_corrections.csv`` and the reviewer-added pairs of ``added_pairs.jsonl``.
 
     python -m modules.continuity.ml.build_data \\
         --labels "<Training>/segmentation_training_data/continuity" \\
         --text "<Training>/processed/training_data.jsonl" \\
-        [--page-types <page_types.csv>] --out ../training/continuity/data
+        [--page-types <page_types.csv>] --out../training/continuity/data
 
 ``--page-types``: the pipeline's predicted page types per image (``leaf_eval predict``: L1, L2,
 specialty, top5_l1). Without it the reviewed L1 / L2 stand in (and the top-5 clues are NaN).
@@ -77,7 +76,7 @@ ADDED = "added_pairs.jsonl"
 
 
 def added_rows(labels: Path, scores: dict[str, float]) -> list[dict[str, Any]]:
-    """2026-11-29 (user): reviewer-added meeting points from production charts (``added_pairs.jsonl``
+    """: reviewer-added meeting points from production charts (``added_pairs.jsonl``
     beside the labels, the text model's format: pair_id, doc_breaks, unsure, split, group_n / _n1,
     tail_n = page n's end, head_n1 = page n+1's start). Their clues come from those two texts (page
     types: none; the neighbour clues NaN)."""
@@ -113,7 +112,7 @@ def text_scores(path: Optional[Path]) -> dict[str, float]:
 def build(labels: Path, text: Path, types_file: Optional[Path],
           scores_file: Optional[Path] = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     pairs = _read_csv(labels / "document_pairs.csv")
-    # 2026-12-07 (user): the photographed charts' labels sit beside the reviewed ones
+    # : the photographed charts' labels sit beside the reviewed ones
     # (document_pairs_photo.csv, written by training/continuity/photo_charts.py); same columns.
     extra = sorted(p for p in labels.glob("document_pairs_*.csv"))
     for path in extra:

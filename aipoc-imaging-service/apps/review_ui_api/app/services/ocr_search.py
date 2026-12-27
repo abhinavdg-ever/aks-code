@@ -21,7 +21,7 @@ from app.services.chart_run_batch import with_run_batch_default
 
 MIN_QUERY = 2
 # Pages per answer: the screen asks for the next ``offset`` as the reader scrolls
-# (2026-11-16, user: lazy loading, so a search can reach hundreds of charts / thousands of pages).
+# .
 MAX_PAGES = 200
 MAX_HEADERS = 2000
 SNIPPETS_PER_PAGE = 3

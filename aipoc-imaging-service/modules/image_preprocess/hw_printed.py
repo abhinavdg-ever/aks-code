@@ -84,7 +84,7 @@ STRONG_RATIO = 0.50  # at most 50%: dark ink (pen, print), not pencil or show-th
 BLANK_MAX_FRACTION = 1e-4  # a page number or a stray dot, not content
 BLANK_METHOD = "blank_page"
 FAINT_METHOD = "faint_marks_only"
-# The model did not score these pages (2026-11-14, CONFIDENCE_LOGIC.md section 12): a page
+# The model did not score these pages: a page
 # with no mark at all is a measured fact (confidence.measured, 1.0); faint marks only (pencil,
 # show-through) are a rule's guess (confidence.backup, 0.40).
 
@@ -163,10 +163,10 @@ class PageType:
     p_handwritten: float | None = None
     visibility: str | None = None
     handwritten_area_pct: float | None = None
-    # The page-tag model's probability for its visibility answer (2026-10-26).
+    # The page-tag model's probability for its visibility answer.
     visibility_confidence: float | None = None
     # The page-tag model's own probability for its type, before the handwritten-share rule
-    # (2026-11-14): the handwritten area's confidence.
+    # : the handwritten area's confidence.
     model_confidence: float | None = None
 
     def as_tuple(self) -> tuple[Any, float | None, str]:
@@ -183,9 +183,9 @@ class PageType:
 
 
 def label_for_document_type(document_type: str, handwritten_area_pct: float | None) -> str:
-    """printed_or_handwritten. 2026-11-14 (user): with the handwritten share measured, over 10%
+    """printed_or_handwritten.: with the handwritten share measured, over 10%
     is never Printed and under 10% never Handwritten: < 10% Printed, 10-25% Mixed, > 25%
-    Handwritten (2026-12-06, user: was 40%) (modules/ocr/routing.py). A form is Mixed from FILLED_FORM_AREA_PCT."""
+    Handwritten (modules/ocr/routing.py). A form is Mixed from FILLED_FORM_AREA_PCT."""
     from modules.ocr.routing import HW_HANDWRITTEN_ABOVE, HW_PRINTED_BELOW
 
     if document_type == "FORM":
@@ -647,7 +647,7 @@ def upgrade_printed_with_ink(
     if dispersed and (score >= INK_SCORE_THRESHOLD or tall >= INK_TALL_COMPONENT_MIN):
         from modules import confidence as conf
 
-        # The ink rule overrules the older model's Printed (2026-11-14, section 12.2: the
+        # The ink rule overrules the older model's Printed.
         # 2-class model's rule upgrade is a backup technique).
         return "Handwritten", conf.backup(), INK_METHOD
     return label, confidence, METHOD_NAME
@@ -747,7 +747,7 @@ def decide_tags(type_proba, vis_proba, area, bundle: ClassifierBundle) -> PageTy
     label = label_for_document_type(document_type, area_pct)
     model_confidence = round(confidence, 4)
     if share_rule_flipped(document_type, label):
-        # 2026-11-14 (user): the handwritten-share rule changed the model's type.
+        # : the handwritten-share rule changed the model's type.
         from modules import confidence as conf
 
         confidence = conf.flipped()

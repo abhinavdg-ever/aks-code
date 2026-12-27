@@ -84,7 +84,7 @@ def accept(text: str) -> str:
     cleaned = _normalize(text)
     if not cleaned or any(char.isspace() for char in cleaned):
         return ""
-    # 2026-11-05 (user): a letters-only prefix of 5 or more ('MEMBERID123456', 'PATIENT-00123')
+    # : a letters-only prefix of 5 or more ('MEMBERID123456', 'PATIENT-00123')
     # is not part of the ID; the rest must still be an ID.
     prefix = _LONG_ALPHA_PREFIX.match(cleaned)
     if prefix:
@@ -448,7 +448,7 @@ def select_per_key(rows: list[IdHit]) -> list[IdHit]:
 
 
 def one_per_value(rows: list[IdHit]) -> list[IdHit]:
-    """2026-11-03 (user): two keys that read the same ID ('Acct #' and 'Account No' both
+    """: two keys that read the same ID ('Acct #' and 'Account No' both
     23-4567) are one ID: only the best of them stays selected (header / footer first, then
     the higher score). Every row is kept; only ``selected`` changes."""
     best: dict[str, IdHit] = {}
@@ -527,7 +527,7 @@ def _not_a_member_id(row: IdHit) -> bool:
 
 def _state_key(row: IdHit, words: list[Word] | None) -> bool:
     """The key is a state printed after its city ('Coeur d Alene, ID 83814': Idaho, not a label)
-    and the value is that address's ZIP code. (Extraction drop 2026-12-11.)"""
+    and the value is that address's ZIP code."""
     hit = getattr(row, "key_hit", None)
     if hit is None or not words or not re.fullmatch(r"\d{5}(?:-\d{4})?", row.value):
         return False

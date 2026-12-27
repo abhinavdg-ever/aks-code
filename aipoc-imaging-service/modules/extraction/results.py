@@ -51,7 +51,7 @@ def _model_score(hit: Optional[dict[str, Any]]) -> Optional[float]:
 
 
 def _confidence(hit: Optional[dict[str, Any]]) -> Optional[float]:
-    """A row's confidence (2026-11-19, user; was the model_score alone, 2026-11-14): the
+    """A row's confidence: the
     row's rule ``score`` x the LightGBM ``model_score`` (``confidence.kv_row``). Model only:
     its p; rule score only: ``confidence.rules_find`` (0.60). None when neither scored it."""
     if not hit:
@@ -69,10 +69,9 @@ def _name_key(name: Optional[str]) -> frozenset[str]:
 
 
 def _named_confidence(named: dict[str, Any], provider_hits: Optional[list[dict[str, Any]]]) -> Optional[float]:
-    """Credentials (2026-11-14, user): the KV model never scores a credentials row. When
+    """Credentials: the KV model never scores a credentials row. When
     the credentials sit with a provider_name row for the same person, that row's model
-    probability (``_confidence``); otherwise found by the rules: ``confidence.rules_find`` (0.60,
-    2026-11-19, user)."""
+    probability (``_confidence``); otherwise found by the rules: ``confidence.rules_find``."""
     want = _name_key(split_name_credentials(_text(named, "provider_name"))[0])
     same = [
         item for item in _as_hits(provider_hits)
@@ -209,10 +208,10 @@ def _best(rows: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
 
 
 # The provider-signature rule a row was written by. 1 (or none): the provider name carries
-# its credentials, one provider. 2 (2026-10-18): bare name, provider_credentials and every
+# its credentials, one provider. 2: bare name, provider_credentials and every
 # accepted signer in signers. review-ui reads a row by its version.
 PROVIDER_VERSION = 2
-# Confidence = the signature row's (``_confidence``, 2026-11-14: its model_score); the page's
+# Confidence = the signature row's; the page's
 # is the lowest of its signers'. The 0.75 / 0.9 factors were dropped (section 12).
 # A row counts (electronic signature, provider name, credentials) when the rules accepted
 # it, or its score is above this.
@@ -261,7 +260,7 @@ def _signer(row: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
     return name, creds
 
 
-# provider_credentials values never used to derive a signer (2026-11-05, user).
+# provider_credentials values never used to derive a signer.
 IGNORED_DERIVED_CREDENTIALS = frozenset({"RN", "DO"})
 
 
@@ -269,10 +268,10 @@ def _ignored_credential(value: Optional[str]) -> bool:
     return re.sub(r"[^A-Za-z]", "", value or "").upper() in IGNORED_DERIVED_CREDENTIALS
 
 
-# 2026-12-02 (user): a signature towards the middle of the page's text -- its centre between
+# : a signature towards the middle of the page's text -- its centre between
 # SIGNATURE_MID_FROM and SIGNATURE_MID_UNTIL of the text's extent (the page's extracted rows, top to
-# bottom; the page height when there are none). 2026-12-05 (user): it is dropped in Final (marked
-# ``mid_page``); SIGNATURE_MID_FACTOR is no longer applied (was 90% of its value, 2026-12-03).
+# bottom; the page height when there are none).: it is dropped in Final (marked
+# ``mid_page``); SIGNATURE_MID_FACTOR is no longer applied.
 SIGNATURE_MID_FROM = 0.25
 SIGNATURE_MID_UNTIL = 0.75
 SIGNATURE_MID_FACTOR = 0.90
@@ -280,7 +279,7 @@ SIGNATURE_MID_FACTOR = 0.90
 
 def signature_in_place(row: Optional[dict[str, Any]], page_height: Any,
                        text_bounds: Optional[tuple[float, float]] = None) -> Optional[bool]:
-    """2026-12-02 (user): False when the signature sits towards the middle of the page's text, True
+    """: False when the signature sits towards the middle of the page's text, True
     when it is at its top or towards its end; None when it cannot be told (no box, no extent)."""
     box = (row or {}).get("box")
     if not isinstance(box, (list, tuple)) or len(box) < 4:
@@ -310,7 +309,7 @@ def signature_fields(
     ``hit`` is the page's electronic-signature rows; one counts when accepted or scored
     above COUNTS_ABOVE (0.7). Signature present = at least one signer was found (a name or
     credentials); a signature with neither is No. With **no counted signature**: Signature
-    No and no provider (2026-11-05, user: the provider is looked for only with a signature).
+    No and no provider.
     A ``provider_credentials`` row reading RN or DO is never used to fill a signer.
 
     Each accepted signature: name = its ``provider_name`` without credentials, credentials =
@@ -327,12 +326,12 @@ def signature_fields(
     ``signers`` lists them, the selected one first, then by score; the same person once.
     ``provider_name`` / ``provider_credentials`` are the first signer's.
 
-    Confidence (2026-11-14, user) is each signature row's own (``_confidence``: the KV
+    Confidence is each signature row's own (``_confidence``: the KV
     model_score, rules only -> backup, model vs rules -> flipped). Each signer carries its
     own; the page's is the lowest of them.
-    """
+"""
     rows = [row for row in _as_hits(hit) if _counts(row)]
-    # 2026-11-05 (user): a provider_credentials row reading RN or DO is never used to derive
+    # : a provider_credentials row reading RN or DO is never used to derive
     # a signer's name or credentials.
     credential_hits = [item for item in _as_hits(credential_hits) if not _ignored_credential(_text(item, "value"))]
     empty = {
@@ -343,7 +342,7 @@ def signature_fields(
         "provider_version": PROVIDER_VERSION,
     }
     if not rows:
-        # 2026-11-05 (user): no Electronic Signature -> Signature No and no provider: the
+        # : no Electronic Signature -> Signature No and no provider: the
         # provider name and credentials are looked for only with a signature.
         return empty
     primary = _best([row for row in rows if row.get("selected")]) or _best(rows)
@@ -356,7 +355,7 @@ def signature_fields(
     dropped_facility = False
     for row in ordered:
         name, creds = _signer(row)
-        # 2026-11-19 (user): a clinic / hospital / facility read as the name is no provider.
+        # : a clinic / hospital / facility read as the name is no provider.
         row_dropped = False
         if name and is_not_person(name):
             name, dropped_facility, row_dropped = None, True, True
@@ -399,7 +398,7 @@ def signature_fields(
             continue
         score = _confidence(row)
         if row_dropped and not name:
-            # 2026-11-19 (user): the signature stands, its provider reads Not Found, capped at 0.30.
+            # : the signature stands, its provider reads Not Found, capped at 0.30.
             score = conf.dropped(score)
         signers.append({
             "name": name, "credentials": creds,
@@ -411,13 +410,13 @@ def signature_fields(
         return {**empty, "signature_present": False}
     mid_page = signature_in_place(primary, page_height, text_bounds) is False
     if mid_page:
-        # 2026-12-05 (user): a signature in the middle of the page is dropped in Final (was 90% of its
-        # value, 2026-12-03). Extracted keeps what was read; each signer is marked ``mid_page`` and
+        # : a signature in the middle of the page is dropped in Final. Extracted keeps what was read; each signer is marked ``mid_page`` and
+        # imaging_final (encounter_signature.py) clears it.
         # imaging_final (encounter_signature.py) clears it.
         for signer in signers:
             signer["mid_page"] = True
     lead = signers[0]
-    # One signer: its confidence. Several: the mean of the listed signers (2026-11-19, user;
+    # One signer: its confidence. Several: the mean of the listed signers.
     # was the lowest).
     page_confidence = conf.mean(s["confidence"] for s in signers)
     return {

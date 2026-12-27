@@ -90,7 +90,7 @@ def playground_rerun(
     user: SignedInUser | None = Depends(current_user),
     repo: FolderRepository = Depends(get_repository),
 ) -> dict:
-    """Admins only (2026-11-19, user: History's Rerun): run charts again from where they were
+    """Admins only: run charts again from where they were
     read (chart_list blob_container / blob_path) into their own output folder. Charts sharing a
     source go in one batch-run; at most MAX_CHARTS charts."""
     chosen = _admin_target(settings, user, body.target)
@@ -139,7 +139,7 @@ def playground_tags(
     settings: Settings = Depends(get_settings),
     user: SignedInUser | None = Depends(current_user),
 ) -> dict:
-    """Admins only (2026-11-22, user): every tag and the charts carrying it, for the Tag Run."""
+    """Admins only: every tag and the charts carrying it, for the Tag Run."""
     if user is None:
         raise HTTPException(status_code=401, detail="Sign in again")
     if user.role != "admin":
@@ -150,7 +150,7 @@ def playground_tags(
     hidden = frozenset() if tag_archive.showing() else tag_archive.archived()
     for chart, tags in _tag_map(settings).items():
         if tag_archive.hides(tags, hidden):
-            continue  # 2026-12-16 (user): an archived tag's charts are hidden
+            continue  # : an archived tag's charts are hidden
         for tag in tags:
             key = next((k for k in by_tag if k.casefold() == tag.casefold()), tag)
             by_tag.setdefault(key, []).append(chart)
@@ -171,7 +171,7 @@ def playground_tag_run(
     settings: Settings = Depends(get_settings),
     user: SignedInUser | None = Depends(current_user),
 ) -> dict:
-    """Admins only (2026-11-22, user): run every chart carrying the tag(s), across runs and
+    """Admins only: run every chart carrying the tag(s), across runs and
     batches, through core-pipeline's batch-run-tag (each chart from its recorded Blob folder to
     its own Processed folder). At most MAX_CHARTS charts, as every Playground run."""
     chosen = _admin_target(settings, user, body.target)
@@ -232,7 +232,7 @@ def playground_clusters(
     settings: Settings = Depends(get_settings),
     user: SignedInUser | None = Depends(current_user),
 ) -> dict:
-    """Admins only (2026-12-09, user): every chart cluster and its charts, for the Cluster Run."""
+    """Admins only: every chart cluster and its charts, for the Cluster Run."""
     if user is None:
         raise HTTPException(status_code=401, detail="Sign in again")
     if user.role != "admin":
@@ -254,7 +254,7 @@ def playground_cluster_run(
     settings: Settings = Depends(get_settings),
     user: SignedInUser | None = Depends(current_user),
 ) -> dict:
-    """Admins only (2026-12-09, user: "like tag ... trigger all with cluster"): run every chart in the
+    """Admins only: run every chart in the
     cluster(s) through core-pipeline's batch-run-cluster (each chart from its recorded Blob folder to
     its own Processed folder). At most MAX_CHARTS charts, as every Playground run."""
     chosen = _admin_target(settings, user, body.target)

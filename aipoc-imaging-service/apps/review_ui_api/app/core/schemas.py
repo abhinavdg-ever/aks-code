@@ -22,16 +22,16 @@ class FolderSummary(BaseModel):
     ocr_processed: int = 0
     imaging_processed: int = 0
     ocr_status: OcrRunStatus = "QUEUED"
-    # 2026-12-26 (user): while the chart runs, its phase: "Stage 2/4 · Extraction" (folder_list.run_phase).
+    # : while the chart runs, its phase: "Stage 2/4 · Extraction" (folder_list.run_phase).
     run_phase: str | None = None
     last_updated_at: datetime | None = None
     run_id: str | None = None
     batch_id: str | None = None
     ground_truth_available: bool = False
-    # 2026-12-16 (user): pages with any ground truth (saved or Mark All Correct); the chart list's status
+    # : pages with any ground truth (saved or Mark All Correct); the chart list's status
     # is Validation Started (some pages) / Validation Added (all) / Review Completed (marked Reviewed).
     ground_truth_pages: int = 0
-    # 2026-11-25 (user): any qa_ground_truth row (a QA file loaded in Manual Review).
+    # : any qa_ground_truth row (a QA file loaded in Manual Review).
     qa_ground_truth_available: bool = False
     # Marked Reviewed in History (chart_review): its ground truth is frozen.
     reviewed: bool = False
@@ -45,11 +45,11 @@ class FolderSummary(BaseModel):
     source_name: str | None = None
     measure: str | None = None
     rr_method: str | None = None
-    # 2026-11-07 (user): the chart's tags (chart_list.tags, set by utilities/tag_chart.py).
+    # : the chart's tags (chart_list.tags, set by utilities/tag_chart.py).
     tags: list[str] = Field(default_factory=list)
-    # 2026-11-15 (user): chart_list.chart_cluster, written by chart-clustering --write-db.
+    # : chart_list.chart_cluster, written by chart-clustering --write-db.
     chart_cluster: str | None = None
-    # 2026-12-20 (user: "history mode also add spanish"): chart_list.language, for History's S badge and its Chart
+    # : chart_list.language, for History's S badge and its Chart
     # column's Remove Spanish toggle.
     language: str | None = None
 
@@ -105,7 +105,7 @@ class ImagingManifestDetails(BaseModel):
     member: str | None = None
     dob: str | None = None
     memberId: str | None = None
-    # 2026-11-01 (user): the chart's measure and service note, and the requested DOS
+    # : the chart's measure and service note, and the requested DOS
     # window read from the note (services/service_window.py) for the Service Date tab.
     measure: str | None = None
     serviceNote: str | None = None
@@ -131,7 +131,7 @@ class FolderDetail(BaseModel):
     last_updated_at: datetime | None = None
     run_id: str | None = None
     batch_id: str | None = None
-    # 2026-11-19 (user): the chart's facts for its Analysis card -- chart_list.chart_cluster and
+    # : the chart's facts for its Analysis card -- chart_list.chart_cluster and
     # the manifest's Scope / Source / Measure / Retrieval (chart_metadata.chart_facts).
     chart_cluster: str | None = None
     project_scope: str | None = None
@@ -192,22 +192,22 @@ class PageGroundTruth(BaseModel):
     # Yes / No. Older rows hold credentials here (before providerCredentials was saved).
     providerSignature: str | None = None
     providerCredentials: str | None = None
-    # Free text, any L2 / specialty (2026-10-27, user): page_subtype and provider_specialty
+    # Free text, any L2 / specialty: page_subtype and provider_specialty
     # (the client sheet's Provider Specialty column).
     pageSubtype: str | None = None
     specialty: str | None = None
-    # The page's encounter type (page_ground_truth.encounter_label, 2026-10-27), tilt and
+    # The page's encounter type, tilt and
     # quality (High / Medium / Low).
     encounterLabel: str | None = None
     tilt: str | None = None
     quality: str | None = None
-    # Mirrored (Yes / No), Type (Printed, Handwritten, ...) and Is Duplicate (Yes /
-    # Partial / No), 2026-10-27.
+    # Mirrored (Yes / No), Type (Printed, Handwritten,...) and Is Duplicate (Yes /
+    # Partial / No).
     mirrored: str | None = None
     printedOrHandwritten: str | None = None
     isDuplicate: str | None = None
     handwrittenPct: str | None = None
-    # 2026-12-06: Progress Note section: Note / Additional / Signature (the note-end page).
+    # : Progress Note section: Note / Additional / Signature (the note-end page).
     noteSection: str | None = None
     # The page's last manual save (page_ground_truth_entry): who, and when (UTC ISO; the
     # UI shows IST). Read only: a save ignores them.
@@ -296,13 +296,13 @@ class ChartGroundTruthUpdates(BaseModel):
     encounter: GroundTruthUpdate = GroundTruthUpdate()
     sequencing: GroundTruthUpdate = GroundTruthUpdate()
     member: GroundTruthUpdate = GroundTruthUpdate()
-    # What the chart's review still lacks, one line each (2026-10-29, user): the warning
+    # What the chart's review still lacks, one line each: the warning
     # before it is marked Reviewed. Empty when every tab has been filled in.
     missing: list[str] = []
 
 
 class ChartGroundTruth(BaseModel):
-    """The reviewer's chart-level ground truth: the member decision (2026-10-28)."""
+    """The reviewer's chart-level ground truth: the member decision."""
 
     memberDecision: str | None = None  # accept / reject
     memberDecisionReason: str | None = None
@@ -320,7 +320,7 @@ class ImagingPageResult(BaseModel):
     memberId: str | None = None
     memberConfidence: float | None = None
     # The member stage's page verdict (verified / wrong_member / not_verified) and the people
-    # the page names who are not the manifest member (2026-10-27).
+    # the page names who are not the manifest member.
     memberPageStatus: str | None = None
     memberOtherNames: list[str] | None = None
     handwrittenOrPrinted: str | None = None
@@ -333,30 +333,30 @@ class ImagingPageResult(BaseModel):
     orientationAngle: float | None = None
     tiltAngle: float | None = None
     mirrored: bool | None = None
-    # Stage 1's measured values' confidences (2026-10-26): orientation, mirrored, tilt,
+    # Stage 1's measured values' confidences: orientation, mirrored, tilt,
     # visibility, handwritten_area (ocr_quality_results.quality_detail.confidences).
     measuredConfidences: dict[str, float] | None = None
-    # The page classifier's model / keyword agreement tier, A (both #1) to E (2026-11-24).
+    # The page classifier's model / keyword agreement tier, A (both #1) to E.
     classificationTier: str | None = None
     # The subtype's own confidence (the deepest named level, conditional on its parent).
     subtypeConfidence: float | None = None
-    # The page's own (Extracted) codability confidence, page_classification.axes (2026-12-03).
+    # The page's own (Extracted) codability confidence, page_classification.axes.
     codabilityConfidence: float | None = None
     pageQualityTag: str | None = None
-    # The OCR match rate the routing ended on, 0-1 (2026-11-19, user): Rejection Rules.
+    # The OCR match rate the routing ended on, 0-1: Rejection Rules.
     ocrMatchRate: float | None = None
-    # 2026-12-19 (user): page_list.language (spanish / mixed / english / unknown), for the viewer's S badge.
+    # : page_list.language (spanish / mixed / english / unknown), for the viewer's S badge.
     language: str | None = None
-    # Readability (2026-11-28, user; was Visibility): is_readable from the routing (core-pipeline
+    # Readability: is_readable from the routing (core-pipeline
     # modules/ocr/readability.py), and why not. None on pages routed before it existed.
     isReadable: bool | None = None
-    # Readability v2 (2026-11-28): the rule (R0 = blank page, Not Applicable), the 0-1 score, how
+    # Readability v2: the rule (R0 = blank page, Not Applicable), the 0-1 score, how
     # sure the Yes / No is, and the review band.
     readabilityRule: str | None = None
     readabilityScore: float | None = None
     readabilityConfidence: float | None = None
     readabilityReview: bool | None = None
-    # 2026-12-06: isReadable is the LLM stage's answer (Extracted (LLM)).
+    # : isReadable is the LLM stage's answer (Extracted (LLM)).
     readabilityLlm: bool | None = None
     readabilityWhy: str | None = None
     pageQualityConfidence: float | None = None
@@ -376,14 +376,14 @@ class ImagingPageResult(BaseModel):
     continuityRelation: str | None = None  # new_document | continue
     continuityDecidedBy: str | None = None
     continuityEvidence: str | None = None
-    # 2026-12-05: a Progress Note document's Note / Additional page and its note-end page
+    # : a Progress Note document's Note / Additional page and its note-end page
     # (page_continuity_results.pn_section / is_note_end); None outside Progress Notes.
     noteSection: str | None = None  # note | additional
     isNoteEnd: bool | None = None
-    # 2026-12-09 (user): page_continuity_results.is_shared_start -- a new note starts partway down
+    # : page_continuity_results.is_shared_start -- a new note starts partway down
     # this page; it starts its encounter and also ends the previous one.
     sharedStart: bool | None = None
-    # 2026-12-10 (user): imaging_final's blank / junk ("Yes (Junk)" / "Yes (Blank)" / "No") and
+    # : imaging_final's blank / junk ("Yes (Junk)" / "Yes (Blank)" / "No") and
     # readability, for the Final column.
     finalBlankOrJunk: str | None = None
     finalReadable: bool | None = None
@@ -396,12 +396,12 @@ class ImagingPageResult(BaseModel):
     finalPageType: str | None = None
     finalCodeable: str | None = None
     finalSpecialty: str | None = None
-    # 2026-12-13: Final (LLM)'s member match (Yes / No): No when the LLM found a second patient on the page.
+    # : Final (LLM)'s member match (Yes / No): No when the LLM found a second patient on the page.
     finalMemberMatch: str | None = None
-    # 2026-12-09 (user: "the final UI should just show db values"): imaging_final's own values,
+    # : imaging_final's own values,
     # never the extraction's. hasFinal: the page has an imaging_final row.
     hasFinal: bool | None = None
-    hasFinalLlm: bool | None = None  # 2026-12-12: the page has an imaging_final_llm row
+    hasFinalLlm: bool | None = None  # : the page has an imaging_final_llm row
     finalMemberName: str | None = None
     finalMemberDob: str | None = None
     finalMemberId: str | None = None
@@ -411,14 +411,14 @@ class ImagingPageResult(BaseModel):
     finalProviderSigners: list[dict[str, Any]] | None = None
     finalProviderSignature: str | None = None
     finalProviderSignatureConfidence: float | None = None
-    # 2026-12-12 (overhaul): Final (LLM) -- {pageType, dosFrom, dosTo, providerSignature, providerName,
+    # Final (LLM) -- {pageType, dosFrom, dosTo, providerSignature, providerName,
     # providerCredentials, memberMatch, confidences, reasons}, only the fields the LLM answered.
     finalLlm: dict[str, Any] | None = None
     finalDosFrom: str | None = None
     finalDosTo: str | None = None
-    # Each Final value's confidence on the one scale (imaging_final.confidences, 2026-10-25:
-    # >= 0.80 good, 0.50-0.80 passable, < 0.50 review), keyed page_type / codability /
+    # Each Final value's confidence on the one scale, keyed page_type / codability /
     # specialty / dos / encounter_type / member / provider / blank_junk / handwriting,
+    # and the keys below the review line.
     # and the keys below the review line.
     finalConfidences: dict[str, float] | None = None
     reviewFields: list[str] | None = None
@@ -427,14 +427,14 @@ class ImagingPageResult(BaseModel):
     encounterConfidence: float | None = None
     sequenceConfidence: float | None = None
     # None = classification not run → UI shows NA
-    # Values: "Yes (Blank)" | "Yes (Junk)" | "No" (a duplicate reads "No", 2026-10-29)
+    # Values: "Yes (Blank)" | "Yes (Junk)" | "No"
     blankOrJunk: str | None = None
     # None = not run → NA; True/False when classified. True: ≥ 98% alike (or
     # contained) -- the page is a duplicate (not junk: Blank / Junk "No").
     isDuplicate: bool | None = None
-    # Always False since 2026-11-11 (user): there are no Partials any more. Kept for old clients.
+    # Always False: there are no Partials any more. Kept for old clients.
     isPartialDuplicate: bool | None = None
-    # True: "Copy of N" (2026-11-11, user) -- a 100% text match a hard block kept from being a
+    # True: "Copy of N" -- a 100% text match a hard block kept from being a
     # duplicate; a Main page.
     isDuplicateContent: bool | None = None
     # Page file the duplicate (or Copy) points at, e.g. "4.png": always the earliest copy.
@@ -465,11 +465,11 @@ class ImagingPageResult(BaseModel):
     providerCredentials: str | None = None
     providerSignature: str | None = None
     providerSignatureConfidence: float | None = None
-    # 2026-12-09 (user): the questions the LLM assist checked on this page (blank_junk, member, dos,
+    # : the questions the LLM assist checked on this page (blank_junk, member, dos,
     # page_type, provider, readability); admins' Extracted (LLM) cells of the others are gray.
     llmChecked: list[str] | None = None
     # Every accepted signer, the selected one first: [{"name", "credentials", "signatureDate"}].
-    # Rows from before the list (2026-10-18) have none; providerName / Credentials then hold
+    # Rows from before the list have none; providerName / Credentials then hold
     # the one provider. With a list, providerName is the first signer and
     # providerCredentials every signer's credentials (" | ").
     providerSigners: list[dict[str, str | None]] | None = None
@@ -534,7 +534,7 @@ class StagedEncounter(BaseModel):
 
 
 class ChartSequence(BaseModel):
-    """chart_sequencing_results (2026-12-19, user: "Chart level sequencing - add or averaged"): the page_sequencing
+    """chart_sequencing_results: the page_sequencing
     stage's chart summary. Confidences are v9's page_confidence (a ranking, not calibrated)."""
 
     method: str | None = None  # v9 / scan
@@ -633,12 +633,12 @@ class AccuracyChartPayload(BaseModel):
     rrMethod: str | None = None
     tags: list[str] = Field(default_factory=list)
     chartCluster: str | None = None
-    # 2026-12-18 (user): chart_list.language (spanish / mixed / english / unknown), for the Chart column's filter.
+    # : chart_list.language (spanish / mixed / english / unknown), for the Chart column's filter.
     language: str | None = None
     metrics: dict[str, AccuracyTally] | None = None
     overall: AccuracyTally | None = None
     document: ImagingDocumentResponse | None = None
-    # 2026-12-10 (user: the analysis' chart confidence is the bar's, over all pages): the chart's
+    # : the chart's
     # pages with no ground truth, as the page view's fields -- scored for confidence only.
     confidencePages: list[ImagingPageResult] | None = None
 
@@ -724,7 +724,7 @@ class NewUser(BaseModel):
 
 
 class RoleChange(BaseModel):
-    """An admin changes an existing user's role (2026-11-29, user: upgrade a user)."""
+    """An admin changes an existing user's role."""
 
     model_config = ConfigDict(extra="forbid")
 

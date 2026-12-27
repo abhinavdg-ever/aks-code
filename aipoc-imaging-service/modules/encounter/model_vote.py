@@ -1,5 +1,4 @@
-"""The encounter model's per-page answer (2026-12-06: run in the page-type stage, stored as
-``axes.encounter_model``; continuity decides each document from them, modules/continuity/encounter.py).
+"""The encounter model's per-page answer.
 
 The model is the folder ``train_encounter.py`` writes (``encoder/``, ``head.pt``,
 ``label_space.json``) in ``ENCOUNTER_MODEL_DIR`` (default ``models/encounter/``).

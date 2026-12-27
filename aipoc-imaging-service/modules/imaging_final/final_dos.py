@@ -1,4 +1,4 @@
-"""The Final DOS (2026-12-03/04, user): built from the page's own (Extracted) DOS.
+"""The Final DOS: built from the page's own (Extracted) DOS.
 
 1. Final = the page's Extracted DOS, a date or none (Not Found). The document's date that
    continuity carries to its pages is no longer the Final; it only decides rule 4.
@@ -8,12 +8,12 @@
 3. The accepted + selected date kept: its model score.
 4. Where the document's carried date differs from the Extracted DOS: that confidence x 0.90, at
    most 0.90 (not on rule 2's Not Found).
-5. (2026-12-07, user; 10 days since 2026-12-12) On a middle page of an encounter (continue; not the
+5. On a middle page of an encounter (continue; not the
    last page), a date more than 10 days from the encounter's first page's DOS, when the first page has
    one: none (Not Found), the Not Found confidence -- unless the page's DOS was flagged for LLM assist,
    or it is an Additional page after a Progress Note's note end (the caller then passes no first-page
    date).
-6. (2026-12-12, user) Such a middle page whose date is within 10 days but not the first page's:
+6. Such a middle page whose date is within 10 days but not the first page's:
    confidence x 0.80, at most 0.80 (in place of rule 4's carried-date cut).
 """
 from __future__ import annotations
@@ -77,7 +77,7 @@ def final_dos(
     """(dos_from, dos_to, confidence, rule): ``own_*`` the page's Extracted DOS (ISO or None),
     ``carried_*`` the document's date continuity carries to the page, ``kv`` selected_kv_dos,
     ``not_found`` the Not Found confidence, ``first_from`` the encounter's first page's DOS (rules 5, 6). ``rule`` names what decided it (for the log)."""
-    # 2026-12-18 (user: "DOS can't be less than 2015 atleast", then "put 2020 then", "Lets do 2015 and make it Not Found"): a date before the floor year is none (Not Found).
+    # : a date before the floor year is none (Not Found).
     from modules.dos.dos_logic import below_floor
     if below_floor(own_from):
         own_from, own_to = None, None
@@ -120,7 +120,7 @@ SET_ASIDE = ("blank", "junk", "duplicate")
 
 
 def carry_diagnostic_study(rows: dict[int, dict[str, Any]], order: list[int]) -> int:
-    """7. (2026-12-14, user: "always carry forward date from diagnostic study") A Diagnostic Study page with
+    """7. A Diagnostic Study page with
     no DOS takes the date of the Diagnostic Study page before it (a run of Diagnostic Study pages, Main pages
     only; blank / junk pages are skipped, any other page ends the run), confidence x 0.90. The pages it gave
     a date to."""
@@ -141,7 +141,7 @@ def carry_diagnostic_study(rows: dict[int, dict[str, Any]], order: list[int]) ->
         if study is None:
             continue
         row["dos_from"], row["dos_to"] = study[0], study[1]
-        # 2026-12-21: "page", not "diagnostic_study" -- dos_source is VARCHAR(10) with a CHECK of page / document /
+        # : "page", not "diagnostic_study" -- dos_source is VARCHAR(10) with a CHECK of page / document /
         # duplicate, so the longer value failed the chart's whole imaging_final write (rolled back, 32 charts);
         # sequencing keeps dates only for "page". The 0.90 factor still marks the date as carried.
         row["dos_source"] = "page"

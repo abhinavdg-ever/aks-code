@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 import type { ChartReview } from "./api";
 import { formatIst } from "./istTime";
 
-/** The open chart's Reviewed mark (History, 2026-10-28, user). While marked, every
+/** The open chart's Reviewed mark. While marked, every
  * ground-truth editor (Page Details, Page Sequencing, encounters, the member decision) is
  * read only; the server refuses a save too. */
 export const ChartReviewContext = createContext<ChartReview | null>(null);

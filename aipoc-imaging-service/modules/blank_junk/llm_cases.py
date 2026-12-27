@@ -1,37 +1,36 @@
-"""The blank / junk LLM, asked inside the blank / junk stage (2026-12-12, user; overhaul doc stage 3).
+"""The blank / junk LLM, asked inside the blank / junk stage.
 
 The model and rules run first; seven doubtful cases then go to the LLM, each with the images it needs to
 compare (one case per page, in this order):
 
-  bj_card             the card rule found a card clue but is not sure (was B3)           this page's image
-  bj_blank_with_text  verdict Blank, but more than 10 characters of text                 this + previous page
-  bj_spill_over       a short page junked, whichever rule or the model junked it (2026-12-20, user;
-                      was: its text on the previous page, or S6 / S16 after a Main page)  this + previous page
-  bj_header_only      a kept short page whose only new text (beyond the previous page,
+  bj_card the card rule found a card clue but is not sure (was B3) this page's image
+  bj_blank_with_text verdict Blank, but more than 10 characters of text this + previous page
+  bj_spill_over a short page junked, whichever rule or the model junked it this + previous page
+  bj_header_only a kept short page whose only new text (beyond the previous page,
                       the header / footer bands and the stamp lines) is 1-2 lines, one
-                      of them a header                                                  previous, this, next page
-  bj_fax_cover        the word "fax" or "cover" on a kept page that is short, or in a
+                      of them a header previous, this, next page
+  bj_fax_cover the word "fax" or "cover" on a kept page that is short, or in a
                       title-like line (5 words or fewer, no digits: "Fax Cover Sheet");
-                      a fax header line with numbers is not enough (2026-12-12, user)    its text (image only with no text)
-  bj_placeholder      (2026-12-13, user: "LLM should handle ideally") a kept page that says its record is
-                      not here ("Note Not Downloaded", "has not been retrieved yet")       its text (image only with no text)
-  bj_overturned       the rules' verdict goes against the model's top class, or the
-                      model is unsure (p(junk) 35-65%)                                  this + previous page
-  bj_low_confidence   any other page whose blank / junk confidence is below 90%
-                      (2026-12-13, user)                                                this + previous page
+                      a fax header line with numbers is not enough its text (image only with no text)
+  bj_placeholder a kept page that says its record is
+                      not here ("Note Not Downloaded", "has not been retrieved yet") its text (image only with no text)
+  bj_overturned the rules' verdict goes against the model's top class, or the
+                      model is unsure (p(junk) 35-65%) this + previous page
+  bj_low_confidence any other page whose blank / junk confidence is below 90%
+                                                this + previous page
 
-Visual pages (2026-12-15, user: "All visual charts to go to LLM if marked junk"): a page the page-tag model calls
+Visual pages: a page the page-tag model calls
 visual and the stage junks or blanks always goes -- bj_card when it was junked as a card, else bj_low_confidence.
 A short page kept for carrying the previous page's last section on (short rule S1) goes as bj_low_confidence
-(2026-12-15, user). A short kept page with nothing in its body (all its text in the top 40% or the footer band: a banner and a title,
-65280964_55284313 page 38 "Perioperative Record") goes as bj_header_only (2026-12-15, user).
+. A short kept page with nothing in its body (all its text in the top 40% or the footer band: a banner and a title,
+65280964_55284313 page 38 "Perioperative Record") goes as bj_header_only.
 
 Duplicates are not decided here (the duplicates step after continuity). The answer is the page's LLM
 verdict (``blank_junk_classification.llm_*``), its confidence the LLM's at most 0.90
 (``confidence.after_llm_capped``); later stages read it (``common.db.get_blank_junk_final``).
 Switch: BLANK_JUNK_LLM (under LLM_ENABLED); no budget. No page text is logged.
 
-2026-12-19 (user; LLM design stage 4c): the live cases are asked as scenarios (resources/canon/llm_scenarios.json,
+: the live cases are asked as scenarios (resources/canon/llm_scenarios.json,
 call group 3; ``modules/llm_assist/batch.py``: prompt versions, strict answers, the answer cache, the chart's pages
 batched): bj_card -> ``bj.card`` (B7), a visual page junked -> ``bj.visual_junked`` (B2), bj_contents ->
 ``bj.contents`` (B8), bj_title_cover -> ``bj.short_header_end`` (B3), bj_spill_over -> ``bj.short_junked`` (B5).
@@ -44,15 +43,15 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 MODULE = "blank_junk"
-# No "Invoice" (2026-12-21, user): an invoice is Main, never a junk sub-type.
+# No "Invoice": an invoice is Main, never a junk sub-type.
 SUBTYPES = ("Cards", "Continuation", "Cover Page", "Letter/Fax", "Record Request/Transmittal", "Others")
 # Short-page rules that junk a page because its text is on the previous / next page (stage.short_verdict).
 SPILL_RULES = ("S5", "SR", "S17", "S18")
-# 2026-12-13 (user; 65242907_55368110 page 52 "Care Timeline", 65240069_55025546 page 10 "Flu-like
-# symptoms"): a short page junked for having (almost) no words of its own after a Main page may be
+# : a short page junked for having (almost) no words of its own after a Main page may be
+# the note's tail carried over -- it goes to the continuation question too.
 # the note's tail carried over -- it goes to the continuation question too.
 TAIL_RULES = ("S6", "S16")
-# 2026-12-16 (user: "Short pages marked junk for continuation"): the short-page junk rules that junk a page for
+# : the short-page junk rules that junk a page for
 # being its neighbour's lines -- S5 running header / footer only, S6 every line on a neighbour, S13 same words as a
 # neighbour, S16 tiny page, S17 header plus a title, S18 its own lines repeated on a neighbour.
 CONTINUATION_RULES = ("S5", "S6", "S13", "S16", "S17", "S18")
@@ -62,8 +61,8 @@ FOOTER_BAND = 0.92
 HEADER_ONLY_MAX_LINES = 2
 TITLE_MAX_WORDS = 5
 UNSURE = (0.35, 0.65)
-LOW_CONFIDENCE = 0.90  # 2026-12-13 (user): a blank / junk confidence below 90% goes to the LLM
-VISUAL_UNSURE = 0.50  # 2026-12-22 (user: "Visual Low probability Blank Junk also take to LLM"; "confidence < 50%")
+LOW_CONFIDENCE = 0.90  # : a blank / junk confidence below 90% goes to the LLM
+VISUAL_UNSURE = 0.50
 # A provider's signature line ("Electronically signed by ...", "Signed by ...").
 SIGNATURE_LINE = re.compile(r"(?i)\b(?:electronically\s+signed|e-?signed|signed\s+by|digitally\s+signed)\b")
 _FAX_WORD = re.compile(r"\b(fax|cover)\b", re.IGNORECASE)
@@ -78,7 +77,7 @@ class Case:
     send_text: bool = False           # bj_fax_cover: the page's text instead of its image
 
 
-# 2026-12-19 (LLM design stage 4c): each live task's scenario (call group 3).
+# Each live task's scenario (call group 3).
 GROUP = 3
 SCENARIOS = {"bj_card": "bj.card", "bj_low_confidence": "bj.visual_junked", "bj_contents": "bj.contents",
              "bj_title_cover": "bj.short_header_end", "bj_spill_over": "bj.short_junked", "bj_invoice": "bj.invoice",
@@ -167,7 +166,7 @@ def new_lines(layout: Optional[str], previous_layout: Optional[str]) -> list[tup
     return out
 
 
-# A page that stands in for a record that is not in the chart (2026-12-13, user; a "Note Not Downloaded /
+# A page that stands in for a record that is not in the chart.
 # This document has not been retrieved yet" page, signed and dated, kept as a Progress Note).
 _PLACEHOLDER = re.compile(
     r"\b(?:retrieved\s+by|records?\s+retrieval|retrieval\s+(?:request|cover|vendor)|"
@@ -189,8 +188,7 @@ def placeholder_line(text: Optional[str]) -> Optional[str]:
 
 def fax_word(text: Optional[str], *, short: bool):
     """The fax / cover match that makes a kept page a bj_fax_cover case: anywhere on a short page;
-    on a longer page only in a title-like line (2026-12-12, user: a fax header on every page of a
-    faxed chart sent most pages to the LLM)."""
+    on a longer page only in a title-like line."""
     if short:
         return _FAX_WORD.search(text or "")
     for line in (text or "").splitlines():
@@ -239,12 +237,12 @@ def body_lines(layout: Optional[str]) -> list[str]:
 
 def empty_body_title(layout: Optional[str]) -> Optional[str]:
     """The last top line of a page whose body is empty: every line in the top BODY_FROM of the page or in the
-    footer band (2026-12-15, user; a banner and a title over a blank body). None when the body has a line or the
+    footer band. None when the body has a line or the
     layout has no positions."""
     lines = layout_lines(layout)
     if not lines or any(y is None for y, _, _ in lines):
         return None
-    # 2026-12-16 (user; 52801567_47617683 page 5: a result's metadata block, "Result type ... Printed on", at the
+    # : the body is the middle of the page, BODY_FROM to BODY_TO; a block under it is the page's footer.
     # bottom): the body is the middle of the page, BODY_FROM to BODY_TO; a block under it is the page's footer.
     if any(BODY_FROM <= y < BODY_TO and text for y, _, text in lines):
         return None
@@ -259,7 +257,7 @@ def _verdict(row: Optional[dict[str, Any]]) -> str:
     return {"not_blank_junk": "main", "": "unknown"}.get(flag, flag)
 
 
-# 2026-12-15 (user: "algo is giving no for visit diagnosis continuation.. llm saying yes"): the previous page's last
+# : the previous page's last
 # heading opens a diagnosis / problem / medication / timeline list -- the page after it carries that list on.
 LIST_HEADER = re.compile(
     r"(?i)^\W*(?:visit\s+diagnos[ie]s|diagnos[ie]s|(?:active\s+)?problem\s+list|problems|assessment(?:\s+and\s+plan)?|"
@@ -280,7 +278,7 @@ def carried_list_header(previous_layout: Optional[str]) -> Optional[str]:
 
 
 def own_list_header(own_layout: Optional[str]) -> Optional[str]:
-    """2026-12-15 (user; 65233555_55193864 page 64, its own "Visit Diagnoses" box with two diagnoses): a heading on
+    """: a heading on
     this page that opens a clinical list, with a line under it, else None."""
     bodies = [re.sub(r"^\s*y=[\d.]+\s*(?:\[[^\]]*\]\s*)?", "", line).strip()
               for line in (own_layout or "").splitlines() if line.strip()]
@@ -290,7 +288,7 @@ def own_list_header(own_layout: Optional[str]) -> Optional[str]:
     return None
 
 
-# 2026-12-15 (user: "LLM can't junk a electronic signature page other than that note not downloaded").
+# .
 E_SIGNED = re.compile(r"(?i)\b(?:electronically|digitally|e-?)\s*signed\b|\belectronic\s+signature\b")
 
 
@@ -301,7 +299,7 @@ def e_signed(text: Optional[str]) -> bool:
     return bool(E_SIGNED.search(text or "")) and method.note_not_here(text or "") is None
 
 
-# 2026-12-16 (user: "why is this going to LLM"; 57590581_48935312 p6: a Progress Note's last page, header on top and
+# : a signature line with a name after it.
 # "Provider Signature: <name> MD <date>" at the bottom): a signature line with a name after it.
 NAMED_SIGNATURE = re.compile(r"(?i)\b(?:provider|physician|clinician|attending)?\s*signature\s*[:\-]\s*[A-Za-z]{2,}")
 
@@ -316,7 +314,7 @@ def provider_signed(text: Optional[str], stats: Optional[dict[str, Any]] = None)
     return bool((stats or {}).get("signed")) or e_signed(text) or bool(NAMED_SIGNATURE.search(text or ""))
 
 
-HANDWRITTEN_AREA_PCT = 50.0  # 2026-12-15 (user: "skip llm check for Handwritten > 50%")
+HANDWRITTEN_AREA_PCT = 50.0
 
 
 def handwritten(stats: dict[str, Any]) -> bool:
@@ -337,20 +335,20 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     if flag == "duplicate":
         return None
     votes = row.get("votes") or {}
-    # 2026-12-16 (user: "Note not Downloaded and p(junk) > 50% you can't unjunk"): R4g's placeholder is never sent.
+    # : R4g's placeholder is never sent.
     if "placeholder for a note not in the chart" in str(row.get("reason") or "") and str(row.get("flag") or "") == "junk":
         return None
-    # 2026-12-14 (user: "Invoice page - please dont junk or send to LLM"): a page the invoice step kept (O2, Page Type
-    # Invoice) is not a blank / junk question -- 2026-12-21 (user: "For page classification it should be the check"):
+    # : a page the invoice step kept (O2, Page Type
+    # Invoice) is not a blank / junk question:
     # it, and every kept page with invoice wording, goes to the page type LLM (flag T3), which may junk it.
     if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
         return None
-    # 2026-12-21 (user: "No double check please!"): no blank / junk invoice question (bj_invoice off); only the page
+    # : no blank / junk invoice question (bj_invoice off); only the page
     # type LLM checks a page typed Invoice.
-    # 2026-12-21 (user: "a page junked by Junk - subtype invoice ... pass to Blank Junk LLM for check for junk. if still
-    # retained then make it Junk - others. If demographics page unrole"): the model's Junk / Invoice goes to the junk
+    # : the model's Junk / Invoice goes to the junk
     # question; junk -> Junk / Others, main -> Main.
-    # 2026-12-23 (user: "this not coming as invoice not passed to llm"): a junked page with invoice wording on it
+    # : a junked page with invoice wording on it
+    # (method.invoice_signs) asks the same question.
     # (method.invoice_signs) asks the same question.
     if flag == "junk" and not junked_as_invoice(row) and _invoice_worded(text):
         return Case("bj_invoice", ("this",), {"invoice_signs": _invoice_signs(text), "prev_verdict": _verdict(previous_row)})
@@ -359,12 +357,12 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
                     {"verdict": "junk / Others", "confidence": round(float(row.get("confidence") or 0.0), 2),
                      "model_conf": "junked as an invoice", "reason": str(row.get("reason") or "")[:160],
                      "prev_verdict": _verdict(previous_row), "subtypes": list(SUBTYPES), "junk_invoice": True})
-    # 2026-12-15 (user: "skip llm check for Handwritten > 50%"): a page over half handwritten is never sent; the
+    # : a page over half handwritten is never sent; the
     # rules' verdict stands.
     if handwritten(votes.get("stats") or {}):
         return None
-    # 2026-12-16 (user: "In Blank junk LLM - only send for following: 1) Visual page marked Junk. 2) Card keywords
-    # not decided as junk 3) Short pages marked junk for continuation. Short pages not marked junk dont do."):
+    # :
+    # these three cases and nothing else -- no Blank page, no kept short page, no long page.
     # these three cases and nothing else -- no Blank page, no kept short page, no long page.
     stats = votes.get("stats") or {}
     prev_verdict = _verdict(previous_row)
@@ -373,13 +371,13 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
         if row.get("subtype") == "Cards":
             card = votes.get("card")
             return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
-        # 2026-12-16 (user: "the card and visual only that"): a visual page goes alone.
+        # : a visual page goes alone.
         return Case("bj_low_confidence", ("this",),
                     {"verdict": f"junk / {row['subtype']}" if row.get("subtype") else "junk",
                      "confidence": round(float(row.get("confidence") or 0.0), 2), "model_conf": "visual page",
                      "reason": str(row.get("reason") or "")[:160], "prev_verdict": prev_verdict,
                      "subtypes": list(SUBTYPES)})
-    # 1b) 2026-12-22 (user: "Visual Low probability Blank Junk also take to LLM - new use case"; "confidence < 50%"): a
+    # 1b): a
     # visual page kept or blanked with a blank / junk confidence under 50% goes alone too (a junked one went above).
     if (bool(stats.get("visual")) or stats.get("document_type") == "visual") and flag in ("not_blank_junk", "blank"):
         try:
@@ -388,26 +386,26 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
             unsure = False
         if unsure:
             return Case("bj_visual_unsure", ("this",), {"confidence": round(float(row.get("confidence")), 2)})
-    # 2) Card words found, but the page was not junked; and (2026-12-20, user: "another junked card not gone to
+    # 2) Card words found, but the page was not junked; and every page junked as a card, visual or not.
     # LLM") every page junked as a card, visual or not.
     card = votes.get("card")
     if (card and flag != "junk") or (flag == "junk" and row.get("subtype") == "Cards"):
         return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
-    # 4) Removed 2026-12-16 (user: "please remove that middle page condition"; 57589924_48953552 p8): a kept page
+    # 4) Removed: a kept page
     # with an empty middle is no longer sent (it was bj_header_only, 53f757a0).
-    # 5) 2026-12-16 (user: "headerbox with Operative Note or Office Note and header and then blank. Marked as Junk ->
-    # Sent for test"): the rules' title box over a blank page (S21) is checked on itself and the next page.
-    # 6) 2026-12-16 (user; 65308488_55449263 p1: "Contents page not detected. R4d will junk but p(keep) > 99% ... Can
+    # 5): the rules' title box over a blank page (S21) is checked on itself and the next page.
+    # 6): a contents page (R4d) the model's p(keep) kept.
+    # 6): a contents page (R4d) the model's p(keep) kept.
     # this be sent to another llm where it can check for contents"): a contents page (R4d) the model's p(keep) kept.
     if flag == "not_blank_junk" and (votes.get("vetoed_by_model") in ("INDEX", "R4d") or votes.get("index_page")):
         return Case("bj_contents", ("this",), {"index": str(votes.get("index_page") or "a contents list")[:120]})
-    # 2026-12-16 (user: "ask it to just check if it is a cover ... the image of the page should go alone").
+    # .
     if flag == "junk" and votes.get("short_rule") == "S21":
         return Case("bj_title_cover", ("this",), {"title": str(row.get("reason") or "")[:80]})
-    # 2026-12-20 (user: "Can the EMR cover sheet be sent to LLM also?"): R4i's EMR document cover gets the same check.
+    # : R4i's EMR document cover gets the same check.
     if flag == "junk" and votes.get("emr_document_cover"):
         return Case("bj_title_cover", ("this",), {"title": str(votes.get("emr_document_cover"))[:80]})
-    # 3) A short page junked -- 2026-12-20 (user: "All short pages junked go to LLM please! I thought that was rule"):
+    # 3) A short page junked:
     # every one, whichever rule or the model junked it (was only the continuation rules).
     if flag == "junk" and votes.get("is_short"):
         return Case("bj_spill_over", ("this", "previous"),
@@ -416,8 +414,7 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
 
 
 def _invoice_worded(text: Optional[str]) -> bool:
-    """An invoice keyword on the page, and not a payment terms page (2026-12-23, user: "Junked payment terms
-    shouldnt come as invoice")."""
+    """An invoice keyword on the page, and not a payment terms page."""
     from modules.blank_junk import method
 
     return bool(method.INVOICE_KEYWORD.search(text or "")) and method.terms_text(text or "") is None
@@ -434,16 +431,16 @@ def _invoice_signs(text: Optional[str]) -> str:
 
 
 def junked_as_invoice(row: dict[str, Any]) -> bool:
-    """The rules' / model's Junk / Invoice (code CODE_INVOICE, stored Junk / Others since 2026-12-21)."""
+    """The rules' / model's Junk / Invoice."""
     from modules.blank_junk.classify import CODE_INVOICE
 
     return row.get("code") == CODE_INVOICE
 
 
-# 2026-12-13 (user: "It has to unjunk in these cases"; 65242907_55368110 page 52, 65240069_55025546 page
-# 10): the questions after a Main page also ask whether the page continues that note; yes -> Main,
+# : the questions after a Main page also ask whether the page continues that note; yes -> Main,
 # whatever the verdict (the LLM called a carried-over "Care Timeline" box junk while describing it).
-# 2026-12-15 (user: "Blank page unjunked"): not bj_blank_with_text -- a blank page does not carry a note on.
+# : not bj_blank_with_text -- a blank page does not carry a note on.
+# : not bj_blank_with_text -- a blank page does not carry a note on.
 CONTINUES_TASKS = ("bj_spill_over", "bj_overturned", "bj_low_confidence")
 
 
@@ -462,7 +459,7 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
         verdict = {"card_front": "junk", "card_back": "junk", "not_card": "main"}.get(verdict, "")
         subtype = "Cards" if verdict == "junk" else None
     elif task == "bj_invoice":
-        # 2026-12-21 (user): invoice -> Main, Page Type Invoice; junk -> its category (never Invoice); main -> Main,
+        # : invoice -> Main, Page Type Invoice; junk -> its category (never Invoice); main -> Main,
         # through the later stages as any page.
         invoice = verdict == "invoice"
         verdict = {"invoice": "main", "junk": "junk", "main": "main"}.get(verdict, "")
@@ -471,7 +468,7 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
         verdict = {"contents": "junk", "not_contents": "main"}.get(verdict, "")
         subtype = "Others" if verdict == "junk" else None
     elif task == "bj_title_cover":
-        # bj.short_header_end (2026-12-19) answers main / junk; the old prompt's cover / not_cover still read.
+        # bj.short_header_end answers main / junk; the old prompt's cover / not_cover still read.
         verdict = {"cover": "junk", "not_cover": "main"}.get(verdict, verdict)
         subtype = ("Cover Page" if not str(found.get("junk_subtype") or "").strip() else None) if verdict == "junk" else None
     else:
@@ -487,7 +484,7 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
     out = {"flag": flag, "junk_subtype": subtype, "confidence": conf.after_llm_capped(found.get("confidence"))}
     if task == "bj_invoice":
         out["invoice"] = invoice
-        # 2026-12-23 (user: "if invoice is confirmed - then get the invoice date too"), checked on the page.
+        # , checked on the page.
         when = _invoice_date(found.get("invoice_date"), page_text) if invoice else None
         if when:
             out["invoice_date"] = when
@@ -521,7 +518,7 @@ def ready() -> bool:
 
 def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[dict[str, Any]],
         headers_by_id: dict[int, tuple[str, ...]]) -> dict[str, Any]:
-    """Find each page's case and ask the LLM (no budget, no database connection held). 2026-12-12 (user):
+    """Find each page's case and ask the LLM (no budget, no database connection held).:
     the stage's own verdict stays Extracted and Final; a usable answer is kept for Final (LLM) in
     staging/llm_answers.json (common/llm_answers). Rows in staging/llm_checks.csv."""
     from common import llm_answers, llm_checks, llm_flags, llm_usage
@@ -557,7 +554,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         if case is not None:
             carried = own_list_header(own_layout) or (
                 carried_list_header(prev_layout) if _verdict(by_row.get(prev_p["id"]) if prev_p else None) == "main" else None)
-            # 2026-12-15 (user: "Why should it even go to LLM.. page header Visit Diagnosis and Care timeline"): a page
+            # : a page
             # the rules keep that has such a list (its own, or carried on from the previous page) is not sent at all.
             if carried and _verdict(row) == "main":
                 continue
@@ -571,7 +568,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
     position = {p["id"]: i for i, p in enumerate(ordered)}
     answers: dict[int, dict[str, Any]] = {}
     if on and cases:
-        # 2026-12-19 (LLM design stage 4c): the scenario registry's prompts, the chart's cases batched (call group 3).
+        # The scenario registry's prompts, the chart's cases batched (call group 3).
         from common.config import page_image_path
         from modules.llm_assist import batch
 
@@ -614,34 +611,34 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         value = (checked(cases[pid].task, got.get("json"), cases[pid].values.get("prev_verdict"),
                          page_text=own_texts.get(pid))
                      if "error" not in got else None)
-        # A page junked as an invoice that the LLM keeps junked is Junk / Others (2026-12-21, user).
+        # A page junked as an invoice that the LLM keeps junked is Junk / Others.
         if value is not None and cases[pid].values.get("junk_invoice") and value["flag"] == "junk":
             value["junk_subtype"] = "Others"
         # bj_invoice: the LLM's category, else the page's own (a junked page the LLM keeps junked).
         if (value is not None and cases[pid].task == "bj_invoice" and value["flag"] == "junk"
                 and not str((got.get("json") or {}).get("junk_subtype") or "").strip() and row.get("subtype")):
             value["junk_subtype"] = row.get("subtype")
-        # 2026-12-14 (user: "Tell the LLM not to change decision unless very sure"): an answer that turns the
+        # : an answer that turns the
         # verdict round stands only at the LLM's own confidence of SURE_TO_CHANGE or more.
-        # 2026-12-14 (user; 52784559_46399797 page 1, a full face sheet junked): on a long page the rules keep,
+        # : on a long page the rules keep,
         # only a placeholder / retrieval answer may junk it.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and not (row.get("votes") or {}).get("is_short") and cases[pid].task != "bj_placeholder"
                 and not cases[pid].values.get("empty_body") and cases[pid].task != "bj_contents"):
             got = {**got, "error": "a long kept page is junked only as a placeholder / retrieval sheet"}
             value = None
-        # 2026-12-15 (user: "Visit diagnosis continuation LLM made it junk in like 10 cases"): a short page the rules
+        # : a short page the rules
         # kept for carrying the previous page's last section on (S1) is checked, never junked, by the LLM.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and ((row.get("votes") or {}).get("short_rule") == "S1" or cases[pid].values.get("carried_list"))):
             got = {**got, "error": "a page carrying the previous page's section on is never junked"}
             value = None
-        # 2026-12-15 (user): never junks an electronically signed page, a placeholder for a missing note aside.
+        # : never junks an electronically signed page, a placeholder for a missing note aside.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and cases[pid].values.get("e_signed")):
             got = {**got, "error": "a signed page is never junked (only a 'note not downloaded' one)"}
             value = None
-        # 2026-12-14 (user): an answer that junks a page it itself reads as signed is not used.
+        # : an answer that junks a page it itself reads as signed is not used.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and (got.get("json") or {}).get("signed") is True and cases[pid].task != "bj_placeholder"):
             got = {**got, "error": "a signed page is never junked"}
@@ -669,7 +666,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
             if value["flag"] == "not_blank_junk" and row.get("flag") in ("blank", "junk"):
                 made_main.append(pid)
         else:
-            # 2026-12-12 (user): sent, answer not used -- Final (LLM) shows the field was asked.
+            # : sent, answer not used -- Final (LLM) shows the field was asked.
             kept[pid] = {"method": "rejected", "task": cases[pid].task, "model": got.get("model"),
                          "error": str(got.get("error") or "answer not usable")[:200]}
         log.append(llm_checks.row(

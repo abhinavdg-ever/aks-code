@@ -1,7 +1,7 @@
-"""A new note that starts partway down a page (2026-12-09, user; canon note_start_canon.json).
+"""A new note that starts partway down a page.
 
 Epic print-outs run notes together: a page holds the end of one note -- its signed-by line, Visit
-Diagnoses, Orders Placed, "Office Visit on ..." -- and, below it, the next note's header: the patient
+Diagnoses, Orders Placed, "Office Visit on..." -- and, below it, the next note's header: the patient
 banner (name, MRN) and the provider block with "Encounter Date: 7/17/2024". Such a page starts a new
 encounter (continuity), takes the new note's date (DOS), and the signature above the start belongs
 to the note that ends there (imaging_final keeps it).
@@ -73,7 +73,7 @@ SIGNATURE_WORDS = ("electronically signed by", "signed by")
 
 
 def split_clues(text: str) -> list[str]:
-    """2026-12-12 (user; overhaul doc stage 6, the in-page split flag): the clues that a page holds the end
+    """: the clues that a page holds the end
     of one encounter and the start of another, short of the full new-note header ``find`` needs (a page
     ``find`` matches starts a new encounter; this one keeps its document and is only flagged for review
     and llm_final). Clues: ``second_visit_header`` (an end marker, then a visit-date key line with a date,

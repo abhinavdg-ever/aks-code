@@ -13,8 +13,8 @@ function properPart(part: string): string {
 }
 
 /** A name without the stray marks OCR leaves at either end ("→ Sameera T Raza", "- John
- *  Smith:", "(Mary Jones)"): letters and digits are kept, and a closing period after an
- *  initial or a credential ("Bridgett A.", "Jr.") (2026-10-28, user). */
+ * Smith:", "(Mary Jones)"): letters and digits are kept, and a closing period after an
+ * initial or a credential ("Bridgett A.", "Jr."). */
 export function trimName(value: string): string {
   return value
     .replace(/^[^\p{L}\p{N}]+/u, "")
@@ -33,9 +33,9 @@ export function properName(value: string): string {
   return trimName(value).replace(/[^\s,|]+/g, (word) => word.split("-").map(properPart).join("-"));
 }
 
-/** A member's name as shown, in proper case and without the comma (2026-10-27, user):
- *  "Thompson, Patricia" -> "Patricia Thompson" (Last, First -> First Last). A name with no
- *  comma, or several, keeps its order with the commas dropped. */
+/** A member's name as shown, in proper case and without the comma:
+ * "Thompson, Patricia" -> "Patricia Thompson" (Last, First -> First Last). A name with no
+ * comma, or several, keeps its order with the commas dropped. */
 export function memberDisplayName(value: string): string {
   const proper = properName(value.trim());
   const parts = proper.split(",").map((part) => part.trim()).filter(Boolean);

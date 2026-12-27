@@ -1,5 +1,4 @@
-"""A Progress Note page's Final sub-type from its dominant section header (2026-12-12, user; overhaul doc
-stage 7, in place of the 2026-12-07 rule below, ``apply``):
+"""A Progress Note page's Final sub-type from its dominant section header:
 
 1. Only recognised headers count: stage 6's matches (``matched_canonical``, section_header_canon.json),
    each with its position on the page. A header's L2 is the sub-type whose header list
@@ -85,7 +84,7 @@ def dominant(lines: Sequence[Any], headers: Sequence[dict[str, Any]], previous_l
 
 def apply_dominant(rows: dict[int, dict[str, Any]], documents: Mapping[Any, Sequence[int]],
                    layouts: Mapping[int, tuple[Sequence[Any], Sequence[dict[str, Any]]]]) -> dict[str, int]:
-    """Every Final Progress Note page, in document order (the 2026-12-12 rule). ``layouts``: page id ->
+    """Every Final Progress Note page, in document order. ``layouts``: page id ->
     (positioned lines, section headers). Returns counts."""
     exempt = set(_settings().get("exempt_dominant") or ("Signature",))
     low = _settings().get("low_from")

@@ -22,7 +22,7 @@ CODE_OTHERS = 7
 CODE_LETTER_FAX = 8
 # Junk with no sub-type: a page the model called Blank that still has text.
 CODE_JUNK = 9
-# An ID or insurance card (card_rules.detect, rule R3, 2026-10-31, user).
+# An ID or insurance card.
 CODE_CARDS = 10
 
 # Back-compat alias
@@ -57,10 +57,10 @@ JUNK_CODES = frozenset(
 )
 
 _MIN_FINGERPRINT_CHARS = 50
-# 2026-10-22 (user): pages are compared on their distinct words, as read (word_overlap).
+# : pages are compared on their distinct words, as read (word_overlap).
 # Overlap at or above this, or the smaller page's words all on the other page (canon
 # ``duplicates.contained_at``), is a duplicate: flag ``duplicate``, UI Duplicate "Yes",
-# Blank / Junk "No" (not junk, 2026-10-29), UI Duplicate "Duplicate (To Page N)".
+# Blank / Junk "No", UI Duplicate "Duplicate (To Page N)".
 DUPLICATE_SIMILARITY_THRESHOLD = 0.98
 # [PARTIAL, THRESHOLD) is a partial duplicate: the page stays Main (not Yes
 # (Duplicate)) and records the page it nearly copies; UI Duplicate "Partial".
@@ -68,7 +68,7 @@ DUPLICATE_PARTIAL_THRESHOLD = 0.95
 # Pages shorter than this (whitespace-stripped characters, ~50 words) are never
 # compared: a short page shares or sits inside too much unrelated text.
 DUPLICATE_MIN_CHARS = 300
-# How far ahead each page is compared (2026-10-25, user): 25 pages or 10% of the
+# How far ahead each page is compared: 25 pages or 10% of the
 # chart, whichever is more, never past the chart's end. Each pair is compared once,
 # looking forward (was a fixed 25; 10 and 5 before).
 DUPLICATE_NEIGHBOR_MIN = 25
@@ -117,7 +117,7 @@ def unique_words(text: str) -> frozenset[str]:
 
 @dataclass(frozen=True)
 class WordOverlap:
-    """Two pages compared on their distinct words (2026-10-22, user)."""
+    """Two pages compared on their distinct words."""
 
     words_a: int
     words_b: int
@@ -151,7 +151,7 @@ def word_count(text: str) -> int:
 @lru_cache(maxsize=4096)
 def page_dates(text: str) -> frozenset[str]:
     """Every date written on the page, in ISO form ('5/3/2024' == '05/03/2024'). Two pages
-    whose dates differ are never duplicates (2026-10-27, user)."""
+    whose dates differ are never duplicates."""
     from modules.extraction.util.dates import canonical_date, find_dates
 
     return frozenset(canonical_date(match.group(1)) for match in find_dates(text or ""))
@@ -177,7 +177,7 @@ def classification_confidence(code: int, *, blank_via_image: bool = False) -> fl
     return 0.85
 
 
-# 2026-11-06 (user): a copy run is at least this many consecutive copied pages.
+# : a copy run is at least this many consecutive copied pages.
 COPY_RUN_MIN_PAGES = 2
 
 # A duplicate is about as long as its original (canon duplicates.duplicate_min_length_ratio).
@@ -191,7 +191,7 @@ def similar_length(a: str, b: str, ratio: float = DUPLICATE_MIN_LENGTH_RATIO) ->
 
 
 def copy_score(a: str, b: str, ratio: float = DUPLICATE_MIN_LENGTH_RATIO) -> float:
-    """A pair's score when a copy run or an encounter is judged as a whole (2026-11-11, user):
+    """A pair's score when a copy run or an encounter is judged as a whole:
     a contained page scores 1.0 only when the two are about the same length; otherwise its
     overlap. A short page inside a long one no longer reads as an exact copy."""
     words = word_overlap(a, b)

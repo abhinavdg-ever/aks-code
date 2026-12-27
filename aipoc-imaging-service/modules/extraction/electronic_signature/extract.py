@@ -442,7 +442,7 @@ def extract_box(hit: KeyHit, words: list[Word] | None = None) -> ESigHit:
 
     # provider_name stays as printed (credential included): it is the page's provider name
     # downstream. The credential is also kept on its own as the designation. A status key with
-    # no name after it takes the credentialed name beside it (2026-11-21 drop).
+    # no name after it takes the credentialed name beside it.
     provider = _printed(tokens, name, text) if name else beside
     designation = split_name_designation(provider)[1]
     name_end = tokens[name.last].end if name else None

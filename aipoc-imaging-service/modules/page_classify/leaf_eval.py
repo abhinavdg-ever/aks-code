@@ -1,5 +1,5 @@
 """Score the page classifier (leaf model + keyword canon, ``leaf.predict``) on the page-leaf
-model's val / test pages, and compare two runs page by page (Brief 4, 2026-11-22).
+model's val / test pages, and compare two runs page by page.
 
     python -m modules.page_classify.leaf_eval run --split <leaf_split.csv> --data <training_data.jsonl> \\
         --side val --out <outside the repo>/before_val.csv

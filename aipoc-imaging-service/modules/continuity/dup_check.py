@@ -1,5 +1,4 @@
-"""Duplicates after continuity (2026-12-23, user: "Duplicates: logic and LLM calls"; docs/specials/DUPLICATE_LOGIC.md
-is the description). A page is a duplicate in one of four cases, tried in this order -- a paired page is not tested
+"""Duplicates after continuity. A page is a duplicate in one of four cases, tried in this order -- a paired page is not tested
 again:
 
 1. **Whole encounter copy** -- the same Final DOS, the same page count, every page pair 0.98+ with no hard block:
@@ -38,7 +37,7 @@ LLM_OFF = "code (LLM off)"
 
 
 def enabled() -> bool:
-    """Always (2026-12-23, user: "one decider"): DUPLICATE_CHECK_AT is no longer read."""
+    """Always: DUPLICATE_CHECK_AT is no longer read."""
     return True
 
 
@@ -107,7 +106,7 @@ class UnitPage:
     signed: bool = False
     signature: tuple[str, str] = ("", "")
     needs_image: bool = False
-    visual: bool = False  # stage 1's page kind Visual (2026-12-23, user)
+    visual: bool = False  # stage 1's page kind Visual
     image: Optional[Path] = None
     dos: frozenset[str] = frozenset()
     page_type: str = ""
@@ -327,7 +326,7 @@ class Comparer:
         return None
 
     def visual_copy(self, v: "Verdict") -> bool:
-        """2026-12-23 (user: "For Visual pages duplicate? -- Yes"): a Visual page whose text matches 100% and
+        """: a Visual page whose text matches 100% and
         whose ink matches (no hard block: the image block already checked 0.90+) is a duplicate in code, even
         when short."""
         pages = (self.by_id[v.original], self.by_id[v.copy])
@@ -460,7 +459,7 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
     c = Comparer(pages, all_texts, cfg, image_match, extra_block, ink)
     ordered = sorted(pages, key=lambda p: p.position)
     pos = {p.page_id: p.position for p in pages}
-    # 2026-12-23 (user: "duplicate range can't be more than 50 pages or >10% of the chart whichever is larger"):
+    # :
     # a copy and its original further apart (in chart pages; encounters first page to first page) are never paired.
     numbers = {p.page_id: p.page_number for p in pages}
     if chart_pages is None:
@@ -1316,7 +1315,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
 
     method = bj_stage.method
     with connect() as conn:
-        final1 = get_ocr_contents(conn, chart_id, "docling")  # 2026-12-26 (memory): text only
+        final1 = get_ocr_contents(conn, chart_id, "docling")  # Text only
         final2 = get_ocr_contents(conn, chart_id, "azuredocintel")
         prelim = get_ocr_texts(conn, chart_id, "tesseract")
         needs_image = set(non_printed_page_ids(conn, chart_id))

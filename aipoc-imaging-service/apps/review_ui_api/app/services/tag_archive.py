@@ -1,10 +1,9 @@
-"""Archived chart tags (2026-12-16, user: "within users can the admin get option to archive. wherein he/she can hide
-certain tags"; "Hide charts, admins can show").
+"""Archived chart tags.
 
 An admin archives a tag on the Users page. Every chart carrying an archived tag is then left out of the chart list,
 Accuracy and the Playground tag list (``filter_sort_page`` drops it), for everyone -- unless the request is an
 admin's with Show archived on (``X-Show-Archived: 1``, read by ``app.main``). Nothing is deleted; un-archiving
-brings the charts back. Postgres: table archived_tag; Cosmos: the metrics container, partition "archived_tags".
+brings the charts back. Stored in the metrics container, partition "archived_tags".
 """
 from __future__ import annotations
 

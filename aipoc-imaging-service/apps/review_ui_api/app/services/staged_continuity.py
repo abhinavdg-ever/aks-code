@@ -22,7 +22,7 @@ _LABELS = {
     "outpatient_tele": "Outpatient (Tele)",
     "inpatient": "Inpatient",
     "home": "Home",
-    "not_applicable": "",  # 2026-11-02 (user): not a visit document -> blank
+    "not_applicable": "",  # : not a visit document -> blank
 }
 
 

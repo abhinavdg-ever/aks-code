@@ -37,7 +37,7 @@ def page_input(i: int, image: str, text: str, l1: str, l2: str) -> PageInput:
 
 
 def signed_anywhere(text: str) -> bool:
-    """The stage's typed signature (2026-11-22): not a header "Signed by" or a lab / radiologist
+    """The stage's typed signature: not a header "Signed by" or a lab / radiologist
     signature in a result block alone."""
     kinds = clues.signature_kinds(text)
     return kinds["sig_end_tail"] or kinds["sig_before_section"] or (

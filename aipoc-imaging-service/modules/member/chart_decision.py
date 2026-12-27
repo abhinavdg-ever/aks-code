@@ -1,4 +1,4 @@
-"""Member verification and chart quality at the end of the chain (2026-12-06, user; Overview stage 13).
+"""Member verification and chart quality at the end of the chain.
 
 Final calls ``decide`` and ``chart_quality`` after it has built every page's values, so the chart's
 member decision reads the Final member values (Extracted (LLM assist)) and only Main pages: blank,
@@ -107,7 +107,7 @@ def page_check(row: dict[str, Any], changed: Optional[set[str]], expected: dict[
     already in ``extracted_name`` / ``extracted_dob`` where it answered)."""
     base = str(row.get("page_status") or NOT_VERIFIED)
     method = row.get("llm_method")
-    # 2026-12-14 (user; 65247852_55368231 stored Accept with 2 wrong-member pages, review-ui counts 26): a page
+    # : a page
     # naming another patient is a wrong-member page, also when its chosen name is the member's -- another name
     # beside it, or Final's member match false.
     if row.get("second_patients"):
@@ -129,7 +129,7 @@ def page_check(row: dict[str, Any], changed: Optional[set[str]], expected: dict[
 
 def agreement_rate(d: Decision) -> Optional[float]:
     """Pages agreeing with the decision (wrong-member pages for failed / split, verified otherwise) /
-    pages checked; 1.0 when no page names the member; None when nothing was checked (2026-11-14)."""
+    pages checked; 1.0 when no page names the member; None when nothing was checked."""
     if not d.pages_checked:
         return None
     if d.final_status == "failed" and not d.pages_verified:

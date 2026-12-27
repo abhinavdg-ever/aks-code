@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 def all_member_ids(chosen: str | None, rows: object) -> str | None:
-    """2026-11-03 (user): every member ID the page carries, the member stage's own first, each
+    """: every member ID the page carries, the member stage's own first, each
     value once, joined with " | " -- Manual Review matches the ground truth against any of them
     (field_comparator._values_match) and shows the one that matched."""
     from app.services.excel_compare.normalizer import _identifier_core, same_identifier_core
@@ -16,7 +16,7 @@ def all_member_ids(chosen: str | None, rows: object) -> str | None:
     for value in [chosen or "", *(str(r.get("value") or "") for r in _chosen(rows))]:
         value = value.strip()
         key = _identifier_core(value) or value.casefold()
-        # 968645600-00, 968645600 and 96864560000 are one ID (2026-11-10, user).
+        # 968645600-00, 968645600 and 96864560000 are one ID.
         if value and value.upper() not in ("N/A", "NA", "-") and not any(
                 k == key or same_identifier_core(k, key) for k in seen):
             seen.append(key)
@@ -25,7 +25,7 @@ def all_member_ids(chosen: str | None, rows: object) -> str | None:
 
 
 def with_every_member_id(doc, data_root, folder_id: str):
-    """Local Mode (2026-11-03, user): the chart view's pages with every member ID each page
+    """Local Mode: the chart view's pages with every member ID each page
     carries (staging/extraction.json, the member_id rows), as all_member_ids gives them in
     Production Mode. A chart without the file keeps its pages as they were."""
     import json

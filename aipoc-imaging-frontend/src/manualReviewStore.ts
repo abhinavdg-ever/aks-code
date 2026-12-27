@@ -11,7 +11,7 @@ type SourceSide = Exclude<Side, "qa">;
 
 const DB_NAME = "advantmed_manual_review";
 const STORE = "files";
-// v2 (2026-11-14): Client Ground Truth defaults to the database, as the Pipeline does.
+// v2: Client Ground Truth defaults to the database, as the Pipeline does.
 const SOURCE_KEY = "advantmed_manual_review_sources_v2";
 const DEFAULT_SOURCES: Record<SourceSide, Source> = { ground: "db", system: "db" };
 

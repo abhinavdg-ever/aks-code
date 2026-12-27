@@ -1,9 +1,9 @@
-"""Names as stored: without the stray marks OCR leaves at either end (2026-10-28, user).
+"""Names as stored: without the stray marks OCR leaves at either end.
 
 "→ Sameera T Raza", "- John Smith:", "(Mary Jones)" -> "Sameera T Raza", "John Smith",
 "Mary Jones". Letters and digits are kept at both ends, and one closing period after a
 short word -- an initial or a suffix ("Bridgett A.", "Smith Jr."). A leading By / Street /
-Road ("By John Smith") is taken off (2026-11-02, user).
+Road ("By John Smith") is taken off.
 """
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ _LEADING = re.compile(r"^[\W_]+", re.UNICODE)
 _TRAILING = re.compile(r"[^\w.]+$|_+$", re.UNICODE)
 
 
-# 2026-11-02 (user): words a reader picks up in front of a name ("By John Smith", "Street
-# Mary Jones", "Road ...") are never part of it, member or provider.
+# : words a reader picks up in front of a name ("By John Smith", "Street
+# Mary Jones", "Road...") are never part of it, member or provider.
 NAME_PREFIX_WORDS = ("by", "street", "road")
 _PREFIX = re.compile(r"^(?:(?:" + "|".join(NAME_PREFIX_WORDS) + r")(?![A-Za-z])[\s:.,;\-]*)+", re.IGNORECASE)
 
@@ -31,13 +31,13 @@ def trim_name(value: Optional[str]) -> Optional[str]:
     return text
 
 
-# 2026-11-01 (user): a signature block's role words read into a provider's name ("Legal
+# : a signature block's role words read into a provider's name ("Legal
 # Authenticator John Smith", "Jane Doe Signing Authority"): never part of the name.
 PROVIDER_ROLE_WORDS = (
     "legal authenticator", "legal authority", "signing authority", "signing authenticator",
     "authenticator", "authenticated by", "authenticated", "authority", "authorized by",
     "legal", "signing", "signed by", "e-signed by", "electronically signed by", "signer",
-    # 2026-11-03 (user): "Provider Dianne Kreptowski".
+    # : "Provider Dianne Kreptowski".
     "rendering provider", "attending provider", "provider name", "provider",
 )
 _ROLE = re.compile(
@@ -47,7 +47,7 @@ _ROLE = re.compile(
 )
 
 
-# 2026-11-19 (user): a month or weekday read into a signer's name ("Freeland G Oliverio October",
+# : a month or weekday read into a signer's name ("Freeland G Oliverio October",
 # from "... on October 7, 2024") is never part of it.
 _DATE_WORDS = re.compile(
     # Months that are also first names (April, May, June, August, Jan) are left out.
@@ -62,7 +62,7 @@ def name_words(value: Optional[str]) -> list[str]:
 
 
 def same_person(a: Optional[str], b: Optional[str]) -> bool:
-    """Two signer names are one person (2026-11-19, user): any order, an initial for a word
+    """Two signer names are one person: any order, an initial for a word
     ("Oliverio Freeland Gerard" = "Freeland G Oliverio"): at least two full words in common,
     and every other word of the shorter name is an initial of a word of the other."""
     wa, wb = name_words(a), name_words(b)
@@ -83,12 +83,12 @@ def trim_provider_name(value: Optional[str]) -> Optional[str]:
     text = re.sub(r"\s{2,}", " ", _DATE_WORDS.sub(" ", _ROLE.sub(" ", str(value)))).strip()
     text = re.sub(r"\s+,", ",", text).strip(" ,;:")
     text = trim_name(text)
-    # 2026-11-19 (user): a clinic / hospital / facility is not a provider: Not Found.
-    # 2026-12-09 (user): nor a procedure / test label ("YAG Capsulotomy OD.").
+    # : a clinic / hospital / facility is not a provider: Not Found.
+    # : nor a procedure / test label ("YAG Capsulotomy OD.").
     return None if is_not_person(text) else text
 
 
-# 2026-11-19 (user): a provider name that is a place, not a person ("Valley Family Clinic",
+# : a provider name that is a place, not a person ("Valley Family Clinic",
 # "St Mary Hospital", "ABC Medical Group LLC"): dropped, the provider reads Not Found.
 FACILITY_WORDS = (
     "clinic", "clinics", "hospital", "hospitals", "facility", "facilities", "medical center",
@@ -112,8 +112,8 @@ def is_facility_name(value: Optional[str]) -> bool:
     return bool(value) and bool(_FACILITY.search(str(value)))
 
 
-# 2026-12-09 (user: "YAG Capsulotomy" read as the signer): a procedure, test or treatment label is
-# not a person -- a word ending like a procedure (-otomy, -ectomy, -plasty, -scopy ...) or a
+# : a procedure, test or treatment label is
+# not a person -- a word ending like a procedure (-otomy, -ectomy, -plasty, -scopy...) or a
 # procedure word.
 _PROCEDURE = re.compile(
     r"(?<![A-Za-z])(?:[a-z]*(?:otomy|ostomy|ectomy|plasty|scopy|graphy|centesis|pexy|rrhaphy|lysis|tripsy)"
@@ -141,7 +141,7 @@ def trim_signers(signers: Any, *, provider: bool = True) -> Any:
     for signer in signers:
         if isinstance(signer, dict) and signer.get("name"):
             signer = {**signer, "name": (trim_provider_name if provider else trim_name)(signer["name"])}
-        # The same person twice (2026-11-19, user): kept once, the fuller name, credentials merged.
+        # The same person twice: kept once, the fuller name, credentials merged.
         twin = next((o for o in out if isinstance(o, dict) and isinstance(signer, dict) and o.get("name")
                      and signer.get("name") and same_person(o["name"], signer["name"])), None)
         if twin is not None:

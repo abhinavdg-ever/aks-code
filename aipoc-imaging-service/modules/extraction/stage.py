@@ -208,7 +208,7 @@ def _store_headings(
     """Merge the headings into the stored ``ocr_results`` JSON of every engine that read the page."""
     for ocr_type in ("azuredocintel", "docling"):
         for name, headers in headers_by_page.items():
-            # 2026-12-26 (memory): one page's row at a time (was the whole chart's OCR per engine).
+            # One page's row at a time (was the whole chart's OCR per engine).
             page_json = _page_json(get_ocr_text(conn, chart_id, page_ids[name], ocr_type))
             if page_json is None:
                 continue
@@ -246,7 +246,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         with connect() as conn:
             final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
             final1 = get_ocr_texts(conn, chart_id, "docling")
-            # 2026-12-06 (user): no blank / junk pass 1 any more -- every page is extracted.
+            # : no blank / junk pass 1 any more -- every page is extracted.
 
         # The whole chart is extracted together, whichever pages are still to do.
         pages: list[dict[str, Any]] = []
@@ -267,7 +267,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             if not has_word_boxes(_page_json(final2.get(page["id"]))):
                 from_final1 += 1
             pages.append(extractable)
-        # 2026-12-26 (memory): the chart's raw OCR (every page's JSON, both engines) is not needed past here.
+        # The chart's raw OCR (every page's JSON, both engines) is not needed past here.
         del final1, final2
 
         with connect() as conn:
@@ -296,7 +296,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         }
         path = staging.write(ctx.chart_name, payload)
         debug_path = write_kv_debug(ctx.chart_name, payload)
-        # 2026-12-26 (memory): the payload is on disk; read back below, so one copy is live, not two.
+        # The payload is on disk; read back below, so one copy is live, not two.
         del payload, result
         pages_extracted = len(pages)
         del pages  # every page's words and boxes, built for the extractor
@@ -344,7 +344,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 )
                 if page["id"] in finishing:
                     mark_completed(conn, ctx, page["id"])
-        # 2026-12-06 (user): P1-P4, the very bad, unsure signature reads, for the LLM stage.
+        # : P1-P4, the very bad, unsure signature reads, for the LLM stage.
         from common import llm_flags
 
         llm_flags.record(ctx.chart_name, "provider", flagged, {p["id"]: p.get("page_number") for p in ctx.pages})
@@ -400,7 +400,7 @@ def _selected(staged_page: Optional[staging.StagedPage], field_id: str) -> list[
 
 def _text_bounds(staged_page: staging.StagedPage) -> Optional[tuple[float, float]]:
     """The page's text extent (top, bottom) from every staged row's box, any field: where the
-    page's text starts and ends (2026-12-02, signature position). None without boxes."""
+    page's text starts and ends. None without boxes."""
     tops, bottoms = [], []
     for rows in (staged_page.fields or {}).values():
         for row in rows or []:
@@ -415,12 +415,12 @@ def _text_bounds(staged_page: staging.StagedPage) -> Optional[tuple[float, float
 
 
 def provider_llm_flags(sig: dict[str, Any], staged_page: Optional[staging.StagedPage]) -> list[dict[str, Any]]:
-    """P1-P4 (2026-12-06, user; llm_canon.json flags): the very bad, unsure signature reads for the
+    """P1-P4: the very bad, unsure signature reads for the
     LLM stage, from the page's own Key/Value rows only.
 
     P1 provider credentials in the page's last lines (the last 35% of its text), outside the
        header, but no signature read;
-    P2 a signature key was read ("Electronically signed by" ...) but no signer name after it, or a
+    P2 a signature key was read ("Electronically signed by"...) but no signer name after it, or a
        name that is not a name (under two words of two letters or more);
     P3 a signature was found but its confidence is under 0.40;
     P4 the handwritten-signature detector found a signer at 0.80+ that no row used."""
@@ -471,7 +471,7 @@ def page_signature(staged_page: Optional[staging.StagedPage]) -> dict[str, Any]:
     electronic signatures; with a single one, its accepted provider_name and
     provider_credentials rows for what that signature lacks."""
     if staged_page is None:
-        # 2026-12-03 (user): Key/Value Extract never read the page: Signature No, still with a
+        # : Key/Value Extract never read the page: Signature No, still with a
         # low confidence -- the backup (0.40), flagged -- never blank.
         return {**signature_fields(None), "confidence": conf.backup()}
     # Every row: signature_fields counts the accepted ones and those scored above 0.7.
@@ -483,20 +483,20 @@ def page_signature(staged_page: Optional[staging.StagedPage]) -> dict[str, Any]:
         text_bounds=_text_bounds(staged_page),
     )
     if fields.get("confidence") is None:
-        # No signature and no provider: how sure the page has none (2026-10-25, user).
+        # No signature and no provider: how sure the page has none.
         fields["confidence"] = staged_page.absent.get("electronic_signature")
     if fields.get("confidence") is None:
-        # 2026-11-19 (user): a Not Found always has a confidence: a signature row was there but
+        # : a Not Found always has a confidence: a signature row was there but
         # gave no name or credentials -> how sure there is no provider name (1 - the best
         # turned-down candidate's p), else the backup.
         fields["confidence"] = staged_page.absent.get("provider_name", conf.backup())
-    # 2026-11-01 (user): a signature block's role words are never part of the name.
+    # : a signature block's role words are never part of the name.
     from modules.names import trim_provider_name, trim_signers
 
     if fields.get("provider_name"):
         trimmed = trim_provider_name(fields["provider_name"]) or None
         if trimmed is None and fields.get("signature_present"):
-            # A clinic / hospital left after trimming (2026-11-19, user): Signature Yes, the
+            # A clinic / hospital left after trimming: Signature Yes, the
             # provider Not Found, the confidence capped at 0.30.
             fields["provider_dropped"] = "facility"
             fields["confidence"] = conf.dropped(fields.get("confidence"))

@@ -65,11 +65,11 @@ NOISY_LOGGERS = (
 ALWAYS_QUIET = ("azure.identity._credentials.chained",)
 
 DEFAULT_AZURE_LOG_LEVEL = "WARNING"
-# Times are IST on every host (2026-12-07, user; common/ist.py), marked so a reader never guesses.
+# Times are IST on every host, marked so a reader never guesses.
 LOG_FORMAT = (
     "%(asctime)s IST %(levelname)s [%(proc)s] [%(chart)s][%(page)s] [%(stage)s] %(message)s"
 )
-# Which process wrote the line (2026-11-10, user): "api", or "worker-<container id>" in a queue
+# Which process wrote the line: "api", or "worker-<container id>" in a queue
 # worker, so lines from several workers in the one log file can be told apart.
 _PROCESS_TAG = "api"
 
@@ -79,8 +79,8 @@ def set_process_tag(tag: str) -> str:
     _PROCESS_TAG = (tag or "").strip() or "api"
     return _PROCESS_TAG
 LOG_FORMAT_COLOR = LOG_FORMAT
-# 2026-11-07 (user): keep a week. Rotation drops older backups only when a process runs
-# across midnight, so purge_old_logs() also checks on the first trigger of each day.
+# : keep a week. Rotation drops older backups only when a process runs
+# across midnight, so purge_old_logs also checks on the first trigger of each day.
 LOG_BACKUP_COUNT = int(os.environ.get("LOG_BACKUP_DAYS") or "7")
 
 # Stable palette for worker tags (not hash()-based — process-stable).
@@ -220,12 +220,12 @@ _KEEP_FILES = {"README.md", _PURGE_MARK, "cosmos_mirror_failed.tsv"}
 
 def purge_old_logs(days: int | None = None, *, today: date | None = None, force: bool = False) -> list[Path]:
     """Delete files in the log folder older than ``days`` (LOG_BACKUP_DAYS, default 7):
-    a dated file (``core-pipeline.log.2026-10-07``) by the date in its name, any other file
+    a dated file by the date in its name, any other file
     by its last change. Lines of ``rotation.log`` older than that are dropped too.
 
     Runs once a day: the first call of the day leaves ``.last_purge`` with the date and
     later calls that day return at once (``force`` skips the check). Never raises.
-    """
+"""
     days = LOG_BACKUP_COUNT if days is None else days
     today = today or today_ist()
     cutoff = today - timedelta(days=max(1, days))
@@ -315,7 +315,7 @@ def _worker_color(name: str) -> str:
     return f"{_WORKER_COLORS[idx]}{name}{_RESET}"
 
 
-# 2026-12-08 (user: "Not able to understand a log"): the punctuation the messages use, in ASCII.
+# : the punctuation the messages use, in ASCII.
 # The file is UTF-8, but an editor that opens it as Windows ANSI (WinSCP) shows an em dash as
 # "â€"". Names and page text keep their own letters; only these symbols change.
 ASCII_PUNCTUATION = str.maketrans({
@@ -350,7 +350,7 @@ class _ChartAwareFormatter(logging.Formatter):
 
 
 class _IstDailyFileHandler(TimedRotatingFileHandler):
-    """Rotates at IST midnight and names each backup by its IST day (``core-pipeline.log.2026-12-07``),
+    """Rotates at IST midnight and names each backup by its IST day,
     whatever the host's timezone (the containers run in UTC)."""
 
     def computeRollover(self, currentTime: int) -> int:  # noqa: N802 - logging's name

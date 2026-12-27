@@ -1,5 +1,4 @@
-"""The one LLM caller every stage uses (2026-12-12, user; overhaul doc "Imaging pipeline overhaul:
-platform and stage order").
+"""The one LLM caller every stage uses.
 
 Each stage asks its own questions inside the stage: rotation, readability and blank / junk (stages 1-3),
 page type (``llm_page_type``), continuity, the Final checks (``llm_final``) and encounter consistency
@@ -11,7 +10,7 @@ page type (``llm_page_type``), continuity, the Final checks (``llm_final``) and 
 
 Every call returns JSON with a confidence and a reason. The answer, its model and the prompt version
 (the first 12 hex of the SHA-256 of the shared prompt and the task blocks used) are kept beside the
-value it checked. Every call is asked (no answer cache, 2026-12-12), tried once, and
+value it checked. Every call is asked, tried once, and
 their tokens go to run_usage / page_usage. No page text, names, DOB or member IDs are logged.
 """
 from __future__ import annotations
@@ -82,7 +81,7 @@ CROPS = {"bottom_40": (0.0, 0.60, 1.0, 1.0), "header_band": (0.0, 0.0, 1.0, 0.20
 
 def image_of(path: Optional[Path], side: Optional[int] = None, crop: Optional[str] = None) -> Optional[dict[str, Any]]:
     """A page image, at most ``image_side`` pixels a side, high detail; None when it cannot be read.
-    ``crop`` (2026-12-19, LLM design): a named part of the page (``CROPS``: bottom_40 for signatures)."""
+    ``crop``: a named part of the page (``CROPS``: bottom_40 for signatures)."""
     if path is None or not Path(path).is_file():
         return None
     from common import llm_flags
@@ -92,7 +91,7 @@ def image_of(path: Optional[Path], side: Optional[int] = None, crop: Optional[st
         from PIL import Image, ImageOps
 
         with Image.open(path) as img:
-            # 2026-12-23 (user: "180 upturning lot of cases coming"): the page as OpenCV (the rotation algorithm, the
+            # : the page as OpenCV (the rotation algorithm, the
             # corrected page) and the browser see it -- with its EXIF orientation applied.
             img = (ImageOps.exif_transpose(img) or img).convert("RGB")
             if crop in CROPS:
@@ -147,7 +146,7 @@ def ask(names: list[str] | str, values: dict[str, Any], *, module: str, text: Op
     out = {**got, "prompt_version": version}
     if not isinstance(out.get("json"), dict) and "error" not in out:
         out["error"] = "the answer was not the JSON asked for"
-    # 2026-12-15 (user: "Can we maintain how many rejects as well?"): every call is counted with its outcome --
+    # : every call is counted with its outcome --
     # ok, rejected (an answer that was not JSON or did not fit the schema) or failed (no answer).
     outcome = "failed" if out.get("failed") else "rejected" if out.get("error") else "ok"
     from modules.llm_assist.stage import settings

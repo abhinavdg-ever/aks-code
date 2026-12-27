@@ -1,5 +1,4 @@
-"""Member Name / DOB confidence calibration (2026-11-23, user: "fix the member confidence
-calibration").
+"""Member Name / DOB confidence calibration.
 
 The Confidence Analysis showed member confidence out of step with how often it is right: the fixed
 0.60 whole-page find was right about 96% of the time, while pages at 95-100% were right about
@@ -24,8 +23,8 @@ measures the raw scores, never already-calibrated ones.
 
 Run on the VM (counts only, never names or dates):
 
-    python -m modules.member.calibration            # the table
-    python -m modules.member.calibration --write    # and store it in confidence_canon.json
+    python -m modules.member.calibration # the table
+    python -m modules.member.calibration --write # and store it in confidence_canon.json
 
 then re-run the charts' member and Final stages (``only: ["member_verify", "imaging_final"]``,
 ``skip_ocr: true``) for the stored values to change.

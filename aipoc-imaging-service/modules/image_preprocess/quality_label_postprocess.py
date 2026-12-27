@@ -1,7 +1,6 @@
 """End-of-stage quality label post-processing (from image_preprocessing).
 
-A grade flip caps ``quality_score`` into the new band (2026-12-06, user; Overview stage 1,
-``score_in_band``); the analyzer's raw score is kept in ``quality_detail.raw_quality_score``.
+A grade flip caps ``quality_score`` into the new band; the analyzer's raw score is kept in ``quality_detail.raw_quality_score``.
 """
 from __future__ import annotations
 
@@ -9,7 +8,7 @@ import re
 from collections import Counter
 
 
-# High >= 0.70, Medium 0.40-0.70, Low < 0.40 (2026-11-14, user: kept after pricing 0.80 / 0.50
+# High >= 0.70, Medium 0.40-0.70, Low < 0.40.
 # and 0.75 / 0.50 against Doc Intel volume).
 QUALITY_HIGH_AT = 0.70
 QUALITY_MEDIUM_AT = 0.40
@@ -27,7 +26,7 @@ def base_quality_label(score_01: float | None) -> str | None:
     return "low"
 
 
-# The score a flipped grade is capped to (2026-12-06, user): down to the band's top, up to its bottom.
+# The score a flipped grade is capped to: down to the band's top, up to its bottom.
 BAND_TOP = {"medium": 0.69, "low": 0.39}
 BAND_BOTTOM = {"medium": QUALITY_MEDIUM_AT, "high": QUALITY_HIGH_AT}
 

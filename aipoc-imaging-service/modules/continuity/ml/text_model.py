@@ -1,8 +1,8 @@
-"""The page-pair text model in the pipeline (Brief 3 E3, Brief 2 Q3; 2026-11-22): one Bio_ClinicalBERT
+"""The page-pair text model in the pipeline: one Bio_ClinicalBERT
 cross-encoder, trained on Colab (training/continuity/text-model/train_pairs.py), run here through
 ONNX on CPU. It reads the end of page A and the start of page B and gives two probabilities:
 
-* ``p_break``   -- the document ends after page A (one more continuity clue, ``p_break_text``);
+* ``p_break`` -- the document ends after page A (one more continuity clue, ``p_break_text``);
 * ``p_follows`` -- page B comes right after page A (the sequencing repair's pair score).
 
 The input is the trainer's: page A's non-empty lines joined, its last EDGE_CHARS characters, then its
@@ -11,7 +11,7 @@ last ``words_per_side`` words; page B's first EDGE_CHARS characters, then its fi
 
 Files in ``TEXT_MODEL_DIR`` (default ``models/continuity/text_model``): ``model.int8.onnx`` (made by
 ``python -m modules.continuity.ml.text_model quantize``) or ``model.onnx``, ``tokenizer/``,
-``label_space.json``. Missing folder or onnxruntime: ``status()`` says why and the clue is NaN.
+``label_space.json``. Missing folder or onnxruntime: ``status`` says why and the clue is NaN.
 """
 from __future__ import annotations
 

@@ -80,11 +80,11 @@ function pathFor(route: Route): string {
     if (route.mode === "imaging") params.set("mode", "imaging");
     if (route.from) params.set("from", route.from);
     if (route.page) params.set("page", String(route.page));
-    // 2026-12-16 (user): a chart opened from the Accuracy page's Client view shows Client in place of Final (LLM).
-    // 2026-12-20 (user: "in the URL have mode like view=Client"; "just client and llm_final"): every chart URL names
+    // : a chart opened from the Accuracy page's Client view shows Client in place of Final (LLM).
+    // : every chart URL names
     // its view -- client, or llm_final (Extracted, Final and Final (LLM)).
-    // 2026-12-22 (user: "make it show view=client"): the client's copy is always view=client.
-    // 2026-12-23 (user: "In client ui - only client view should be shown and no url ... like view="): the client's
+    // : the client's copy is always view=client.
+    // : the client's
     // copy shows Client only and names no view.
     if (!isClientCopy()) params.set("view", route.client ? "client" : "llm_final");
     const qs = params.toString();
@@ -114,6 +114,14 @@ export default function App() {
   // Bumped when an admin switches "Include Extracted" (profile menu): the views re-score.
   const [scoring, setScoring] = useState(0);
   setScoringAdmin(isAdmin);
+  // : an admin's Show archived; anyone else never shows archived charts.
+  const [showArchived, setShowArchived] = useState<boolean>(readShowArchived);
+  useEffect(() => {
+    if (!isAdmin && readShowArchived()) {
+      writeShowArchived(false);
+      setShowArchived(false);
+    }
+  }, [isAdmin]);
   const leaveGuard = useRef<((run: () => void) => void) | null>(null);
 
   function guardedNavigate(next: Route) {
@@ -229,7 +237,7 @@ export default function App() {
                   }
                 : undefined
             }
-            // 2026-12-09 (user: "Please remove the switch.. show both"): no No LLM | LLM switch;
+            // : no No LLM | LLM switch;
             // admins see Extracted and Extracted (LLM) side by side in Page Details.
             onLogout={handleLogout}
           />
@@ -260,7 +268,7 @@ export default function App() {
             }
           />
         ) : route.view === "accuracy" && !isAdmin ? (
-          // 2026-11-29 (user): Accuracy View is for admins only.
+          // : Accuracy View is for admins only.
           <div className="workspace">
             <p className="accuracy-note">This page is for admins only.</p>
           </div>

@@ -77,7 +77,7 @@ def _ocr_onnx(image_path: Path) -> dict[str, Any]:
     from modules.image_preprocess._cv2 import LOCK as CV_LOCK
 
     # RapidOCR runs OpenCV inside: one page at a time, never beside stage 1's OpenCV
-    # calls (heap corruption on the VM with several at once; 2026-11-01).
+    # calls.
     with CV_LOCK:
         result, _ = engine(str(image_path))
     from PIL import Image
@@ -215,7 +215,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
-            # Every page (2026-12-06, user): Final OCR 1 runs right after Tesseract, before
+            # Every page: Final OCR 1 runs right after Tesseract, before
             # blank / junk pass 1; later stages set the pages pass 1 settles aside
             # (stages/_support.pass1_ruled_out).
             todo = [p for p in ctx.pages if p["id"] in ctx.todo]
@@ -225,7 +225,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         from common.db import get_quality_map, page_blocks_prelim
         from modules.ocr.edge_check import check as edge_check, fix_text, spacing_fix
 
-        # Docling's first / last row against Tesseract's (2026-11-19, user): a row only
+        # Docling's first / last row against Tesseract's: a row only
         # split or run together differently takes Tesseract's line; a missing one is
         # recorded for the routing (modules/ocr/edge_check.py). Trusted Tesseract only.
         tesseract: dict[int, str] = {}
@@ -259,7 +259,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 if fixed != page_doc["content"]:
                     page_doc["content"] = fixed
                     page_doc["markdown"] = fix_text(page_doc["markdown"], tess)
-                # 2026-12-06 (user; Overview stage 3): every line that differs from Tesseract's only
+                # : every line that differs from Tesseract's only
                 # in spacing takes Tesseract's line.
                 spaced, n = spacing_fix(page_doc["content"], tess)
                 page_doc["spacing_fixed"] = n
@@ -303,7 +303,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 )
             else:
                 logger.info("Final1 RapidOCR-onnx workers=%d", workers)
-            # 2026-12-26 (memory): each page is written as it comes back, in page order (pool.map), and
+            # Each page is written as it comes back, in page order (pool.map), and
             # dropped -- the stage used to hold every page's Docling document, words and markdown until the
             # last page was read. One short transaction per page.
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="page") as pool:
@@ -327,7 +327,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         with connect() as conn:
             stored = get_ocr_texts(conn, chart_id, "docling")
 
-        # 2026-12-26 (memory): one page at a time -- parsed, written, dropped (was every page's parsed
+        # One page at a time -- parsed, written, dropped (was every page's parsed
         # document in one list, then one json.dumps of the whole chart).
         def out_pages():
             for page in ctx.pages:

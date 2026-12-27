@@ -1,7 +1,7 @@
 import type { ImagingPageResult } from "./api";
 
-/** A page as Final shows it (2026-12-09, user): member, encounter type and provider from its
- * imaging_final row. 2026-12-10 (user: "fallback at previous stage if they don't exist"): a page
+/** A page as Final shows it: member, encounter type and provider from its
+ * imaging_final row.: a page
  * with no imaging_final row keeps its own values (Extracted (LLM), else Extracted). Every other value
  * is the page's own (DOS, page type, codability and specialty already have their own final* fields). */
 export function finalView(page: ImagingPageResult): ImagingPageResult {
@@ -21,22 +21,22 @@ export function finalView(page: ImagingPageResult): ImagingPageResult {
   };
 }
 
-/** The Page Details rows each Final (LLM) answer stands for (2026-12-12, overhaul). */
+/** The Page Details rows each Final (LLM) answer stands for. */
 export const FINAL_LLM_ROWS: Record<string, string> = {
   page_type: "page_type", page_subtype: "page_type", codeable: "page_type",
   dos_from: "dos", dos_to: "dos",
   electronic_signature: "signature", provider_name: "signature", provider_credentials: "signature",
   name: "member", dob: "member",
   blank_junk: "blank_junk", visibility: "readability",
-  // 2026-12-20 (user): the rotation LLM's turn.
+  // : the rotation LLM's turn.
   orientation: "rotation", mirrored: "rotation",
-  // 2026-12-13 (user): a page the LLM made Main again takes the previous Main page's values on these too.
+  // : a page the LLM made Main again takes the previous Main page's values on these too.
   specialty: "unjunked", encounter: "unjunked",
-  // 2026-12-23 (user: "Duplicates: logic and LLM calls"): the duplicate LLM's verdict.
+  // : the duplicate LLM's verdict.
   duplicate: "duplicate",
 };
 
-/** 2026-12-20 (user: "I just want the fields LLM was asked about the page in grey. not anything random"): the rows each
+/**: the rows each
  * LLM question answers -- the only rows greyed. Codability, specialty, encounter type and mirrored are never asked. */
 export const LLM_ASKED_ROWS: Record<string, string> = {
   page_type: "page_type", page_subtype: "page_type",
@@ -47,14 +47,13 @@ export const LLM_ASKED_ROWS: Record<string, string> = {
   duplicate: "duplicate",
 };
 
-/** The questions the LLM answered on the page and Final (LLM) used; in Client all but the provider signature (the
- * answers Client takes; 2026-12-21, user, as the backend's final_source.CLIENT_FINAL_COLUMNS). */
+/** The questions the LLM answered on the page and Final (LLM) used; in Client all but the provider signature. */
 export function llmUsed(page: ImagingPageResult, client = false): Set<string> {
   const used = page.finalLlm?.used ?? [];
   return new Set(client ? used.filter((kind) => kind !== "signature") : used);
 }
 
-/** A page as Final (LLM) shows it (2026-12-12, overhaul): its Final view with the LLM's answers on top;
+/** A page as Final (LLM) shows it: its Final view with the LLM's answers on top;
  * a field the LLM did not answer keeps its Final value. */
 export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
   const base = finalView(page);
@@ -66,7 +65,7 @@ export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
     ...(llm.codeable ? { finalCodeable: llm.codeable } : {}),
     ...(llm.blankOrJunk !== undefined ? { finalBlankOrJunk: llm.blankOrJunk } : {}),
     ...(llm.readable !== undefined ? { finalReadable: llm.readable } : {}),
-    // 2026-12-23 (user): Final (LLM)'s own duplicate verdict (the duplicate LLM's), scored for this layer.
+    // : Final (LLM)'s own duplicate verdict (the duplicate LLM's), scored for this layer.
     ...(llm.isDuplicate !== undefined
       ? { isDuplicate: llm.isDuplicate, duplicateOf: llm.isDuplicate ? llm.duplicateOf ?? base.duplicateOf ?? null : null }
       : {}),
@@ -83,7 +82,7 @@ export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
       : {}),
     ...(llm.memberName !== undefined ? { memberName: llm.memberName ?? null, memberDob: llm.memberDob ?? null } : {}),
     ...(llm.memberMatch !== undefined ? { finalMemberMatch: llm.memberMatch ?? null } : {}),
-    // 2026-12-15 (user): the LLM's list replaces Final's, empty too (two sent, one answered -> one).
+    // : the LLM's list replaces Final's, empty too (two sent, one answered -> one).
     ...(llm.memberOtherNames !== undefined ? { memberOtherNames: llm.memberOtherNames } : {}),
     ...(llm.dosFrom !== undefined ? { finalDosFrom: llm.dosFrom, finalDosTo: llm.dosTo } : {}),
     ...(llm.specialty !== undefined ? { finalSpecialty: llm.specialty } : {}),
@@ -99,7 +98,7 @@ export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
   };
 }
 
-/** The kinds sent to the LLM whose answer was not used (2026-12-12, user: lighter gray). */
+/** The kinds sent to the LLM whose answer was not used. */
 export function finalLlmSent(page: ImagingPageResult): Set<string> {
   return new Set(page.finalLlm?.sent ?? []);
 }
@@ -117,7 +116,7 @@ export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
   if (llm.readable !== undefined) out.add("readability");
   if (llm.orientationAngle != null) out.add("rotation");
   if (llm.isDuplicate !== undefined) out.add("duplicate");
-  // 2026-12-20 (user: "why only speciality was sent?"): Final (LLM) always carries the page's specialty (a rule may set
+  // : Final (LLM) always carries the page's specialty (a rule may set
   // it), so it counts as an LLM answer only when the LLM made a junk page Main again.
   if (llm.blankOrJunk !== undefined && (llm.specialty !== undefined || llm.encounterType !== undefined)) out.add("unjunked");
   return out;
@@ -126,9 +125,8 @@ export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
 /** Client: the page's Final (LLM) answers without the provider signature, as services/final_source.py's client
  * mode reads them. */
 export function clientLlm(page: ImagingPageResult): ImagingPageResult {
-  // 2026-12-22: Client = Final (LLM) but the provider signature, which stays Final's (2026-12-21, user: "all
-  // parameters except Provider Signature from final LLM in client for now"; the backend's _client_column). Was: only
-  // the LLM's DOS and Blank / Junk (2026-12-16 / 12-20).
+  // : Client = Final (LLM) but the provider signature, which stays Final's. Was: only
+  // the LLM's DOS and Blank / Junk.
   const llm = page.finalLlm;
   if (!llm) return page;
   const { providerSignature: _s, providerName: _n, providerCredentials: _c, ...kept } = llm;
@@ -145,7 +143,7 @@ export function clientLlm(page: ImagingPageResult): ImagingPageResult {
   };
 }
 
-/** The page's last Blank / Junk word (2026-12-13, user: "Still not totally fixed on Blank Junk"): Final (LLM)'s
+/** The page's last Blank / Junk word: Final (LLM)'s
  * answer when the LLM gave one, else Final's, else the stage's. */
 export function lastBlankOrJunk(page: ImagingPageResult | null | undefined): string {
   return String(page?.finalLlm?.blankOrJunk ?? page?.finalBlankOrJunk ?? page?.blankOrJunk ?? "");

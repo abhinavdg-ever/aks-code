@@ -1,4 +1,4 @@
-"""LLM review of the pages blank / junk marked ``review_llm_bj`` (2026-12-05, user).
+"""LLM review of the pages blank / junk marked ``review_llm_bj``.
 
 A page is marked in ``staging/blank_junk.json`` (``final.review``, see stage.review_llm_reasons)
 when the rules and the model disagree, its confidence is low, or a check flagged it. This module
@@ -6,10 +6,10 @@ sends each such page to the LLM with the PREVIOUS and NEXT pages: each page's te
 else Final OCR 1) and, unless ``--no-images``, its image. The LLM answers Main / Junk (and the
 kind) / Blank, judging handwritten pages and written marks too.
 
-    python -m modules.blank_junk.llm_review <chart_name> [<chart_name> ...]
+    python -m modules.blank_junk.llm_review <chart_name> [<chart_name>...]
         [--dry-run] [--input both|image|text] [--limit N]
 
-``--input`` (2026-12-05, user: skip the OCR when the image is sent, if the cost is high): both
+``--input``: both
 (default: each page's OCR text and image), image (the images only; a page with no image falls
 back to its text), text (the OCR text only).
 
@@ -19,7 +19,7 @@ back to its text), text (the OCR text only).
 * Writes ``staging/blank_junk_llm_review.json``: per page the rules' verdict, the model, the LLM's
   answer and whether they agree. Nothing in the database changes: a reviewer decides.
 * No page text in the log or the output file; the LLM is told not to quote names or dates.
-* Token usage and cost per page and per chart (2026-12-05, user), also as rows of
+* Token usage and cost per page and per chart, also as rows of
   ``staging/llm_usage.csv`` (common.llm_usage: page, module, model, input, output, cost, and an
   overall row); prices from common.llm_usage.
 """
@@ -277,7 +277,7 @@ def review_chart(chart_name: str, *, dry_run: bool = False, images: bool = True,
     }
     if not dry_run:
         (staging_dir(chart_name) / OUTPUT_FILE).write_text(json.dumps(result, indent=1), encoding="utf-8")
-        # 2026-12-05 (user): every call in staging/llm_usage.csv, with the chart's overall row.
+        # : every call in staging/llm_usage.csv, with the chart's overall row.
         llm_usage.record(chart_name, "blank_junk", LLM_STEP, [
             llm_usage.row(record.get("page_number") or name, "blank_junk", LLM_STEP, deployment, record["llm"]["tokens"])
             for name, record in out_pages.items()

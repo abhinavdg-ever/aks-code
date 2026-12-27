@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Archive, Bot, ClipboardList, Database, DollarSign, FlaskConical, Keyboard, LogOut, Search, Users } from "lucide-react";
+import { Archive, Bot, ClipboardList, DollarSign, FlaskConical, Keyboard, LogOut, Search, Users } from "lucide-react";
 import { KEYBOARD_SHORTCUTS } from "./shortcuts";
 import { type ExtractedMode } from "./extractedMode";
 import { roleLabel } from "./UsersView";
@@ -16,15 +16,15 @@ type Props = {
   onOpenUsers?: () => void;
   /** Admins only: given, the menu offers Search (a word in the Tesseract OCR). */
   onOpenSearch?: () => void;
-  /** Admins only (2026-12-20): given, the menu offers LLM Cost (cost by chart). */
+  /** Admins only: given, the menu offers LLM Cost (cost by chart). */
   onOpenLlmCost?: () => void;
   /** Every user: their own history of ground-truth saves. */
   onOpenReviewLog?: () => void;
-  /** Admins only (2026-11-14): the store this browser reads, and the ones it can switch to. */
-  /** 2026-12-08 (user): admins on our copy: the chart view's Extracted, No LLM or LLM. */
+  /** Admins only: the store this browser reads, and the ones it can switch to. */
+  /**: admins on our copy: the chart view's Extracted, No LLM or LLM. */
   extractedMode?: ExtractedMode;
   onChangeExtractedMode?: (mode: ExtractedMode) => void;
-  /** 2026-12-16 (user): admins: charts with an archived tag hidden (default) or shown. */
+  /**: admins: charts with an archived tag hidden (default) or shown. */
   showArchived?: boolean;
   onChangeShowArchived?: (show: boolean) => void;
   onLogout: () => void;

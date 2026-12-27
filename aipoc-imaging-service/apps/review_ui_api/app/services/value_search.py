@@ -8,7 +8,7 @@ conditions must hold (AND). A page is a ``page_list`` row; its ground truth is t
 with its matching pages and, per page, both sides of every searched column. Columns are
 named from the whitelist only; values are always bound parameters.
 
-On Cosmos (2026-11-08) the same search runs over the precomputed chart summaries
+On Cosmos the same search runs over the precomputed chart summaries
 (store/cosmos/summaries.py: each page's ``imaging_final`` and ground truth, rebuilt only when
 the chart changed), matched in Python with the same rules (``_COSMOS``).
 """

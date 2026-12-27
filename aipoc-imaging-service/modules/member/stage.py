@@ -20,7 +20,7 @@ from the names NER read out of the page's patient-name sentences, so with
 document can be Rejected. That is recorded on every row (``ner_enabled``) and in
 the summary's decision_reason so a rules-only run is never read as a full one.
 
-Confidence (2026-11-14, docs/specials/CONFIDENCE_LOGIC.md section 12): name, DOB and member
+Confidence: name, DOB and member
 ID each have their own (``member_field_confidences``: the KV row's model score, backup or
 flipped); the page column keeps the lowest; the chart value is an agreement rate.
 """
@@ -168,8 +168,7 @@ def _reads(field_id: str, want: str, text: Any) -> bool:
 
 
 def _field_row(field_id: str, value: str, staged_page: Any, key: str = "") -> Optional[dict[str, Any]]:
-    """The staged key / value row the shown member value came from (2026-11-20, user: the
-    confidence of the value on screen, never another row's). Only rows that read the value
+    """The staged key / value row the shown member value came from. Only rows that read the value
     (their value, else their sentence) count:
       1. the row the member stage took it from (``key``, from its key source);
       2. else a row KV Extract accepted and selected (by its value, then by its sentence);
@@ -208,25 +207,24 @@ def _chosen(row: dict[str, Any]) -> bool:
 
 def _field_raw(field_id: str, value: Any, source: Any, key_source: Any,
                staged_page: Any) -> tuple[Optional[float], str]:
-    """One member identifier's raw confidence and its source (2026-11-19, user; sources for the
-    calibration, 2026-11-23: ``kv_row`` / ``whole_page`` / ``dropped`` / ``not_found``):
+    """One member identifier's raw confidence and its source:
 
     * read from a key / value row (its value, or the member found in its sentence, key
       source "sentence: <key>"): THAT row's rule score x model_score (``row_confidence``),
-      never another row's (2026-11-20, user; ``_field_row``);
+      never another row's;
     * found by searching the whole page (the rules, GLiNER): ``confidence.whole_page`` (0.60);
     * Member ID: the mean of every ID row KV Extract accepted and selected;
     * nothing read: None."""
     value = _clean(value)
     if not value:
-        # A DOB post-processing dropped (dob_filter.py, 2026-11-19, user): Not Found, 0.30.
+        # A DOB post-processing dropped: Not Found, 0.30.
         if str(key_source or "").startswith("dropped:"):
             return conf.dropped(), "dropped"
         return None, "not_found"
     from modules.extraction.results import row_confidence
 
     if field_id == "member_id" and staged_page is not None:
-        # 2026-11-19 (user): the Member ID cell lists every ID KV Extract chose (FIN, MRN, ...);
+        # : the Member ID cell lists every ID KV Extract chose (FIN, MRN,...);
         # its confidence is the mean of those rows (accepted and selected).
         rows = [r for r in staged_page.rows("member_id") if isinstance(r, dict) and str(r.get("value") or "").strip()]
         found = conf.mean(row_confidence(r) for r in rows if _chosen(r))
@@ -257,11 +255,11 @@ def member_field_raw(page: Any, staged_page: Any = None) -> dict[str, tuple[Opti
         if isinstance(value, date):
             value = value.isoformat()
         out[field_id] = _field_raw(field_id, value, get(page, source), get(page, key_source), staged_page)
-    # 2026-12-13 (user: "In case of multiple names extracted - Make it lower of them - 10pp.. same with
-    # dob"): another person beside the page's name -- KV Extract's own pick (model_name_conflict) or a
+    # : another person beside the page's name -- KV Extract's own pick (model_name_conflict) or a
     # key / value name the model scores above flags.M2.model_score_above (0.80) -- makes the name's confidence
-    # the highest of theirs less 10 points (2026-12-25, user; the lowest less 10 from 2026-12-13); another DOB
-    # above it does the same for the DOB. (Was the average of the two names, 2026-12-02.)
+    # the highest of theirs less 10 points; another DOB
+    # above it does the same for the DOB.
+    # above it does the same for the DOB.
     for field_id, others in (("name", _other_names(page, staged_page, get(page, "detected_name", "extracted_name"))),
                              ("dob", _other_dobs(staged_page, get(page, "detected_dob", "extracted_dob")))):
         own, source = out.get(field_id) or (None, "not_found")
@@ -280,7 +278,7 @@ def patient_key(field: str, row: dict[str, Any]) -> bool:
     from pathlib import Path
 
     key = " ".join(str(row.get("key") or "").split()).casefold()
-    # 2026-12-13 (user; 65247852_55368110 page 3): a keyless read ("near:DOB", "near:MRN") is a name beside
+    # : a keyless read ("near:DOB", "near:MRN") is a name beside
     # the patient's DOB / ID in the header or footer (member_name/extract.py extract_keyless): a patient's.
     if not key or key.startswith("near:"):
         return True
@@ -295,8 +293,7 @@ def patient_key(field: str, row: dict[str, Any]) -> bool:
 
 
 def extracted_cut() -> float:
-    """2026-12-25 (user: "for second match >0.98 show in Extracted. Second name >0.8 -> goes to LLM for second name
-    confirmation"): a second name above this shows in Extracted; flags.M2.extracted_score_above. The LLM cut, which
+    """: a second name above this shows in Extracted; flags.M2.extracted_score_above. The LLM cut, which
     also lowers the confidence, is flags.M2.model_score_above (0.80)."""
     from common.llm_flags import threshold
 
@@ -305,13 +302,13 @@ def extracted_cut() -> float:
 
 def _strong_rows(staged_page: Any, field: str) -> list[dict[str, Any]]:
     """The key / value rows of ``field`` read under a patient key (``patient_key``) that the model
-    scores above flags.M2.model_score_above (0.80; 2026-12-25, user: the cut that sends the page to the LLM). A
+    scores above flags.M2.model_score_above. A
     name must also read as a person's name (``is_person_name``), as for the M2 contenders."""
     from common.llm_flags import threshold
 
     if staged_page is None:
         return []
-    # 2026-12-25 (user: "Also lower confidence in such cases"): a second name the LLM is asked about (above 0.80)
+    # : a second name the LLM is asked about (above 0.80)
     # lowers the confidence too, though Extracted shows it only above 0.98.
     above = float(threshold("M2", "model_score_above", 0.80))
     return [r for r in staged_page.rows(field) if isinstance(r, dict) and str(r.get("value") or "").strip()
@@ -346,7 +343,7 @@ def _other_dobs(staged_page: Any, dob: Any) -> list[float]:
 
 
 def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str, Any]]:
-    """2026-12-02 (user; engine.verify_record): the page's member name came from the manifest
+    """: the page's member name came from the manifest
     search but KV Extract chose another person, kept in other_names. That row (accepted and
     selected, its value the page's other name, the page's own name not among them), else None."""
     if staged_page is None:
@@ -369,22 +366,22 @@ def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str
                  and " ".join(str(row.get("value") or "").split()).casefold() == others[0].casefold()), None)
 
 
-# 2026-12-14 (user; 67991985_56071247 page 16: "Patient Consent Form" read as the patient "Consent Form"): a value
+# : a value
 # naming a document, not a person, is never a contender or another name.
 NOT_A_PERSON = re.compile(
     r"\b(?:form|forms|consent|authori[sz]ation|agreement|report|record|records|note|notes|summary|history|"
     r"information|info|instructions?|questionnaire|registration|statement|notice|policy|letter|results?|"
     r"order|orders|plan|list|chart|page|document|education|insurance|signature|portal|request|release|"
     r"assessment|screening|referral|scheduling|schedule|privacy|financial|billing|medication|medications|"
-    # 2026-12-14 (user; 52745170_48221115 page 9, the LLM's "Another Patient"): another patient without a name
+    # : another patient without a name
     r"patient|patients|person|individual|member|unknown|unnamed|unidentified|redacted|anonymous|none|n/?a|"
-    # 2026-12-15 (user; 52752338_46399222 page 2, "Malignant Neoplasm"): a diagnosis is not a person
+    # : a diagnosis is not a person
     r"malignant|benign|neoplasms?|carcinoma|cancer|tumou?r|lymphoma|leukemia|melanoma|sarcoma|disease|disorder|syndrome|"
     r"not\s+(?:provided|stated|given|listed|found)|name\s+(?:not|unknown)|"
-    # 2026-12-14 (user; 70097908_56517826: "post falls"): a place or address read as a name
+    # : a place or address read as a name
     r"falls|springs|heights|beach|harbou?r|county|avenue|ave|street|blvd|boulevard|suite|ste|road|highway|hwy|"
     r"plaza|clinic|hospital|urology|pllc|llc|inc|"
-    # 2026-12-25 (user; 66593523_56318774 page 8, "Cw Historical"): an archive / source label is not a person
+    # : an archive / source label is not a person
     r"historical|archived?|legacy|scanned|imported|documents)\b",
     re.IGNORECASE)
 
@@ -399,10 +396,10 @@ _NOT_NAME_WORDS = frozenset(['an', 'and', 'apply', 'are', 'as', 'assessment', 'a
 
 
 def is_full_name(value: Any) -> bool:
-    """2026-12-14 (user: "For Member - It should be taking only when full names are present"): a person's name
+    """: a person's name
     with at least two words of two or more letters ("Tracy Jones", "Hart Stephen R"); "Tracy" or "J Smith" is not."""
     words = re.findall(r"[A-Za-z]+(?:['-][A-Za-z]+)*", str(value or ""))
-    # 2026-12-14 (user; 70088443_56513704: "MOUTH EVERY DAY" from "TAKE 1 TABLET BY MOUTH EVERY DAY"): a run of
+    # : a run of
     # everyday or clinical words is text, not a name.
     if any(w.casefold() in _NOT_NAME_WORDS for w in words):
         return False
@@ -413,13 +410,12 @@ def is_full_name(value: Any) -> bool:
 
 def with_contenders(others: Any, name: Any, dob: Any, member_name: Any, member_dob: Any, staged_page: Any
                     ) -> Optional[list[str]]:
-    """2026-12-13 (user: "Extracted should show the 2 entries no? why only llm?"): the page's other names plus
-    every contender that is not the member (``contenders``: key / value rows above 0.98, ``extracted_cut``, keyless ones
-    too; 2026-12-25),
+    """: the page's other names plus
+    every contender that is not the member,
     so Extracted shows a sure second patient (one above 0.80 only goes to the LLM). Names of one person are kept once."""
     from modules.member.engine import names_conflict, sounds_same
 
-    # 2026-12-14 (user; "Barbara Sr contained so should be 1 name"): an other name that is the member's is not another.
+    # : an other name that is the member's is not another.
     out = [str(n) for n in (others or []) if str(n or "").strip() and is_person_name(n)
            and not (member_name and not names_conflict(str(n), str(member_name)))]
     if staged_page is not None and member_name:
@@ -434,9 +430,9 @@ def with_contenders(others: Any, name: Any, dob: Any, member_name: Any, member_d
 
 def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows: Any, dob_rows: Any,
                above: Optional[float] = None) -> tuple[list[str], list[str]]:
-    """2026-12-13 (user: M2 names and M4 DOBs, through key / value and the manifest search): the page's patient contenders --
+    """: the page's patient contenders --
     the direct match (the name / DOB the page carries when it is the manifest member's) and every key /
-    value row the model scores above ``flags.M2.model_score_above`` (0.80, 2026-12-25). (people, dates): names that
+    value row the model scores above ``flags.M2.model_score_above``. (people, dates): names that
     sound the same or are forms of each other are one person, kept as the spelling closest to the
     member's; dates are compared as YYYY-MM-DD."""
     from common.llm_flags import threshold
@@ -480,13 +476,11 @@ def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows
 
 def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None, member_dob: Any = None
                   ) -> list[dict[str, Any]]:
-    """M1-M5 (2026-12-06, user; llm_canon.json flags): the unsure member reads, held in the
-    page's cart for llm_final (2026-12-12). M1 a name or DOB was read but its confidence is under 0.70;
+    """M1-M5: the unsure member reads, held in the
+    page's cart for llm_final. M1 a name or DOB was read but its confidence is under 0.70;
     M3 2+ names on the page that agree only through an initial ("J Smith" / "Jane Smith"); M5 the manual
-    scan found a name and key / value none; M2 two or more people among the contenders (the direct
-    match and the key / value names above 0.80, ``contenders``; or KV Extract's own pick of another person,
-    ``model_name_conflict``, 2026-12-25), M4 two or more DOBs among them -- both
-    always sent (2026-12-13, user; M2 and M4 folded in). ``member_name`` / ``member_dob``: the manifest's
+    scan found a name and key / value none; M2 two or more people among the contenders, M4 two or more DOBs among them -- both
+    always sent. ``member_name`` / ``member_dob``: the manifest's
     (a member_extraction_results row carries them as provided_*). Numbers only, never a name."""
     from common.llm_flags import flag, threshold
     from modules.member.engine import names_conflict
@@ -500,7 +494,7 @@ def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None
     member_dob = member_dob if member_dob is not None else get("provided_dob")
     confidence = _page_confidence(page, staged_page)
     out: list[dict[str, Any]] = []
-    # 2026-12-14 (user: "Lot of false alerts for member call"): a name counts for M1 / M5 only when it is a full name.
+    # : a name counts for M1 / M5 only when it is a full name.
     if (is_full_name(name) or dob) and confidence is not None and confidence < float(threshold("M1", "confidence_below", 0.50)):
         out.append(flag("M1", confidence))
     names = [name] if name else []
@@ -514,7 +508,7 @@ def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None
         out.append(flag("M3", confidence, pairs=initial_only))
     rows = (lambda f: staged_page.rows(f)) if staged_page is not None else (lambda f: [])
     people, dates = contenders(name, dob, member_name, member_dob, rows("name"), rows("dob"))
-    # 2026-12-25 (user: "compulsory for those pages to be sent to llm"): every page with a second name goes -- the
+    # : every page with a second name goes -- the
     # contenders, or KV Extract's own pick of another person beside the member found by the manifest search (that
     # pick already lowers the name's confidence, member_field_raw).
     if len(people) > 1:
@@ -523,15 +517,15 @@ def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None
         out.append(flag("M2", confidence, people=2))
     if len(dates) > 1:
         out.append(flag("M4", confidence, dobs=len(dates)))
-        # 2026-12-13 (user: "Page with M4 shouldn't run M1"): the low confidence is the two DOBs' own
+        # : the low confidence is the two DOBs' own
         # (member_field_raw: the lower less 10 points); M4 says it already.
         out = [f for f in out if f["code"] != "M1"]
-    # M5 the manual scan found a name and key / value none (2026-12-12, user; overhaul doc stage 4).
+    # M5 the manual scan found a name and key / value none.
     if staged_page is not None:
         kv_names = [r for r in staged_page.rows("name") if isinstance(r, dict) and r.get("accepted") and r.get("value")]
         if is_full_name(name) and not kv_names and not any(f["code"] == "M2" for f in out):
             out.append(flag("M5", confidence))
-    # 2026-12-14 (user: "For member i want very rare scenarios of low confidence or 2 names going"): a flag set
+    # : a flag set
     # "enabled": false in llm_canon.json (M3, M4, M5) is not raised.
     out = [f for f in out if threshold(f["code"], "enabled", True)]
     return out
@@ -552,23 +546,22 @@ def _initial_only(a: str, b: str) -> bool:
 
 def member_field_confidences(page: Any, staged_page: Any = None) -> dict[str, Optional[float]]:
     """``{"name", "dob", "member_id"}`` -> each identifier's confidence: its raw value
-    (``member_field_raw``) through the member calibration (2026-11-23, ``calibration.apply``; Name
-    and DOB, identity until fitted). A field not read has the measured chance "not found" is right
-    once fitted, else ``confidence.member_not_found`` (0.80, 2026-11-23, user)."""
+    (``member_field_raw``) through the member calibration. A field not read has the measured chance "not found" is right
+    once fitted, else ``confidence.member_not_found``."""
     from modules.member import calibration
 
     out: dict[str, Optional[float]] = {}
     for field_id, (raw, source) in member_field_raw(page, staged_page).items():
         value = calibration.apply(field_id, source, raw) if field_id in calibration.FIELDS else raw
         if value is None and source == "not_found":
-            # 2026-11-23 (user): not found and nothing measured -> 0.80.
+            # : not found and nothing measured -> 0.80.
             value = conf.member_not_found()
         out[field_id] = value
     return out
 
 
 def _page_confidence(page: Any, staged_page: Any = None) -> Optional[float]:
-    """``member_extraction_results.confidence`` (2026-11-14): the lowest of the page's name,
+    """``member_extraction_results.confidence``: the lowest of the page's name,
     DOB and member ID confidences (``member_field_confidences``), so the column keeps one
     number; None when nothing was read. Final keeps the three apart
     (``imaging_final.confidences.member_name`` / ``member_dob`` / ``member_id``)."""
@@ -579,14 +572,13 @@ def _page_confidence(page: Any, staged_page: Any = None) -> Optional[float]:
 
 
 def _agreement_rate(result: Any, status: str) -> Optional[float]:
-    """The chart's member decision as an agreement rate (2026-11-14, user: not a
-    confidence): pages that agree with the decision (wrong-member pages for failed,
+    """The chart's member decision as an agreement rate: pages that agree with the decision (wrong-member pages for failed,
     verified pages otherwise) / pages checked. The same number in the database
     (``member_verification_summary.confidence``) and the CSV. None when nothing was checked."""
     if not result.pages_checked:
         return None
     if status == "failed" and not result.pages_verified:
-        # requested_member_not_found (2026-11-29): every page checked agrees -- none names the member.
+        # requested_member_not_found: every page checked agrees -- none names the member.
         return 1.0
     agreeing = "wrong_member" if status in ("failed", "split") else "verified"
     backers = sum(1 for p in result.pages if p.db_page_status == agreeing)
@@ -603,7 +595,7 @@ def _ocr_text_map(conn: Any, chart_id: int) -> dict[int, str]:
     pages. If final2 is empty (skipped or failed), final1 is used.
     """
     prelim = get_ocr_texts(conn, chart_id, "tesseract")
-    # 2026-12-26 (memory): the text only, not every page's whole OCR JSON.
+    # The text only, not every page's whole OCR JSON.
     final1 = get_ocr_contents(conn, chart_id, "docling")
     final2 = get_ocr_contents(conn, chart_id, "azuredocintel")
     quality = get_quality_map(conn, chart_id)
@@ -642,8 +634,8 @@ def _pick_manifest_row(rows: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
     return max(rows, key=completeness)
 
 
-# 2026-11-04 (user): pages whose name, ID and DOB are read but never verified.
-# 2026-12-19 (user: "Dont skip anything except for Blank"): a junk page is verified as any page (was extract-only);
+# : pages whose name, ID and DOB are read but never verified.
+# : a junk page is verified as any page (was extract-only);
 # a blank page is still read only. The chart's decision (chart_decision.py) still sets junk aside.
 EXTRACT_ONLY_FLAGS = frozenset({"blank"})
 
@@ -752,7 +744,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             texts = _ocr_text_map(conn, chart_id)
 
         # Every page blank/junk/duplicate → nothing to verify; skip and complete.
-        # A chart of only blank / junk pages still has their member details read (2026-11-04,
+        # A chart of only blank / junk pages still has their member details read further down; only a chart of nothing but duplicates stops here.
         # user) further down; only a chart of nothing but duplicates stops here.
         all_blank_junk = bool(ctx.pages) and all(
             bj_flags.get(p["id"], "not_blank_junk") in EXTRACT_SKIP - EXTRACT_ONLY_FLAGS for p in ctx.pages
@@ -809,12 +801,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 "skipped": ctx.skipped,
             }
 
-        # Manifest rows come only from manifest_member_list, loaded by db-utilities (2026-11-07).
+        # Manifest rows come only from manifest_member_list, loaded by db-utilities.
         manifest = _pick_manifest_row(manifest_rows)
         if manifest is None:
             # No roster to verify against. Blank/junk pages are skipped as usual; the
-            # other pages are skipped as manifest_missing (2026-11-10, user: was left
-            # pending, so the chart never completed and showed Imaging in Progress).
+            # other pages are skipped as manifest_missing.
+            # Loading the manifest (db-utilities) and re-running member_verify fills it in.
             # Loading the manifest (db-utilities) and re-running member_verify fills it in.
             logger.warning(
                 "chart %s: no manifest rows for record_id=%s; member stage skipped (manifest_missing)",
@@ -873,8 +865,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 chart_id, manifest.get("id"),
             )
 
-        # Blank / junk / duplicate pages never take part in verification. Since 2026-11-04
-        # (user) the member name, ID and DOB are still read on blank and junk pages, for
+        # Blank / junk / duplicate pages never take part in verification.
+        # the member name, ID and DOB are still read on blank and junk pages, for
         # display only (EXTRACT_ONLY_FLAGS); a duplicate takes its original's values.
         page_map = ctx.page_map()
         extract_only = [
@@ -899,7 +891,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 chart_id,
             )
             if extract_only:
-                # Still read the member details on the blank / junk pages (2026-11-04, user).
+                # Still read the member details on the blank / junk pages.
                 from modules.extraction.stage import ensure_staging
 
                 dob = manifest.get("member_dob")
@@ -1064,7 +1056,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         )
 
         # A first summary from Extracted; imaging_final replaces it from the Final member values of
-        # Main pages (2026-12-06, user; Overview stage 13, modules/member/chart_decision.py).
+        # Main pages.
         final_status, reason = summary_status(result)
         if not result.ner_enabled and reason not in {"manifest_name_incomplete"}:
             # Make the limitation legible wherever the decision is read.
@@ -1087,7 +1079,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 decision_reason=reason[:50],
             )
 
-        # 2026-12-06 (user): M1-M3, the very bad, unsure member reads, for the LLM stage.
+        # : M1-M3, the very bad, unsure member reads, for the LLM stage.
         from common import llm_flags
 
         llm_flags.record(chart_name, "member", flagged, {p["id"]: p.get("page_number") for p in ctx.pages})
@@ -1102,7 +1094,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     "document_decision": result.db_document_decision,
                     "matched_name": manifest.get("member_name") or "",
                     "name_mode": result.name_mode,
-                    # An agreement rate, the database's number (2026-11-14).
+                    # An agreement rate, the database's number.
                     "confidence": _agreement_rate(result, final_status) if result.pages_checked else "",
                     "pages_checked": result.pages_checked,
                     "pages_matched": result.pages_verified,

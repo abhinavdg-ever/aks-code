@@ -23,7 +23,7 @@ _SKIP_PATHS = frozenset({
 
 NOISY_LOGGERS = ("azure", "urllib3", "msal", "httpx", "httpcore")
 
-# Log times are IST on every host (2026-12-07, user: "all logs - please ensure in IST"); the
+# Log times are IST on every host; the
 # containers run in UTC, so the converter shifts the clock rather than relying on the host TZ.
 IST_OFFSET_SECONDS = 5 * 3600 + 30 * 60
 

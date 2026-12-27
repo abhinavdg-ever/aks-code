@@ -1,39 +1,39 @@
-"""Progress Note sections: Note / Additional and the note-end page (2026-12-05, user).
+"""Progress Note sections: Note / Additional and the note-end page.
 
 A Progress Note document has a first, middle and last page, but the provider's signature is not
 always on the last page: after the signature, more pages of the same encounter may follow (results,
 orders, instructions, attachments). They stay in the encounter's document but are Additional. So
 inside a Progress Note document every page is one of:
 
-* ``note``       -- the note itself, from its first page through the note-end page;
+* ``note`` -- the note itself, from its first page through the note-end page;
 * ``additional`` -- the pages after the note-end page.
 
 The note-end page (``is_note_end``) is the page the provider signs the note on. Pages are read in
 order and the first page that meets the strongest tier wins:
 
-====================================  ==========  =====================================================
-reason                                confidence  the page
-====================================  ==========  =====================================================
-``signature_after_plan``              0.95        a provider signature at the end of its text, with
+==================================== ========== =====================================================
+reason confidence the page
+==================================== ========== =====================================================
+``signature_after_plan`` 0.95 a provider signature at the end of its text, with
                                                   Assessment / Plan on it or an earlier page
-``signature_before_section_after_plan`` 0.90      a provider signature followed on the same page by an
+``signature_before_section_after_plan`` 0.90 a provider signature followed on the same page by an
                                                   additional section (Additional Documentation,
-                                                  Results, Orders ...), Assessment / Plan seen
-``signature``                         0.85        a provider signature at the end, no Assessment / Plan
-``signature_before_section``          --          a signature before an additional section, no A / P:
-                                                  read, but no longer decides (2026-12-07, below)
-``next_page_opens_additional``        0.75        the next page opens on an additional heading
-``page_n_of_n``                       0.75        printed "page N of N" while pages follow
-``fallback_last_page``                0.50        none of the above: the document's last page, flagged
+                                                  Results, Orders...), Assessment / Plan seen
+``signature`` 0.85 a provider signature at the end, no Assessment / Plan
+``signature_before_section`` -- a signature before an additional section, no A / P:
+                                                  read, but no longer decides
+``next_page_opens_additional`` 0.75 the next page opens on an additional heading
+``page_n_of_n`` 0.75 printed "page N of N" while pages follow
+``fallback_last_page`` 0.50 none of the above: the document's last page, flagged
                                                   for review ("unsigned note")
-====================================  ==========  =====================================================
+==================================== ========== =====================================================
 
 Signatures are the ones continuity already reads (``PageInput.signed_in_tail``: the end-of-note
 provider signature, LLM assist's answer where it ran). A signature in the middle of the page, in the
 header or inside a result block does not count, and neither does a patient's, guardian's or
 witness's signature with no provider marker beside it.
 
-2026-12-07 (the 25 continuity charts, 105 labelled note documents): a signature before a section
+A signature before a section
 with no Assessment / Plan seen picked the wrong page 12 times in 19 (a result's or order's sign-off
 mid-page), so it no longer decides: the rules' exact note end went from 85 to 96 documents of 105.
 It stays a signal the note-end model reads. Where the rules are not tier 1 the note-end model
@@ -41,9 +41,9 @@ It stays a signal the note-end model reads. Where the rules are not tier 1 the n
 confidence the model's probability (under 0.5 is flagged for review); where both pick the same page the
 rules' reason stays.
 
-2026-12-07 (user): Operative Notes too ("this will be needed for Operative Notes too";
+: Operative Notes too ("this will be needed for Operative Notes too";
 ``note_section_families`` in continuity_canon.json). In an Operative Note the operative body
-(Procedure performed, Findings, Post-operative diagnosis, Estimated blood loss ...) stands where a
+(Procedure performed, Findings, Post-operative diagnosis, Estimated blood loss...) stands where a
 Progress Note's Assessment / Plan does; the surgeon's end-of-note signature then ends it. The note-end
 model was trained on Progress Notes only, so it reads Operative Notes as it reads them.
 
@@ -89,7 +89,7 @@ _PROVIDER_MARK = re.compile(
     r"signed\s+by\b|authenticated\s+by\b|\b(?:MD|DO|NP|PA-?C|APRN|FNP|DNP|ARNP|CNM)\b", re.IGNORECASE)
 TAIL_LINES = 10
 OPERATIVE_NOTE = "operative note"
-# An Operative Note's body, its Assessment / Plan (2026-12-07).
+# An Operative Note's body, its Assessment / Plan.
 _OPERATIVE_BODY = re.compile(
     r"\b(?:procedures?\s+performed|description\s+of\s+(?:the\s+)?(?:procedure|operation)|operative\s+"
     r"(?:report|findings|procedure|technique|description)|findings|post-?\s*op(?:erative)?\s+diagnos[ie]s|"
@@ -102,7 +102,7 @@ def is_progress_note(family: Optional[str], families: Sequence[str] = ("Progress
 
 def has_plan(page: Any, family: Optional[str] = None) -> bool:
     """Assessment / Plan on the page: a section heading (stage 6 / kv_extract) or a heading line. In an
-    Operative Note, its operative body (2026-12-07)."""
+    Operative Note, its operative body."""
     operative = (family or "").strip().casefold() == OPERATIVE_NOTE
     for header in getattr(page, "section_headers", None) or ():
         name = str((header or {}).get("matched_canonical") or (header or {}).get("text") or "")
@@ -201,8 +201,8 @@ def apply(rows: list[dict[str, Any]], pages: Sequence[Any],
         doc_pages = [pages[i] for i in content]
         rule_k, rule_reason = note_end(doc_pages, family)
         k, reason, prob = _decide(doc_pages, rule_k, rule_reason)
-        # 2026-12-13 (user: "Progress Note Signature Page can't become Superbill or non codable types";
-        # 52759284_47616517 page 8): a superbill joined to its visit is never the note end -- the page before it
+        # : a superbill joined to its visit is never the note end -- the page before it
+        # is, and the superbill is Additional.
         # is, and the superbill is Additional.
         from modules.continuity.engine import is_superbill
 

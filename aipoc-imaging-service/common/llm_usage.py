@@ -1,4 +1,4 @@
-"""``staging/llm_usage.csv`` (2026-12-08, user: CSV, not JSON): every LLM call of a chart, one row each, and an overall row (2026-12-05, user).
+"""``staging/llm_usage.csv``: every LLM call of a chart, one row each, and an overall row.
 
 Row: page, module (blank_junk for now), step (the caller: llm_review = the review_llm_bj script,
 short_page_judge = BLANK_JUNK_LLM in the pipeline), model (the deployment), input tokens (cached
@@ -22,7 +22,7 @@ COLUMNS = ("page", "module", "step", "modules", "model", "calls", "input_tokens"
 _INTS = ("calls", "input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens")
 def prices(model: str) -> tuple[Optional[float], Optional[float], Optional[float], str]:
     """(input, cached input, output) per 1,000 tokens and where they came from: the one price
-    source, resources/canon/price_canon.json (2026-12-06, user)."""
+    source, resources/canon/price_canon.json."""
     try:
         from apps.worker.usage import llm_prices
 
@@ -95,7 +95,7 @@ def _typed(row: dict[str, str]) -> dict[str, Any]:
 
 
 def drop_step(chart_name: str, step: str) -> None:
-    """2026-12-20 (user: "using the older values still"): remove every row of ``step`` (any module) before the stage
+    """: remove every row of ``step`` (any module) before the stage
     runs again, so a stage that no longer asks leaves nothing behind. Never raises."""
     from common.csv_file import read_rows, write_rows
 

@@ -1,11 +1,10 @@
-"""Give memory back when a chart ends (2026-12-26, user: "Remove the memory redundancies and implement whatever
-we can without impacting the flow").
+"""Give memory back when a chart ends.
 
 ``after_chart(chart_name)``, called once a chart's run is over (finished, failed or stopped):
 
 1. **Cosmos cache:** with ``DB_BACKEND`` cosmos or both, the process's CosmosStore drops the chart's documents
    (pages, OCR text, results). Every write was already upserted, so nothing is lost; the next touch reloads it.
-2. **Python garbage:** ``gc.collect()`` frees the chart's page images, OCR JSON and cycles now rather than later.
+2. **Python garbage:** ``gc.collect`` frees the chart's page images, OCR JSON and cycles now rather than later.
 3. **glibc:** ``malloc_trim(0)`` hands freed heap pages back to the OS (Linux only), so the container's memory
    goes down after a chart instead of staying at its peak.
 

@@ -1,10 +1,10 @@
-"""Progress Note section headers (2026-11-19, user's list), matched loosely.
+"""Progress Note section headers, matched loosely.
 
 The list is the canon ``resources/canon/progress_note_headers.json`` (editable, reloads on
 change). A line (or a stage-6 section header) is a Progress Note header when it is short (at most
 max_words words, canon) and holds one of the sections' words, singular or plural, whatever else is on
 it: "Orders:", "Orders Placed", "Plan of Care", "Treatment Plan", "Visit Diagnoses",
-"Diagnosis", "Assessment & Plan". A sentence that only mentions a word ("we will plan ...")
+"Diagnosis", "Assessment & Plan". A sentence that only mentions a word ("we will plan...")
 is longer than a header and never counts. Used by blank / junk: the short page (a page that
 continues the previous page's section, or carries a header and its words) and the clinical
 content keep (2+ headers on a page).
@@ -51,7 +51,7 @@ def section_of(line: str) -> Optional[str]:
     return None
 
 
-# A list item or a table cell (2026-11-20, user: a records-request letter's table of requested
+# A list item or a table cell.
 # record types -- "Progress notes", "History and physical", "Problem list" -- is not a note).
 _LIST_ITEM = re.compile(r"^\s*(?:[•▪●◦‣⁃·*\-–o]\s+|\d+[.)]\s+)")
 LIST_RUN = 3  # this many section names in a row with no text of their own: a list, not a note
@@ -62,8 +62,7 @@ def _key(value: str) -> str:
 
 
 def header_lines(text: str, headings: Iterable[str] = ()) -> list[tuple[int, str, str]]:
-    """(line index, header, section) for every Progress Note header (2026-11-20, user: a header
-    is a real header, not a section word in the text): stage 6's section headers (the OCR
+    """(line index, header, section) for every Progress Note header: stage 6's section headers (the OCR
     layout's headings) and the page's markdown headings ("## Assessment"). The line index is
     where it sits in ``text`` (-1 when not found there).
 

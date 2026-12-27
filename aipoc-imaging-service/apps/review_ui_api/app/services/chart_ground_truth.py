@@ -1,5 +1,5 @@
 """chart_ground_truth: the reviewer's chart-level ground truth -- today the member decision,
-Accept or Reject, from review-ui's Rejection Rules tab (2026-10-28, user).
+Accept or Reject, from review-ui's Rejection Rules tab.
 
 Keyed by chart name, as page ground truth is, so a re-run keeps it.
 """

@@ -1,9 +1,9 @@
-"""The LLM prompts from ``resources/canon/llm_prompts.json`` (2026-12-06, user), with their key lists
+"""The LLM prompts from ``resources/canon/llm_prompts.json``, with their key lists
 filled from the extractors' own vocabularies at load, so prompt and extractor never drift:
 
 * DOS: ``modules/extraction/dos/keys.json`` (service, weak, collected, received, printed),
   ``resources/canon/dos_canon.json`` (weak_last_keys, exam_keys, amended_words) and
-  ``modules/extraction/dos/key_blocklist.json`` (a "Date" after print, a "Visit" after next ...);
+  ``modules/extraction/dos/key_blocklist.json`` (a "Date" after print, a "Visit" after next...);
 * member: ``member_name/keys.json``, ``member_dob/keys.json``, ``member_name/key_blocklist.json``;
 * provider: ``electronic_signature/keys.json`` and its ``key_blocklist.json``;
 * page type: every path of ``resources/canon/page_taxonomy.json``.
@@ -84,7 +84,7 @@ def dos_keys() -> list[str]:
 
 
 def page_type_paths() -> list[str]:
-    """Every taxonomy path a page can take (2026-12-08, user: page type in the LLM stage): each L1
+    """Every taxonomy path a page can take: each L1
     alone, each L1 > L2 and each L1 > L2 > L3, from page_taxonomy.json."""
     try:
         space = json.loads((CANON_DIR / "page_taxonomy.json").read_text(encoding="utf-8"))["label_space"]

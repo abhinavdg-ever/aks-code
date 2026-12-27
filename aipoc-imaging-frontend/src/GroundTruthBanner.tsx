@@ -13,7 +13,7 @@ import { ClientViewContext } from "./clientView";
 import { formatIst, serverTime } from "./istTime";
 import { readSession } from "./session";
 
-/** Fired with true / false around a page's ground-truth save: the banner shows "Saving ground truth…" (2026-12-16). */
+/** Fired with true / false around a page's ground-truth save: the banner shows "Saving ground truth…". */
 export const GT_SAVING = "gt-saving";
 
 /** The ground-truth tabs that carry the banner. */
@@ -39,9 +39,9 @@ export function pageUpdate(gt: PageGroundTruth | null | undefined): GroundTruthU
 }
 
 /** The constant banner at the top of Page Details, Encounter, Sequencing and Rejection
- * Rules (2026-10-28, user): who last updated the tab's ground truth and when (Page Details:
+ * Rules: who last updated the tab's ground truth and when (Page Details:
  * the page shown, ``update``; the other tabs: the chart), after "Chart Review Completed on
- * <date>" for a chart marked Reviewed (one line, 2026-10-29, user). An admin, or whoever marked it, can enable
+ * <date>" for a chart marked Reviewed. An admin, or whoever marked it, can enable
  * review again from here. */
 export default function GroundTruthBanner({
   folderId,
@@ -53,7 +53,7 @@ export default function GroundTruthBanner({
   tab: GroundTruthTab;
   /** Shown instead of the chart's: Page Details passes the page's own. */
   update?: GroundTruthUpdate;
-  /** A line under it in the same box (Page Details: the Page Confidence line, 2026-12-16). */
+  /** A line under it in the same box. */
   children?: ReactNode;
 }) {
   const [saving, setSaving] = useState(false);

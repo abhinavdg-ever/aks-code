@@ -570,12 +570,12 @@ def import_local_folder(
     no-op rather than data loss. Subfolders are always searched, because a
     chart folder that keeps its scans in ``pages/`` is the common shape, not a
     special case. A manifest file beside the images is not loaded: db-utilities
-    loads manifests into manifest_member_list (2026-11-07).
+    loads manifests into manifest_member_list.
 
     Existing workspace ``pages/`` are kept by default (even when ``force=True``,
     which only resets stage result tables). Pass ``redownload_pages=True`` to
     wipe ``pages/`` + ``corrected-pages/`` and re-copy from ``source``.
-    """
+"""
     from common.db.path_ids import resolve_output_path, resolve_run_batch
 
     src = Path(source).expanduser().resolve()
@@ -674,7 +674,7 @@ def import_local_folder(
 
     logger.info("Copied %d image(s) from %s -> %s", len(copied), src, dest_dir)
 
-    # Manifests are not loaded here: db-utilities loads them (2026-11-07, user).
+    # Manifests are not loaded here: db-utilities loads them.
     result = register_local_pages(name, run_id=run_id, batch_id=batch_id)
     out_path = resolve_output_path(name, read_path=str(src))
     if out_path and result.get("chart_id") is not None:

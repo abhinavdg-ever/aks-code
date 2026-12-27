@@ -1,12 +1,11 @@
 """Stage: page sequencing (suggested order; does not reorder files).
 
-2026-12-19 (user: "sequencing before continuity as it may be impacted"): it runs before continuity, on the
+: it runs before continuity, on the
 Extracted values (page classification, the page's own DOS, Key/Value signature, the blank / junk stage's
 verdict -- v9 already ignores order-dependent values), and continuity reads the pages in its order
-(``continuity.stage.sequenced_order``). Was: last, on Final (LLM) (2026-12-12).
+(``continuity.stage.sequenced_order``). Was: last, on Final (LLM).
 
-The order is the trained v9 model's (``modules/sequencing_v9``; 2026-12-16, user: "remove the older sequencing
-and replace with this" -- the ported rules engine and the pair-model repair are gone). It reads every page's best
+The order is the trained v9 model's. It reads every page's best
 text, its Final row, the OCR line positions and the page image. Model under ``SEQUENCING_MODEL_DIR`` (default
 ``models/sequencing/v9``). Without it, or when it fails, the Main pages keep their scan order (``sequence_method``
 ``scan``) and the summary says why.
@@ -14,10 +13,10 @@ text, its Final row, the OCR line positions and the page image. Model under ``SE
 Writes DB + ``imaging/<chart>_sequencing.csv`` (+ ``staging/sequencing.json`` when v9 ran).
 ``currentSequence`` = file/page order; ``actualSequence`` = suggested ``seq``.
 
-Two series: Main pages are ordered 1, 2, 3 ...; blank / junk pages are left out of the
-ordering and numbered J1, J2 ... in page order (``seq`` NULL, ``sequence_method``
+Two series: Main pages are ordered 1, 2, 3...; blank / junk pages are left out of the
+ordering and numbered J1, J2... in page order (``seq`` NULL, ``sequence_method``
 ``blank_junk``; the CSV says ``J1``). A complete duplicate is in the J series too
-(2026-10-25, user). Accuracy compares Main pages with Main pages only.
+. Accuracy compares Main pages with Main pages only.
 """
 from __future__ import annotations
 
@@ -116,7 +115,7 @@ _JUNK_ALWAYS = ("bj_placeholder", "bj_card", "bj_contents")
 
 
 def llm_blank_junk(chart_name: str, flags: dict[int, str]) -> dict[int, str]:
-    """2026-12-22 (user: "if LLM makes junk into non junk -> page sequencing doesn't pick it"): the blank / junk
+    """: the blank / junk
     stage's own LLM answer (staging/llm_answers.json), as Final (LLM) takes it -- a page the LLM made Main is
     sequenced as Main; a page it junked is left out only where Final (LLM) always keeps the junk (a placeholder,
     card, contents or empty-body page; the signed-page guard runs after continuity). Duplicates are untouched."""
@@ -144,7 +143,7 @@ def llm_blank_junk(chart_name: str, flags: dict[int, str]) -> dict[int, str]:
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
-            # 2026-12-19 (user): before continuity -- the blank / junk stage's verdict (Final = Extracted there).
+            # : before continuity -- the blank / junk stage's verdict (Final = Extracted there).
             bj = llm_blank_junk(ctx.chart_name, get_blank_junk_flags(conn, chart_id, final_only=True))
             drop = [
                 pid
@@ -245,9 +244,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
 
 def drop_duplicates(conn: Any, chart_id: int, duplicate_ids: set[int]) -> int:
-    """2026-12-19 (user: "Duplicate Pages - Skipped out of Page Sequence"): sequencing runs before the duplicate
+    """: sequencing runs before the duplicate
     check, so a page found a duplicate afterwards leaves the Main series: no seq, method ``duplicate``; the Main
-    pages left are numbered 1, 2, 3 ... again in their order. Returns the rows changed."""
+    pages left are numbered 1, 2, 3... again in their order. Returns the rows changed."""
     from common.db import get_sequencing_map
 
     rows = get_sequencing_map(conn, chart_id)
@@ -273,7 +272,7 @@ def drop_duplicates(conn: Any, chart_id: int, duplicate_ids: set[int]) -> int:
 
 
 def chart_summary(found: Optional[dict[Any, dict[str, Any]]], v9_summary: dict[str, Any]) -> dict[str, Any]:
-    """The chart's sequencing in five numbers (2026-12-19, user: "Chart level sequencing - add or averaged"; chart_sequencing_results):
+    """The chart's sequencing in five numbers:
     method v9 / scan; the average and the lowest of the Main pages' confidence (v9's page_confidence, a ranking,
     not calibrated); v9's out-of-order estimate; how many Main pages it moved. Scan order: method only."""
     if not found or not v9_summary.get("ran"):

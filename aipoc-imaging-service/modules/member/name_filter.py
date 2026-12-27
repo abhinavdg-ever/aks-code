@@ -1,4 +1,4 @@
-"""Is a candidate name a person at all? Rules only, no model (2026-10-28, user).
+"""Is a candidate name a person at all? Rules only, no model.
 
 The key/value extraction and NER sometimes hand the member stage a phrase that is not a
 name -- "Sars Cov 2", "Elderly Woman", "Dear Ms", "Vitamin D Deficiency", "Amy N
@@ -59,7 +59,7 @@ def looks_like_person(name: str) -> bool:
     words = [token.strip(".'-").casefold() for token in tokens]
     if any(word in rules.never_in_name for word in words):
         return False
-    # 2026-11-29 (user): a pronoun in it ("Young Me", "Thank You", "His Wife") -- not a person.
+    # : a pronoun in it ("Young Me", "Thank You", "His Wife") -- not a person.
     if any(word in rules.pronouns for word in words):
         return False
     keywords = member_keywords()

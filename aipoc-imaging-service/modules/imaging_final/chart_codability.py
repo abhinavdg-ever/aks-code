@@ -1,10 +1,10 @@
-"""Chart-level codability and the Final provider signature (2026-12-05, user).
+"""Chart-level codability and the Final provider signature.
 
 1. Demographics: only the chart's first Demographics page (in page order, Main pages) is Codable; every
    other Demographics page is Non-Codable.
 2. EKG / ECG: a visual page (stage 1's document_type 'visual': the tracing itself) whose page type is an
-   Electrocardiogram is Non-Codable; a printed / text EKG report keeps its type's codability. 2026-12-14
-   (user): an Electrocardiogram or Holter page with little text (under SHORT_STUDY_CHARS: the graph) is
+   Electrocardiogram is Non-Codable; a printed / text EKG report keeps its type's codability.
+: an Electrocardiogram or Holter page with little text (under SHORT_STUDY_CHARS: the graph) is
    Non-Codable too.
 3. Provider signature: a Non-Codable page has no provider signature in Final (signature No, no provider
    name / credentials / signers; its confidence is the page's codability confidence).
@@ -65,7 +65,7 @@ def apply(rows: dict[int, dict[str, Any]], order: Iterable[int], document_types:
                               or (texts is not None and len("".join(str(texts.get(pid) or "").split())) < SHORT_STUDY_CHARS)):
             counts["visual_ekg"] += row.get("codability") != NON_CODABLE
             _set(row, NON_CODABLE, "visual_ekg")
-            # 2026-12-14 (user: "Readability = Yes on Electrocardiogram of such types"): the graph is readable.
+            # : the graph is readable.
             if row.get("is_readable") is not True:
                 row["is_readable"], row["readability_rule"] = True, EKG_READABLE
     counts["signature_cleared"] += clear_non_codable_signatures(rows)
@@ -75,8 +75,7 @@ def apply(rows: dict[int, dict[str, Any]], order: Iterable[int], document_types:
 def clear_non_codable_signatures(rows: dict[int, dict[str, Any]]) -> int:
     """Rule 3: a Non-Codable page has no provider signature (signature No, no provider; its provider
     confidence is the codability's). imaging_final runs it here and again as its last step, after the
-    duplicates, copies and sub-types that change rows later (2026-12-09, user: "Signature shouldn't
-    be extracted from pages which are Noncodable"). The pages that had one."""
+    duplicates, copies and sub-types that change rows later. The pages that had one."""
     from modules import confidence as conf
 
     cleared = 0
@@ -90,7 +89,7 @@ def clear_non_codable_signatures(rows: dict[int, dict[str, Any]]) -> int:
         if not isinstance(confidences, dict):
             confidences = row["confidences"] = {}
         if had:
-            # 2026-12-13 (user): a signature this rule removed drops 30 points off its own confidence.
+            # : a signature this rule removed drops 30 points off its own confidence.
             cleared += 1
             dropped = conf.rule_drop(confidences.get("provider", row.get("provider_confidence")),
                                      confidences.get("codability"))
@@ -103,8 +102,7 @@ def clear_non_codable_signatures(rows: dict[int, dict[str, Any]]) -> int:
 
 
 def flipped_confidence(rows: dict[int, dict[str, Any]], classification: dict[int, dict[str, Any]]) -> int:
-    """2026-12-13 (user: "if Codable is being made non codable by final or changed - confidence of 99.5%
-    doesn't make sense"): a page whose Final codability differs from the classifier's (Extracted) drops
+    """: a page whose Final codability differs from the classifier's (Extracted) drops
     30 points off its codability confidence (confidence.rule_drop), never under the floor (0.30). Blank / junk /
     duplicate pages keep theirs. Count."""
     from modules import confidence as conf

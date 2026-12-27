@@ -1,6 +1,6 @@
-"""Stage ``duplicates`` (2026-12-12, user; overhaul doc 6a): the duplicate check moves out of continuity
+"""Stage ``duplicates``: the duplicate check moves out of continuity
 into its own stage, right after it and before page sequencing. The rules: ``dup_check``
-(2026-12-23, user: "Duplicates: logic and LLM calls"). A page Final marks a duplicate skips every later LLM
+. A page Final marks a duplicate skips every later LLM
 call; one only Final (LLM) marks is set aside in llm_final.
 
 It groups the chart as continuity did (``continuity.stage.build_documents``), compares the documents, and
@@ -23,7 +23,7 @@ STAGE = "duplicates"
 
 
 def _out_of_sequence(chart_id: int) -> int:
-    """2026-12-19 (user): duplicates leave the page sequence (it ran before this check). Never fails the stage."""
+    """: duplicates leave the page sequence (it ran before this check). Never fails the stage."""
     from common.db import get_blank_junk_flags
     from modules.sequencing.stage import drop_duplicates
 

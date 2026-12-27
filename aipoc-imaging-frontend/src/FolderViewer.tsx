@@ -126,7 +126,7 @@ function findImagingPage(
 
 /** A corrected file exists only when orientation or tilt was actually applied. */
 /** How stage 1 corrected the page: turned (orientation) wins over straightened (tilt). */
-/** Is Readable? = No on the page (2026-11-30, user): its readability, else an older run's visibility;
+/** Is Readable? = No on the page: its readability, else an older run's visibility;
  * a blank page (Not Applicable) never is. */
 function isNonReadable(page: ImagingPageResult | null | undefined): boolean {
   if (!page) return false;
@@ -239,18 +239,18 @@ export default function FolderViewer({
   const [copied, setCopied] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  // Full View screenshot waiting for its comment (2026-12-08, user).
+  // Full View screenshot waiting for its comment.
   const [shot, setShot] = useState<{ canvas: HTMLCanvasElement; preview: string; info: ShotInfo } | null>(null);
   const [shotError, setShotError] = useState<string | null>(null);
   // Fullscreen: the page results drawer on the right, collapsed on entry.
   const [fsResultsOpen, setFsResultsOpen] = useState(false);
-  // 2026-12-16 (user): "Saving ground truth…" while the page being left is saved, then the move.
+  // : "Saving ground truth…" while the page being left is saved, then the move.
   const [, setSavingMove] = useState(false);
   const savingMoveRef = useRef(false);
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const [leaveBusy, setLeaveBusy] = useState(false);
   const groundTruthLeave = useRef<GroundTruthLeave | null>(null);
-  // The fullscreen drawer's Page Details edits too (2026-10-28, user), with its own guard;
+  // The fullscreen drawer's Page Details edits too, with its own guard;
   // edits left unsaved when fullscreen closes are kept here until Save / Discard.
   const fsGroundTruthLeave = useRef<GroundTruthLeave | null>(null);
   const strandedLeave = useRef<GroundTruthLeave | null>(null);
@@ -273,14 +273,14 @@ export default function FolderViewer({
   const [highlightBlankJunk, setHighlightBlankJunk] = useState(false);
   const [highlightDuplicate, setHighlightDuplicate] = useState(false);
   const [highlightNonReadable, setHighlightNonReadable] = useState(false);
-  // 2026-12-05 (user): the ☰ menu can draw a separator in the thumbnails where an encounter starts.
+  // : the ☰ menu can draw a separator in the thumbnails where an encounter starts.
   const [showEncounters, setShowEncounters] = useState(false);
-  // 2026-11-19 (user): the ☰ menu can colour the thumbnails by page confidence.
+  // : the ☰ menu can colour the thumbnails by page confidence.
   const [colorByConfidence, setColorByConfidence] = useState(false);
-  // 2026-11-25 (user): colour by the page's confidence or by one metric's (e.g. Orientation:
+  // : colour by the page's confidence or by one metric's (e.g. Orientation:
   // High from 90%, Low under 60%), each by its own cuts.
   const [confidenceBasis, setConfidenceBasis] = useState("page");
-  // 2026-11-30 (user): Color by Accuracy -- pages with ground truth, as the Accuracy View scores them.
+  // : Color by Accuracy -- pages with ground truth, as the Accuracy View scores them.
   const [colorByAccuracy, setColorByAccuracy] = useState(false);
   const [accuracyBasis, setAccuracyBasis] = useState("overall");
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
@@ -377,7 +377,7 @@ export default function FolderViewer({
     return () => ro.disconnect();
   }, [folderId, outputExpanded, isFullscreen, fsResultsOpen]);
 
-  // 2026-12-20 (user: "in the full screen bar give option to rotate the image"): a view-only turn of the page
+  // : a view-only turn of the page
   // (0 / 90 / 180 / 270), back to 0 on the next page; it changes nothing stored.
   const [viewRotation, setViewRotation] = useState(0);
   useEffect(() => setViewRotation(0), [pageIndex, folderId]);
@@ -436,7 +436,7 @@ export default function FolderViewer({
     };
   }, [folderId]);
 
-  // 2026-12-16 (user: "Escape should escape the selection first and then only exit the full screen"): full screen is
+  // : full screen is
   // an in-page full view (the page stage fills the window), not the browser's Fullscreen API -- the browser always
   // left that on the first Escape, and its Keyboard Lock needs https. F11 still hides the browser's own bars.
   function setFullView(on: boolean) {
@@ -448,11 +448,11 @@ export default function FolderViewer({
       }
       setIsFullscreen(on);
       // Entering fullscreen always starts at 100%; zoom then persists across pages.
-      // 2026-11-29 (user): leaving it undoes the zoom / pan done there -- the page shows in
+      // : leaving it undoes the zoom / pan done there -- the page shows in
       // place at 100%.
       setZoom(1);
       resetPan();
-      // 2026-12-16 (user): full screen opens with the page on the left and the results open on the right.
+      // : full screen opens with the page on the left and the results open on the right.
       if (on) setFsResultsOpen(true);
     }
   }
@@ -495,7 +495,7 @@ export default function FolderViewer({
     return null;
   }
 
-  /** 2026-12-25 (user): switching tab or mode with unsaved ground truth saves it first, as moving page does. */
+  /**: switching tab or mode with unsaved ground truth saves it first, as moving page does. */
   function saveIfDirtyThenLeave(run: () => void) {
     if (dirtyLeave()) saveThenLeave(run);
     else run();
@@ -509,7 +509,7 @@ export default function FolderViewer({
     setPendingLeave(() => run);
   }
 
-  /** 2026-12-16 (user): leaving a page -- another page, the next chart, back to the list -- saves it first as it
+  /**: leaving a page -- another page, the next chart, back to the list -- saves it first as it
    * stands ("Saving ground truth…"), under the signed-in user's name; a failed save falls back to the prompt. */
   function saveThenLeave(run: () => void) {
     const editor = (isFullscreen ? fsGroundTruthLeave.current : null) ?? groundTruthLeave.current;
@@ -521,7 +521,7 @@ export default function FolderViewer({
     savingMoveRef.current = true;
     setSavingMove(true);
     void editor.autoSave()
-      // A moment on the new "Last Updated By" before the next page opens (2026-12-16, user).
+      // A moment on the new "Last Updated By" before the next page opens.
       .then((ok) => (ok ? new Promise<void>((done) => window.setTimeout(done, 700)).then(run) : guardLeave(run)))
       .finally(() => {
         savingMoveRef.current = false;
@@ -556,13 +556,13 @@ export default function FolderViewer({
     const current = pageIndexRef.current;
     const next = typeof idx === "function" ? idx(current) : idx;
     if (next === current) {
-      // 2026-12-25 (user): Next on the last page saves it, as moving does (there is no page to move to).
+      // : Next on the last page saves it, as moving does (there is no page to move to).
       if (current === pageCount - 1) saveThenLeave(() => {});
       return;
     }
     const move = () => {
       setPageIndex(next);
-      // 2026-12-21 (user: "zoom done should carry over to next page in both mode"): the zoom carries to the next
+      // : the zoom carries to the next
       // page in and out of full screen (the pan starts afresh on each page).
       resetPan();
     };
@@ -570,8 +570,7 @@ export default function FolderViewer({
   }
 
   const page = folder?.pages[pageIndex] ?? null;
-  // The stored Blank / Junk verdict, as every other view shows it (2026-10-31, user: a blank
-  // page read "Yes (Blank)" here until the section headers loaded, then "Yes (Junk)").
+  // The stored Blank / Junk verdict, as every other view shows it.
   const displayImagingDoc = imagingDoc;
   // Where each encounter starts in the thumbnails (☰ Show Encounters): the staged encounters
   // (continuity.json -> encounters) when the chart has them, else the continuity documents.
@@ -636,7 +635,7 @@ export default function FolderViewer({
     () => findImagingPage(displayImagingDoc, page),
     [displayImagingDoc, page],
   );
-  // 2026-12-12 (user): no Extracted (LLM) column -- Extracted is the stage tables' own value and the
+  // : no Extracted (LLM) column -- Extracted is the stage tables' own value and the
   // LLM's answers show in Final (LLM). (Was: a second fetch in the other X-Extracted mode, admins.)
   const extractedPages = null;
   const canShowCorrected = pageNeedsCorrection(imagingPage);
@@ -660,13 +659,13 @@ export default function FolderViewer({
   function pageMarkClass(imaging: ImagingPageResult | null): string {
     const marks: string[] = [];
     // A duplicate has its own colour under either highlight; Blank/Junk marks only true
-    // blank / junk pages (2026-10-26, user).
+    // blank / junk pages.
     const duplicate = imaging?.isDuplicate === true;
     if ((highlightBlankJunk || highlightDuplicate) && duplicate) marks.push("mark-duplicate");
     if (highlightBlankJunk && !duplicate) {
       // Both the pipeline and the ground truth: green. The pipeline only: amber. The
       // ground truth only (a blank / junk page the pipeline missed): red.
-      // 2026-12-13 (user: "the hamburger show basis the final no"): the last word -- Final (LLM)'s verdict when
+      // : the last word -- Final (LLM)'s verdict when
       // the LLM answered, else Final's, else the stage's.
       const ours = finalBlankOrJunkYes(imaging);
       const truth = isBlankOrJunkTruth(imaging);
@@ -674,7 +673,7 @@ export default function FolderViewer({
       else if (ours) marks.push("mark-blank-junk mark-bj-ours");
       else if (truth) marks.push("mark-blank-junk mark-bj-truth");
     }
-    // 2026-11-30 (user): Highlight Non-Readable -- Is Readable? = No (older runs: not visible); a
+    // : Highlight Non-Readable -- Is Readable? = No (older runs: not visible); a
     // blank page is Not Applicable, never marked.
     if (highlightNonReadable && isNonReadable(imaging)) marks.push("mark-non-readable");
     // Show Corrected Orientation: the pages stage 1 corrected, an orientation fix darker than a tilt.
@@ -1129,7 +1128,7 @@ export default function FolderViewer({
     run?.();
   }
 
-  // 2026-12-23 (user: "Sometime reviewer is saying that their inputs aren't recorded"): a refresh, closing the tab or
+  // : a refresh, closing the tab or
   // the browser's Back button with unsaved ground truth asks first (the browser's own prompt).
   useEffect(() => {
     const onUnload = (event: BeforeUnloadEvent) => {
@@ -1145,7 +1144,7 @@ export default function FolderViewer({
 
   const guardLeaveRef = useRef(guardLeave);
   guardLeaveRef.current = guardLeave;
-  // Leaving the chart from outside (the app's own navigation) saves the page first too (2026-12-16).
+  // Leaving the chart from outside (the app's own navigation) saves the page first too.
   const saveThenLeaveRef = useRef(saveThenLeave);
   saveThenLeaveRef.current = saveThenLeave;
   useEffect(() => {
@@ -1188,7 +1187,7 @@ export default function FolderViewer({
       displayImagingDoc.verification?.finalStatus ??
       "";
     const pages = fillDocDosForDownload(displayImagingDoc.pages).map((p) => {
-      // 2026-12-14 (user): the member as Final (LLM) has it, with the multiple-patients verdict.
+      // : the member as Final (LLM) has it, with the multiple-patients verdict.
       const member = memberForDownload(p, displayImagingDoc.manifest);
       return {
       chartName: folderName,
@@ -1200,7 +1199,7 @@ export default function FolderViewer({
       handwrittenOrPrinted: p.handwrittenOrPrinted,
       handwrittenOrPrintedConfidence: p.handwrittenOrPrintedConfidence ?? null,
       documentType: p.documentType ?? null,
-      // 2026-11-29 (user): readability as Yes / No (an older run: its visibility).
+      // : readability as Yes / No (an older run: its visibility).
       isReadable: /\bblank\b/i.test(String(p.blankOrJunk ?? "")) ? "Not Applicable" : yesNo(p.isReadable ?? p.isVisible),
       handwrittenAreaPct: p.handwrittenAreaPct ?? null,
       orientationAngle: p.orientationAngle,
@@ -1320,7 +1319,7 @@ export default function FolderViewer({
     setZoom((z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((z + delta) * 100) / 100)));
   }
 
-  // 2026-12-15 (user): keys -- Left / Right the previous / next page (Shift+Right the next chart); in full screen
+  // : keys -- Left / Right the previous / next page (Shift+Right the next chart); in full screen
   // + / - zoom and 0 back to 100%; R / ] rotate right, Shift+R / [ left. Never while typing in a box or with a prompt open.
   const keysRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   keysRef.current = (event: KeyboardEvent) => {
@@ -1346,7 +1345,7 @@ export default function FolderViewer({
       event.preventDefault();
       resetZoom();
     } else if (event.key === "r" || event.key === "R" || event.key === "[" || event.key === "]") {
-      // 2026-12-20 (user: "some shortcut key for rotate as well"): R / ] turn right, Shift+R / [ turn left (view only).
+      // : R / ] turn right, Shift+R / [ turn left (view only).
       event.preventDefault();
       const by = event.key === "R" || event.key === "[" ? -90 : 90;
       setViewRotation((r) => (r + by + 360) % 360);
@@ -1959,11 +1958,11 @@ export default function FolderViewer({
                       onError={(e) => imageFailed(e.currentTarget.src)}
                     />
                     {(() => {
-                      // 2026-12-06 (Overview step 11): a Progress Note page's tag, with Show Encounters.
+                      // A Progress Note page's tag, with Show Encounters.
                       const pnPage = showEncounters ? findImagingPage(displayImagingDoc, p) : null;
                       const tag = pnPage ? noteSectionLabel(pnPage) : "Not Applicable";
                       if (tag === "Not Applicable" || !pnPage) return null;
-                      // 2026-12-11 (user): Main Section / Sign Page / Additional, with the page's place
+                      // : Main Section / Sign Page / Additional, with the page's place
                       // in its encounter (an Additional page has none).
                       const section = encounterSection(pnPage, displayImagingDoc?.pages ?? []) ?? tag;
                       const role = encounterRole(pnPage, displayImagingDoc?.pages ?? []);

@@ -1,4 +1,4 @@
-"""A lab page inside an unsigned Progress Note stays in the note (2026-12-09, user).
+"""A lab page inside an unsigned Progress Note stays in the note.
 
 "A progress note can't suddenly turn to lab report if no signature found -- especially if we have the
 subtype under Progress Note." An ED note printed with its lab tables: page 25 Progress Note / Lab and

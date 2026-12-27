@@ -1,4 +1,4 @@
-"""Build the note-end training table (2026-12-07).
+"""Build the note-end training table.
 
 Reads the labelled note documents (``note_sections_photo.csv``: one row per page of each note document,
 ``is_note_end`` = the page the provider signs the note on) and the page text (page classification's

@@ -1,10 +1,9 @@
-/** Page and chart confidence levels (2026-11-19, user): High pages can skip review, Low pages
+/** Page and chart confidence levels: High pages can skip review, Low pages
  * are looked at carefully.
  *
- * 2026-12-13 (user: "Averages doesn't work"): each of the seven metrics -- Member Verification, DOS,
+ *: each of the seven metrics -- Member Verification, DOS,
  * Blank / Junk, Page Type, Codability, Provider Signature, Orientation -- is SCORED 1-5 from its own
- * confidence through its table in confidenceScores.json (its own five ranges, cut where its accuracy
- * drops on the Confidence Analysis of 2026-12-13).
+ * confidence through its table in confidenceScores.json.
  * A metric's level is its score's: High 5, Medium 4 / 3, Low 2 / 1. The page's score is the sum of its
  * metrics' scores, weighted (Page Type and Codability 0.5, the rest 1), over 5 x the weights (0-100%), its level by the page zones (confidenceScores.json page_zones: High 90%+, an average score
  * of 4.5+; Medium 50%+, 2.5+; else Low). A Blank / Junk or duplicate page counts only Blank / Junk and Codability. Very High: a
@@ -12,8 +11,7 @@
  *
  * Chart: the average of its pages' scores, a critical page (CRITICAL_PAGE_TYPES, its Final page type)
  * counting twice, banded by the same zones.
- * (Before 2026-12-13: the page was the plain average of the confidences less 5 points per field
- * under 75%.)
+ *
  */
 import type { ImagingPageResult } from "./api";
 import { finalView } from "./finalView";
@@ -25,7 +23,7 @@ export type Level = "high" | "medium" | "low";
 /** The page (and chart) zones on the 0-1 score (confidenceScores.json page_zones). */
 export const HIGH_AT = confidenceScores.page_zones.high_at;
 export const LOW_BELOW = confidenceScores.page_zones.medium_at;
-/** 2026-12-13 (user): no caps. Very High 29+ / 30; High 25+ with no metric at 3 or below; Medium 18+ with
+/**: no caps. Very High 29+ / 30; High 25+ with no metric at 3 or below; Medium 18+ with
  * no metric at 1; Low the rest. confidenceScores.json page_zones. */
 const ZONES = confidenceScores.page_zones;
 export function pageBucket(value: number, lowestScore: number): { level: Level; veryHigh: boolean; value: number } {
@@ -37,8 +35,7 @@ export function pageBucket(value: number, lowestScore: number): { level: Level; 
 
 /** Each metric's [lowest confidence %, score] rows, top first (confidenceScores.json). */
 export const METRIC_SCORES: Record<string, number[][]> = confidenceScores.metrics;
-/** Each metric's weight in the page score (confidenceScores.json weights; 2026-12-13, user: Page Type
- * and Codability 0.5 each); a metric not listed weighs 1. */
+/** Each metric's weight in the page score; a metric not listed weighs 1. */
 export function metricWeight(key: string): number {
   const found = (confidenceScores.weights as Record<string, unknown>)[key];
   return typeof found === "number" ? found : 1;
@@ -59,10 +56,10 @@ export function scoreForAccuracy(accuracy: number): number {
   for (const [lowest, score] of confidenceScores.score_from_accuracy) if (accuracy >= lowest) return score;
   return 1;
 }
-/** No confidence is shown below this (2026-11-19, user). */
+/** No confidence is shown below this. */
 export const FLOOR = 0.2;
 
-/** NPS-like score from High / Medium / Low counts: a page over its fields (2026-11-22, user). */
+/** NPS-like score from High / Medium / Low counts: a page over its fields. */
 export function npsScore(counts: Record<Level, number>): { nps: number; value: number; level: Level } | null {
   const n = counts.high + counts.medium + counts.low;
   if (!n) return null;
@@ -70,7 +67,7 @@ export function npsScore(counts: Record<Level, number>): { nps: number; value: n
   const value = round4(Math.max(FLOOR, (1 + nps) / 2));
   return { nps, value, level: band(value) };
 }
-/** The % never contradicts the level (2026-11-19, user): a Medium page / chart shows at most
+/** The % never contradicts the level: a Medium page / chart shows at most
  * 79%, a Low one at most 49%, whatever the plain average. */
 export const LEVEL_CAP: Record<Level, number> = { high: 1, medium: 0.79, low: 0.49 };
 
@@ -78,19 +75,19 @@ export function capToLevel(level: Level, value: number): number {
   return Math.min(value, LEVEL_CAP[level]);
 }
 
-/** A value not found on the page -- DOS, encounter type, member fields (2026-12-01, user): 90%,
+/** A value not found on the page -- DOS, encounter type, member fields: 90%,
  * whatever an older run stored. Not the duplicate check nor the Provider Signature. */
 export const NOT_FOUND_CONFIDENCE = 0.9;
-/** A member Name / DOB / ID not found on the page (2026-11-23, user: 80%; 90% since 2026-12-01). */
+/** A member Name / DOB / ID not found on the page. */
 export const MEMBER_NOT_FOUND = NOT_FOUND_CONFIDENCE;
 
-/** Page confidence penalty (2026-12-01, user): 5 points off the average for each counted field
+/** Page confidence penalty: 5 points off the average for each counted field
  * below 75%. */
 export const PENALTY_BELOW = 0.75;
 export const PENALTY_EACH = 0.05;
-/** 2026-12-02 (user): Blank / Junk is penalised from below 95% (not 75%). */
+/**: Blank / Junk is penalised from below 95% (not 75%). */
 export const PENALTY_BELOW_FEATURE: Record<string, number> = { blank_junk: 0.95 };
-/** A short page (the pipeline's review field) is never Very High; its % is not capped (2026-12-09). */
+/** A short page (the pipeline's review field) is never Very High; its % is not capped. */
 export const SHORT_PAGE = "short_page";
 
 /** The features counted, in the accuracy list's order: [key, label]. */
@@ -105,7 +102,7 @@ export const CONFIDENCE_FIELDS: [string, string][] = [
 ];
 const BLANK_JUNK_FIELDS = new Set(["blank_junk", "codability"]);
 
-/** 2026-11-24 (user: the download's % must agree with the level): every confidence is rounded to
+/**: every confidence is rounded to
  * the database's 4 decimals before it is banded or shown, so a float average a hair under a cut
  * (0.79999...) is 80% and High, never "80.0%" and Medium. */
 export function round4(value: number): number {
@@ -116,23 +113,21 @@ export function band(value: number): Level {
   return value >= HIGH_AT ? "high" : value >= LOW_BELOW ? "medium" : "low";
 }
 
-/** Per-feature cuts [High at, Low below]: Orientation High from 90%, Low under 60% (2026-11-25,
- * user; was 95% / 75%); DOS High from 75%. Blank / Junk and Provider Signature High from 99% (2026-11-24, user; was
- * 95%), Low under 75%. Others: 80% / 50%. */
+/** Per-feature cuts [High at, Low below]: Orientation High from 90%, Low under 60%; DOS High from 75%. Blank / Junk and Provider Signature High from 99%, Low under 75%. Others: 80% / 50%. */
 export const FEATURE_CUTS: Record<string, [number, number]> = {
   blank_junk: [0.99, 0.75], provider: [0.99, 0.75], orientation: [0.9, 0.6], dos: [0.75, 0.5],
 };
 /** The features with 1-point bands from 95% in the Confidence Analysis. */
 export const STRICT_FEATURES = new Set(["blank_junk", "provider", "orientation"]);
 
-/** A feature's level: its score's (2026-12-13, user; was its own cuts, FEATURE_CUTS). */
+/** A feature's level: its score's. */
 export function bandFor(key: string, value: number): Level {
   return scoreLevel(metricScore(key, value));
 }
 
-/** Very High (2026-12-04, user): a High page whose every counted field reaches its own minimum --
+/** Very High: a High page whose every counted field reaches its own minimum --
  * Member 90%+, DOS 95%+, Page Type and Codability 80%+, Provider Signature 99%+, Blank / Junk 95%+,
- * Orientation 75%+ (2026-12-04, user) -- and that is not a short page. Shown as its own bucket above High; the page's level (and every
+ * Orientation 75%+ -- and that is not a short page. Shown as its own bucket above High; the page's level (and every
  * High / Medium / Low count) stays High. */
 export const VERY_HIGH_MIN: Record<string, number> = {
   member: 0.9, dos: 0.95, page_type: 0.8, codability: 0.8, provider: 0.99, orientation: 0.75, blank_junk: 0.95,
@@ -142,16 +137,16 @@ export type FieldConfidence = { key: string; label: string; value: number; level
 export type PageConfidence = {
   level: Level | null;
   value: number | null;
-  /** (High fields - Low fields) / fields, -1..+1 (2026-11-22). */
+  /** (High fields - Low fields) / fields, -1..+1. */
   nps?: number | null;
-  /** Page Score: the fields' scores over 5 x fields, 0-1 (2026-12-13, user; the same as ``value``). */
+  /** Page Score: the fields' scores over 5 x fields, 0-1. */
   score: number | null;
   /** The fields' scores added up, and the most they could reach (5 x fields). */
   points?: number;
   maxPoints?: number;
   counts: Record<Level, number>;
   fields: FieldConfidence[];
-  /** Every counted field scored 5, not a short page (a High page; 2026-12-13). */
+  /** Every counted field scored 5, not a short page. */
   veryHigh?: boolean;
 };
 
@@ -159,8 +154,7 @@ function num(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/** Page Type / Codability confidence curves (2026-11-24, user: a higher band must be more accurate;
- * fewer pages High is fine, High must be right). feature -> knots [[raw, measured accuracy], ...],
+/** Page Type / Codability confidence curves. feature -> knots [[raw, measured accuracy],...],
  * fitted on the ground truth by the Confidence Analysis and stored by the backend
  * (confidence_calibration); a raw confidence is read through its curve. None: the raw value. */
 export const CALIBRATED_FEATURES = ["page_type", "codability"] as const;
@@ -223,9 +217,7 @@ export function fitKnots(points: [number, number][], binPages = 25, minPages = 3
   return knots;
 }
 
-/** A Discharge Summary page. (Its Codability was capped at 49% from 2026-11-25; undone 2026-11-30,
- * user: a Discharge page is now scored on Codability -- Discharge vs a ground-truth Codable is a
- * Match -- so its own confidence stands.) */
+/** A Discharge Summary page. */
 export function isDischargeSummary(pageType: string | null | undefined): boolean {
   return (pageType ?? "").split(" (")[0].trim().toLowerCase() === "discharge summary";
 }
@@ -238,28 +230,28 @@ function fieldValue(page: ImagingPageResult, key: string): number | null {
 /** A feature's confidence as the pipeline stored it (no calibration): what a refit measures. */
 export function rawFieldValue(page: ImagingPageResult, key: string): number | null {
   if (key === "member") {
-    // 2026-11-23 (user): the average of Member Name and Member DOB (was the lower of the two); a field
-    // with no confidence (not found) reads MEMBER_NOT_FOUND (90% since 2026-12-01).
+    // : the average of Member Name and Member DOB (was the lower of the two); a field
+    // with no confidence (not found) reads MEMBER_NOT_FOUND.
     // Only on a page the Final stage scored (any Final confidence).
     const scored = Object.values(page.finalConfidences ?? {}).some((v) => typeof v === "number");
     const raw = [rawValue(page, "member_name"), rawValue(page, "member_dob")];
     if (!scored && raw.every((v) => v == null)) return null;
-    // 2026-12-01 (user): a field not found reads 90% whatever an older run stored.
+    // : a field not found reads 90% whatever an older run stored.
     const parts = [found(page.memberName) ? raw[0] : null, found(page.memberDob) ? raw[1] : null];
     return round4(parts.map((v) => v ?? MEMBER_NOT_FOUND).reduce((sum, v) => sum + v, 0) / parts.length);
   }
   if (key === "dos" && Object.keys(page.finalConfidences ?? {}).length && !dated(page)) {
-    // 2026-12-01 (user): no DOS on the page (an older run's 2222 placeholder is none) -> 90%.
+    // : no DOS on the page (an older run's 2222 placeholder is none) -> 90%.
     return NOT_FOUND_CONFIDENCE;
   }
   const value = sideValue(page, key);
   if (value == null) return null;
-  // 2026-12-03 (user): a Final value that differs from the Extracted one reads at most 90% -- not
+  // : a Final value that differs from the Extracted one reads at most 90% -- not
   // on Final only (the client's copy): there the Final value's own confidence, as stored.
   return round4(!scoreFinalOnly() && finalDiffers(page, key) ? Math.min(value, FINAL_DIFFERS_CAP) : value);
 }
 
-/** 2026-12-03 (user): the most a metric reads when its Final value differs from the Extracted. */
+/**: the most a metric reads when its Final value differs from the Extracted. */
 export const FINAL_DIFFERS_CAP = 0.9;
 
 /** Which metrics only the Extracted value matched (accuracy.ts registers it; none without
@@ -280,7 +272,7 @@ function extractedConfidence(page: ImagingPageResult, key: string): number | nul
 }
 
 /** The metric's confidence: the Final value's; the Extracted value's where only it matched the
- * ground truth (2026-12-03, user). */
+ * ground truth. */
 function sideValue(page: ImagingPageResult, key: string): number | null {
   if (extractedMatches?.(page).has(key)) {
     const own = extractedConfidence(page, key);
@@ -353,8 +345,7 @@ function rawValue(page: ImagingPageResult, key: string): number | null {
   }
 }
 
-/** Every feature's confidence on the page, Blank / Junk pages included (the Confidence Analysis
- * scores each metric on every page the accuracy scores it, 2026-11-19, user). */
+/** Every feature's confidence on the page, Blank / Junk pages included. */
 export function featureConfidences(page: ImagingPageResult): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [key] of CONFIDENCE_FIELDS) {
@@ -375,13 +366,13 @@ export function rawFeatureConfidences(page: ImagingPageResult): Record<string, n
 }
 
 export function isBlankJunkOrDuplicate(page: ImagingPageResult): boolean {
-  // 2026-12-02 (user): a Junk / Invoice page counts every feature, as any other page.
+  // : a Junk / Invoice page counts every feature, as any other page.
   if (/^\s*invoice\b/i.test(page.finalPageType || page.pageType || "")) return page.isDuplicate === true;
   return page.isDuplicate === true || (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
 }
 
 export function pageConfidence(page: ImagingPageResult): PageConfidence {
-  // 2026-12-09 (user): a page is scored on its Final values (finalView: imaging_final's own).
+  // : a page is scored on its Final values (finalView: imaging_final's own).
   page = finalView(page);
   const only = isBlankJunkOrDuplicate(page) ? BLANK_JUNK_FIELDS : null;
   const fields: FieldConfidence[] = [];
@@ -396,8 +387,8 @@ export function pageConfidence(page: ImagingPageResult): PageConfidence {
   for (const f of fields) counts[f.level] += 1;
   if (!fields.length) return { level: null, value: null, nps: null, score: null, counts, fields };
   const nps = npsScore(counts)!;
-  // 2026-12-13 (user: "add the scores ... and then normalize to 100"): the fields' scores over 5 x fields.
-  // 2026-12-13 (user): weighted -- Page Type and Codability count half (metricWeight).
+  // : the fields' scores over 5 x fields.
+  // : weighted -- Page Type and Codability count half (metricWeight).
   const points = Math.round(100 * fields.reduce((sum, f) => sum + metricWeight(f.key) * f.score, 0)) / 100;
   const maxPoints = 5 * fields.reduce((sum, f) => sum + metricWeight(f.key), 0);
   const score = round4(points / maxPoints);
@@ -412,7 +403,7 @@ export function pageLevelLabel(pc: Pick<PageConfidence, "level" | "veryHigh"> | 
 }
 
 /** Final page types (their family) whose Low page makes the whole chart Low and which count twice in
- * its score (2026-11-23, user: "any critical clinical page, e.g. Discharge Summary"). */
+ * its score. */
 export const CRITICAL_PAGE_TYPES = ["Discharge Summary", "Operative Note", "Procedure Note"];
 export const CHART_WEIGHTS: Record<Level, number> = { high: 1.0, medium: 0.6, low: 0 };
 export const CRITICAL_WEIGHT = 2;
@@ -421,7 +412,7 @@ export function isCriticalPageType(pageType: string | null | undefined): boolean
   return CRITICAL_PAGE_TYPES.some((t) => t.toLowerCase() === family);
 }
 
-/** A chart's (or any set of pages') confidence (2026-11-30, user): the average of its pages' Page
+/** A chart's (or any set of pages') confidence: the average of its pages' Page
  * Scores, a critical page counting twice, banded by the page zones (High 90%+, Medium 50-90%, Low
  * under 50%). No guardrails. */
 export function chartScore(pages: { level: Level; value: number; critical: boolean }[]):
@@ -442,11 +433,11 @@ export function chartScore(pages: { level: Level; value: number; critical: boole
 export type ChartConfidence = {
   level: Level | null;
   value: number | null;
-  /** Kept for callers; empty since the level is the score's band (2026-11-23). */
+  /** Kept for callers; empty since the level is the score's band. */
   reason: string | null;
   /** Pages per level; pages with nothing to score are not counted. */
   counts: Record<Level, number>;
-  /** Of the High pages, how many are Very High (2026-12-04, user). */
+  /** Of the High pages, how many are Very High. */
   veryHigh?: number;
   /** Page numbers per level, for "Low: 3, 8, 12". */
   pages: Record<Level, number[]>;

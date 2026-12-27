@@ -167,23 +167,23 @@ class Rules:
     final_rules: dict[str, bool]
     progress_note_families: tuple[str, ...]
     review_long_run: int
-    # A heading that opens a visit ("Chief Complaint") in the page's top band (2026-10-23).
+    # A heading that opens a visit ("Chief Complaint") in the page's top band.
     visit_headings: tuple[re.Pattern[str], ...]
     visit_heading_top: float
-    # A page of these types never shares a document with a page of other types (2026-10-23).
+    # A page of these types never shares a document with a page of other types.
     demographics_types: frozenset[str]
     visit_heading_breaks: bool
     visual_joins: bool
-    # 2026-11-01 (user): a signed page ends its document (whatever a sticky header, the
+    # : a signed page ends its document (whatever a sticky header, the
     # date or the printed page numbers say); pages of these families stand apart from
     # pages of any other family (a summary pulls unrelated things together).
     signature_breaks: bool = True
-    # 2026-11-01 (user): "<Section> (continued)" at the top of a page whose section the
+    # : "<Section> (continued)" at the top of a page whose section the
     # page before names joins the two, over any break but a signed page.
     section_continued: bool = True
     section_continued_top: float = 0.25
     standalone_families: frozenset[str] = frozenset()
-    # 2026-11-06 (user): a Consent and Authorization page (its family, or a consent section
+    # : a Consent and Authorization page (its family, or a consent section
     # header) never shares a document with a Progress Note page -- over a "(continued)" banner.
     consent_families: frozenset[str] = frozenset()
     consent_headers: frozenset[str] = frozenset()
@@ -290,7 +290,7 @@ def _consent_rules(cfg: dict[str, Any]) -> dict[str, frozenset[str]]:
 
 
 _RULES: CanonFile[Rules] = CanonFile(CANON_DIR / "continuity_canon.json", _build)
-# The Final DOS of a non-visit document: DOS_NON_VISIT_DATE (2222-02-22, 2026-10-27, user),
+# The Final DOS of a non-visit document: DOS_NON_VISIT_DATE,
 # set apart from DOS_DEFAULT_DATE (2222-02-02, a page with no date), which an older
 # dos_canon.json without it still gives.
 _DOS_DEFAULT: CanonFile[Optional[str]] = CanonFile(
@@ -574,7 +574,7 @@ def score_gap(
             if a_rest and cut_mid_sentence(a_rest[-1]):
                 E["cut_mid_sentence"] = pts("cut_mid_sentence")
             # On the line as read: every lower-cased line would start lower case
-            # (2026-10-28, the signal fired on nearly every gap).
+            # .
             if b_rest_lines and starts_mid_thought(b_rest_lines[0].raw):
                 O["starts_mid_thought"] = pts("starts_mid_thought")
         if word >= 0.05:
@@ -591,24 +591,24 @@ def score_gap(
         P["blank_between"] = pts("blank_between")
 
     _decide(gap, rules, proxy_fill)
-    # Demographics never shares a document with another kind of page (2026-10-23, user):
+    # Demographics never shares a document with another kind of page:
     # a break whatever the score, which no later pass merges back.
     if a.kind == "main" and b.kind == "main" and is_demographics(a, rules) != is_demographics(b, rules):
         gap.is_break, gap.decided_by, gap.level = True, "decisive", "high"
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["demographics_boundary"] = "Demographics page beside another kind of page"
         gap.flags.append("Demographics boundary: always a break")
-    # A signed page ends its document (2026-11-01, user): the note is finished; what comes
+    # A signed page ends its document: the note is finished; what comes
     # after (lab results, orders, attachments printed with the visit) is its own, whatever
     # the sticky visit header, the date or the printed page numbers say. A signature on a
-    # document's first page does not count (2026-11-01, user): many notes print the signer
+    # document's first page does not count: many notes print the signer
     # in the header of page 1, and the note runs on.
     if rules.signature_breaks and a.kind == "main" and b.kind == "main" and a.signed and not a_opens:
         gap.is_break, gap.decided_by, gap.level = True, "decisive", "high"
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["signature_break"] = "the earlier page is signed: its document ends there"
         gap.flags.append("signed page: always a break after it")
-    # A summary page stands apart from pages of another family (2026-11-01, user).
+    # A summary page stands apart from pages of another family.
     fa, fb = (a.page_type or "").casefold(), (b.page_type or "").casefold()
     if (
         a.kind == "main" and b.kind == "main" and fa != fb
@@ -618,8 +618,8 @@ def score_gap(
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["standalone_family"] = f"{a.page_type or '-'} / {b.page_type or '-'}: a summary stands apart"
         gap.flags.append("summary page beside another kind of page: always a break")
-    # A visit heading at the top (Reason for Appointment, HPI, ...) opens a new Progress
-    # Note (2026-10-23, user) -- unless the printed page N of M says it runs on.
+    # A visit heading at the top (Reason for Appointment, HPI,...) opens a new Progress
+    # Note -- unless the printed page N of M says it runs on.
     if (
         rules.visit_heading_breaks and heading and a.kind == "main" and b.kind == "main"
         and "pagination_follows" not in P
@@ -627,14 +627,14 @@ def score_gap(
         gap.is_break, gap.decided_by, gap.level = True, "decisive", "high"
         gap.confidence = _ruled_confidence(gap, rules)
         gap.flags.append(f"visit heading '{heading}': always a break")
-    # A Visual page that is not junk belongs to the page before it (2026-10-23, user).
+    # A Visual page that is not junk belongs to the page before it.
     if rules.visual_joins and b.visual and b.kind == "main" and a.kind == "main":
         gap.is_break, gap.decided_by, gap.level = False, "decisive", "high"
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["visual_join"] = "Visual page joins the page before it"
         gap.flags.append("Visual page: always joins the previous page")
     # "<Section> (continued)" at the top of b, and a names that section (its heading, or
-    # its own "(continued)" line): the print runs on (2026-11-01, user). Over a visit
+    # its own "(continued)" line): the print runs on. Over a visit
     # heading, a date change, a Demographics or summary boundary -- never over a signed
     # page, which ends its document.
     carried = continued_section(a, b, rules) if a.kind == "main" and b.kind == "main" else None
@@ -643,7 +643,7 @@ def score_gap(
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["section_continued"] = f"'{carried} (continued)' at the top; the page before has it"
         gap.flags.append("section continued: always joins the previous page")
-    # A consent page and a Progress Note page are never one document (2026-11-06, user):
+    # A consent page and a Progress Note page are never one document:
     # last, so a sticky "(continued)" visit banner cannot join them.
     if a.kind == "main" and b.kind == "main":
         a_consent, b_consent = is_consent(a, rules), is_consent(b, rules)
@@ -980,7 +980,7 @@ def _final_pass(pages: Sequence[PageInput], segments: list[_Segment], gaps: dict
             merge(i, "progress_note_runs_on")
 
     # A page that is only a signature (its L2 is Signature) is never a document of its
-    # own (2026-11-01, user): it joins the document before it when that one shares its
+    # own: it joins the document before it when that one shares its
     # date (or it has none), else the one after it with its date -- over a visit heading
     # on the next page, never across a junk group or a different date.
     if on.get("signature_page_joins", True):

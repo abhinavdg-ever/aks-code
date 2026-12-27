@@ -64,7 +64,7 @@ BLANK = "<i>(blank)</i>"
 
 
 def _now_ist() -> datetime:
-    """The report's "Generated" time in IST (2026-12-07, user), whatever the host's timezone."""
+    """The report's "Generated" time in IST, whatever the host's timezone."""
     return datetime.now(timezone(timedelta(hours=5, minutes=30)))
 
 

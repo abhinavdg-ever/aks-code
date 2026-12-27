@@ -1,5 +1,4 @@
-"""How often each blank / junk rule is right, measured on the ground truth (2026-11-22, user:
-different rules, different confidence -- not one size for every rule).
+"""How often each blank / junk rule is right, measured on the ground truth.
 
 For every page with a Blank / Junk ground truth (``page_ground_truth.blank_page`` /
 ``junk_page``) and a final pass-2 verdict, the rule that decided it (the chart's
@@ -9,8 +8,8 @@ the class filed (Main / Blank / Junk) matches the ground truth. Prints pages and
 where ``evidence.combine`` turns a rule's accuracy into its ceiling (rules under
 ``min_measured_pages`` keep the shared default). Counts only; never page text.
 
-    python -m modules.blank_junk.rule_reliability            # print the table
-    python -m modules.blank_junk.rule_reliability --write    # and store it
+    python -m modules.blank_junk.rule_reliability # print the table
+    python -m modules.blank_junk.rule_reliability --write # and store it
 """
 from __future__ import annotations
 

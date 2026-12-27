@@ -1,4 +1,4 @@
-"""One GLiNER per checkpoint folder per process (2026-12-26, user: "Remove the memory redundancies").
+"""One GLiNER per checkpoint folder per process.
 
 KV extraction (``modules/extraction/util/model.py``) and member verification
 (``modules/member/extractors/ner_based/model.py``) load the same checkpoint (``MEMBER_NER_MODEL_ID``,
@@ -6,7 +6,7 @@ KV extraction (``modules/extraction/util/model.py``) and member verification
 here: the first caller loads it with its own loader, every later caller gets that object.
 
 ``LOCK``: one GLiNER call at a time across both users -- its tokenizer is not safe across threads
-(2026-11-01), and a shared model shared between two locks would not be guarded.
+, and a shared model shared between two locks would not be guarded.
 """
 from __future__ import annotations
 

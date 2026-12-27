@@ -1,9 +1,7 @@
 """OpenCV for stage 1, one call at a time.
 
 Stage 1 measures several pages at once on threads (STAGE_WORKERS, and BATCH_WORKERS
-charts). On the VM, concurrent OpenCV calls corrupted the heap ("double free or
-corruption", the process aborted inside cv2.Canny even with Canny itself locked:
-2026-11-01). Every cv2 function called from this package goes through one process-wide
+charts). On the VM, concurrent OpenCV calls corrupted the heap. Every cv2 function called from this package goes through one process-wide
 lock, so no two run together. Tesseract (a subprocess) and everything else still run in
 parallel. OpenCV's own thread pool is off as well: OPENCV_THREADS (default 0 = each call
 runs on its caller's thread; some builds ignore 1).

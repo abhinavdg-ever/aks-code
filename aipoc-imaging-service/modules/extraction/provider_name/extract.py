@@ -248,7 +248,7 @@ def _tokens(text: str) -> list[str]:
 
 def accept_name(text: str) -> str:
     """Person name part only: 2-4 words, no label/credential junk."""
-    # 2026-12-13 (user; 52759284_47616517 page 7): a number is never part of a person's name -- "Heights 7003
+    # : a number is never part of a person's name -- "Heights 7003
     # Pearl" (an address) read as "Heights Pearl" once the tokens dropped the digits.
     if re.search(r"\d", text or ""):
         return ""

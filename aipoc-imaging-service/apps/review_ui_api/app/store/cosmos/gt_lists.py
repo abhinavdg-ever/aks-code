@@ -1,4 +1,4 @@
-"""Ground truth with several values on Cosmos (2026-11-14, user).
+"""Ground truth with several values on Cosmos.
 
 Provider Name (``rendering_provider``) and Provider Credentials (``provider_credentials``) are
 stored comma separated ("MD, NP"). In a Cosmos ``ground_truth`` document several

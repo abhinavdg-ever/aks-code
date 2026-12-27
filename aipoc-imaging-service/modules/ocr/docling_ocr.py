@@ -817,7 +817,7 @@ def convert_image(image_path: Path, converter: Any | None = None) -> dict[str, A
     result = engine.convert(str(image_path))
     doc = result.document
     words, page_width, page_height = _words_from_docling_result(result)
-    # 2026-11-06: a dense page read as one table exports empty cells when cell matching is off
+    # : a dense page read as one table exports empty cells when cell matching is off
     # (the default, for speed), though the OCR read every line. The empty cells are filled
     # with the OCR lines inside them -- the tables and the rest of the layout stay as Docling
     # made them. Only when the markdown has still lost most of the OCR's words (no table found,

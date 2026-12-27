@@ -111,7 +111,7 @@ def _load_gliner(path: Path):
             _relink(path)
             return GLiNER.from_pretrained(str(path), local_files_only=True)
 
-        # 2026-12-26: one copy with KV extraction (same checkpoint folder), modules/gliner_shared.py.
+        # : one copy with KV extraction (same checkpoint folder), modules/gliner_shared.py.
         return gliner_shared.get(path, load)
 
 
@@ -220,8 +220,8 @@ def _hit(text: str, label: str, score: float, start: int | None, end: int | None
 
 
 def _predict_gliner(model, text: str, labels: list[str], threshold: float) -> list[dict]:
-    # One GLiNER call at a time, across this stage and KV extraction, which share the model (2026-11-01,
-    # 2026-12-26): its tokenizer is not safe across threads.
+    # One GLiNER call at a time, across this stage and KV extraction, which share the model: its tokenizer is not safe across threads.
+    # ): its tokenizer is not safe across threads.
     from modules import gliner_shared
 
     with gliner_shared.LOCK:
@@ -304,7 +304,7 @@ def predict_entities(
         hits = _predict_gliner(backend, snippet, labels, threshold)
     else:
         hits = _predict_hf_token(backend, snippet, labels)
-    # 2026-12-26: the per-hit log (ner_based/log.py) is gone -- nothing read it, and it kept every sentence
+    # : the per-hit log (ner_based/log.py) is gone -- nothing read it, and it kept every sentence
     # GLiNER saw (page text) in memory for the life of the process, 5-10 MB a chart.
     _ = value_source
     return hits

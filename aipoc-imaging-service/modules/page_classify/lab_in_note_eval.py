@@ -1,4 +1,4 @@
-"""The lab-inside-a-note test set (Brief 5 section 2, 2026-11-22): measure before changing anything.
+"""The lab-inside-a-note test set: measure before changing anything.
 
 From the reviewed charts (train + val only):
 

@@ -2,10 +2,10 @@
 
 Two passes, as the pipeline spec requires:
 
-  pass 1  on preliminary (Tesseract) text, for printed + non-low-quality
+  pass 1 on preliminary (Tesseract) text, for printed + non-low-quality
           pages only. Handwritten and low-quality pages are skipped —
           prelim text is not trusted to judge them.
-  pass 2  on final2 (Azure) text when present, else final1 (Docling /
+  pass 2 on final2 (Azure) text when present, else final1 (Docling /
           RapidOCR), for handwritten + low-quality pages plus any printed
           page pass 1 did not already rule out. A Visual page pass 1 judged
           is not judged again.
@@ -19,7 +19,7 @@ every other page stays Main, gets final OCR, and DistilBERT decides it in pass 2
 probabilities and the deciding rule go to ``<chart>/staging/blank_junk.json`` beside the
 key/value extraction's ``extraction.json`` (not the database).
 
-Duplicates are not decided here (2026-12-23, user: "one decider"): the duplicates stage after
+Duplicates are not decided here: the duplicates stage after
 continuity (modules/continuity/dup_check.py) alone marks them.
 
 Also: one final verdict per page (``mark_blank_junk_final``), and the junk CSV
@@ -104,7 +104,7 @@ JUNK_CSV_COLS = [
 
 # classify.py's label -> the constrained junk_subtype values in schema v7.
 SUBTYPE_DB = {
-    # 2026-12-21 (user: "All Junk Invoice - please verify - make them either Junk with category or Main"): there is
+    # : there is
     # no Junk / Invoice -- an invoice is Main (Page Type Invoice, the invoice step / bj_invoice); anything still
     # junked as an invoice (the LLM's subtype, a code the invoice step did not see) is Junk / Others.
     "invoice": "Others",
@@ -149,7 +149,7 @@ def _page_group(code: int) -> str:
 
 
 def _confidence(code: int) -> float:
-    """A row given no confidence: nothing judged it with a model (2026-11-14): backup."""
+    """A row given no confidence: nothing judged it with a model: backup."""
     return conf.backup()
 
 
@@ -222,13 +222,13 @@ def _prior_main_ids(conn: Any, chart_id: int) -> set[int]:
     return {pid for pid, flag in existing.items() if flag == "not_blank_junk"}
 
 
-# The reason a short page carries (2026-11-08, user; continuity keeps its junk inside a note).
-# Was "short_page_contained_in_page_id:" (2026-11-03), which continuity still reads on old rows.
+# The reason a short page carries.
+# Was "short_page_contained_in_page_id:", which continuity still reads on old rows.
 SHORT_MARK = "short_page:"
-# A page that is a Copy of an earlier one: Main, pointing at it (2026-11-11, user: "Copy of N",
+# A page that is a Copy of an earlier one: Main, pointing at it. review-ui reads the mark.
 # a 100% text match a hard block kept from being a duplicate). review-ui reads the mark.
 SAME_CONTENT_MARK = "duplicate_content_of_page_id:"
-# Two partial matches to one original (2026-11-11, user): neither a duplicate, both for review.
+# Two partial matches to one original: neither a duplicate, both for review.
 REVIEW_MARK = "duplicate_review: "
 
 # The short page's pre-2026-11-14 confidence, now only its weight; its confidence is a backup.
@@ -238,7 +238,7 @@ def _signature_key(signature: Optional[dict[str, str]]) -> tuple[str, str]:
     """kv_extract's signature block, compared between two pages: (provider name, signature date)."""
     if not signature:
         return ("", "")
-    # 2026-11-29 (user): spacing aside ("ByPeter Hale" / "By Peter Hale" / "Peter Hale" are one signer).
+    # : spacing aside ("ByPeter Hale" / "By Peter Hale" / "Peter Hale" are one signer).
     name = re.sub(r"[^a-z0-9]+", "", str(signature.get("provider_name") or "").lower())
     name = re.sub(r"^by(?=[a-z]{3})", "", name)
     return (name, str(signature.get("signature_date") or "").strip())
@@ -258,7 +258,7 @@ def duplicate_record(out: "dup_rules.Outcome", page_by_id: dict[int, dict[str, A
         "blocked_by": out.blocked_by or ("" if out.label else (out.closest or {}).get("blocked_by", "")),
         "review": out.review,
         "decision": duplicate_decision(out, number),
-        # 2026-12-05 (user): the 3 most similar earlier pages and what each comparison decided.
+        # : the 3 most similar earlier pages and what each comparison decided.
         "top_matches": [
             {"page_number": (page_by_id.get(item["page_id"]) or {}).get("page_number"),
              "page_name": (page_by_id.get(item["page_id"]) or {}).get("page_name"),
@@ -286,7 +286,7 @@ def _match_result(item: dict[str, Any], out: "dup_rules.Outcome") -> str:
 
 
 def duplicate_decision(out: "dup_rules.Outcome", number: Any) -> str:
-    """The duplicate check's verdict on the page, in words (2026-12-05, user)."""
+    """The duplicate check's verdict on the page, in words."""
     if out.is_duplicate:
         return f"Duplicate of page {number} ({out.rule}, {out.score:.0%}, {out.distance} pages apart)"
     if out.label == "copy":
@@ -319,7 +319,7 @@ def _classify(
     chart_id: Optional[int] = None,
 ) -> list[dict[str, Any]]:
     """Classify ``todo`` pages, then look for duplicates among Main pages (dup_rules.find).
-    ``chart_id``: unused since 2026-12-06 (the LLM stage asks the flagged pages; kept for callers).
+    ``chart_id``: unused (the LLM stage asks the flagged pages; kept for callers).
     ``engine_texts``: each page's text per OCR engine, for the short page's comparisons.
 
     ``inputs`` carries each page's method.PageInputs without the model scores, which
@@ -331,14 +331,14 @@ def _classify(
     ``best_matches`` (page name -> its closest page and duplicate record, see _write_votes) is
     filled for every page compared.
 
-    ``exact_near`` / ``duplicates``: no longer used -- since 2026-12-23 (user: "one decider") no page is
+    ``exact_near`` / ``duplicates``: no longer used -- no page is
     compared for duplicates here; the duplicates stage (modules/continuity/dup_check.py) alone marks them.
     ``find_duplicates``: pass 2's contents-page step. ``headers_by_id``: each page's section headers (stage 6; texts and canon names,
     in page order) for the short page.
-    """
+"""
     prior = set(prior_main_ids or ())
     signed = set(signed_ids or ())
-    # The previous / next non-blank page of each page (2026-11-08, user): a page with no text,
+    # The previous / next non-blank page of each page: a page with no text,
     # or one stage 1 found no ink on, is skipped over.
     order = [page["id"] for page in pages]
 
@@ -358,9 +358,9 @@ def _classify(
         if not _blank(page_id):
             following = page_id
 
-    # A signature in the same spot on the previous or next non-blank page (2026-11-15, user): the same
+    # A signature in the same spot on the previous or next non-blank page: the same
     # region (header / mid / footer) and the same sentence or signer -- a stamp the record repeats,
-    # not a page's own signing. It replaces "the previous / next page is signed too" (2026-11-08):
+    # not a page's own signing. It replaces "the previous / next page is signed too":
     # only a repeated signature stops the signature keep, on every page.
     sigs = signatures or {}
     near = [pid for pid in order if not _blank(pid)]
@@ -389,7 +389,7 @@ def _classify(
         i = place[page_id]
         stamp = _stamp(page_id)
         for other in near[max(0, i - 1): i] + near[i + 1: i + 2]:
-            # 2026-11-23 (user): the same signature sentence with the same date and time on the
+            # : the same signature sentence with the same date and time on the
             # previous / next page is that page's signing repeated, whatever region each was filed in.
             if stamp and stamp == _stamp(other):
                 return other
@@ -428,12 +428,12 @@ def _classify(
         repeated_sig = _repeated_signature(page_id)
         # neighbour_signed = the signature repeats in the same spot nearby: no signature keep.
         page_inputs.neighbour_signed = repeated_sig is not None
-        # 2026-11-04 (user): pass 1 is rules only; the model runs in pass 2.
+        # : pass 1 is rules only; the model runs in pass 2.
         scores = (model_scores(text, docling=(docling_pages or {}).get(page_id))
                   if text.strip() and page_inputs.pass_no == 2 else {})
         page_inputs.bert = scores.get("bert")
         if page_inputs.pass_no == 2:
-            # 2026-11-20 (user): a Progress Note page on each side (2+ note sections on each);
+            # : a Progress Note page on each side (2+ note sections on each);
             # the fax header rule leaves such a page to the model.
             from modules.blank_junk import pn_headers
 
@@ -446,20 +446,20 @@ def _classify(
             if (page_inputs.document_type in method.CARD_DOCUMENT_TYPES
                     and len(_words(page_id)) <= CARD_BARCODE_MAX_WORDS and (image_paths or {}).get(page_id)):
                 page_inputs.barcode = read_barcode((image_paths or {})[page_id])
-        # 2026-11-29 (user): the route + four-tier ladder (docs/specials/BLANK_JUNK_V2_LOGIC.md) is
+        # : the route + four-tier ladder (docs/specials/BLANK_JUNK_V2_LOGIC.md) is
         # the only logic; the old chain and its switch are gone.
         verdict = method.post_process(method.decide(page_inputs), page_inputs)
         if page_inputs.short_verdict:
-            # 2026-12-02 (user): a short page is never High in the page confidence (imaging_final
+            # : a short page is never High in the page confidence (imaging_final
             # flags it in review_fields from blank_junk.json pass_2.short_page).
             verdict.votes["is_short"] = True
-            # 2026-11-23 (user): a short page's verdict reads at most short_page.confidence_cap (90%).
+            # : a short page's verdict reads at most short_page.confidence_cap (90%).
             cap = float(method.canon().raw["short_page"].get("confidence_cap", 0.9))
             if verdict.confidence is not None and verdict.confidence > cap:
                 verdict.votes["short_page_confidence_cap"] = f"{verdict.confidence:.4f} -> {cap}"
                 verdict.confidence = cap
         if page_inputs.pass_no == 2:
-            # 2026-12-12 (user; overhaul doc stage 3): what the LLM's case detection reads
+            # : what the LLM's case detection reads
             # (modules/blank_junk/llm_cases.py): the deciding rule, the model's p(junk), the short rule.
             verdict.votes["rule"] = verdict.rule
             if (page_inputs.bert or {}).get("p_junk") is not None:
@@ -479,14 +479,14 @@ def _classify(
             return by_id[page_id]["code"] == CODE_MAIN
         return page_id in prior
 
-    # 2026-12-23 (user: "Duplicates: logic and LLM calls" -- "one decider"): no page is compared here; the
+    # : no page is compared here; the
     # duplicates stage (modules/continuity/dup_check.py) alone marks duplicates.
     dup_of: dict[int, int] = {}
     partial: set[int] = set()
     best: dict[int, dict[str, Any]] = {}
     page_by_id = {p["id"]: p for p in pages}
 
-    # A contents page's next page carrying on its list (2026-11-15, user): the page before is a
+    # A contents page's next page carrying on its list: the page before is a
     # contents page (INDEX) and this one is 2+ entry lines (dates / page numbers), at most
     # 120 distinct words, with nothing that kept it earlier -> Junk / Others.
     contained: set[int] = set()
@@ -497,10 +497,10 @@ def _classify(
                 continue
             prev_id = around.get(pid, (None, None))[0]
             prev_row = by_id.get(prev_id) if prev_id is not None else None
-            # R4d contents page (2026-11-28 ID; "INDEX" on rows written before).
+            # R4d contents page.
             if not prev_row or not str(prev_row.get("reason") or "").startswith(("R4d", "INDEX")):
                 continue
-            # 2026-12-05 (user): an EMR record cover (also R4d) lists sections, not entries: the
+            # : an EMR record cover (also R4d) lists sections, not entries: the
             # page after it is the first encounter.
             if "EMR record cover" in str(prev_row.get("reason") or ""):
                 continue
@@ -547,7 +547,7 @@ SAME_ORDER_SHARE = 0.98  # S5: this share of a short page's words, in order, on 
 FEW_NEW_WORDS = 5  # S6
 NOTE_HEADER_EXTRA_WORDS = 3  # S2
 MEASUREMENT = re.compile(
-    # 2026-11-20 (user): lab units too -- a lab table carried onto a short page ("WBC 6.2
+    # : lab units too -- a lab table carried onto a short page ("WBC 6.2
     # x10(3)/mcL 4.5-11.0x10(3)/mcL") is measurements.
     r"(?<![\w.])\d+(?:[.,]\d+)?\s*(?:mg/dl|mmol/l|ng/ml|pg/ml|iu/l|u/l|g/dl|meq/l|mm\s*hg|mmhg|bpm|%|kg|lbs?|°f|°c"
     r"|x\s*10\s*\(?\d+\)?\s*/\s*(?:mcl|ul|µl|l)|(?:cells\s*)?/\s*(?:mcl|ul|µl|hpf|lpf)|fl|pg|ml/min(?:/1\.73\s*m2)?|mosm/kg|mg/l|ug/l|mcg/l|ng/dl)(?![A-Za-z])"
@@ -557,7 +557,7 @@ MEASUREMENT = re.compile(
 
 
 def is_short(inputs: "method.PageInputs") -> bool:
-    """A short page (2026-11-19, user): text lines, none in the middle of the page
+    """A short page: text lines, none in the middle of the page
     (contained_page.top_fraction..bottom_fraction, 25%-75%), and no ink there when measured --
     its text sits at the top, at the bottom, or both. No line positions: never short."""
     lines = inputs.lines or []
@@ -583,7 +583,7 @@ def _in_order_share(mine: list[str], theirs: list[str]) -> float:
     return sum(block.size for block in matcher.get_matching_blocks()) / len(mine)
 
 
-# The short checks' order (2026-11-28, user; the only order since 2026-11-29)
+# The short checks' order
 # (docs/specials/BLANK_JUNK_V2_LOGIC.md): tier 1 strong junk (S-A1 S4, S-A2 S5, S-A3 S6, S-A4 S1,
 # S-A5 S2, S-A6 S3), tier 2 keeps (S-K1 S11, S-K2 S12, S-K3 S7, S-K4 S8, S-K5 S9), tier 3 weak junk
 # (S-W1 S10, S-W2 S13, S-W3 S16 tiny page, S-W4 S14), then the model.
@@ -591,8 +591,8 @@ SHORT_ORDER = method.SHORT_CHECKS[:-1]  # S15 is the "no rule fired" outcome
 SHORT_V2_TIER = {"S4": 1, "S5": 1, "S6": 1, "S17": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2, "S12": 2, "S7": 2, "S8": 2,
                  "S9": 2, "S10": 3, "S13": 3, "S18": 3, "S16": 3, "S14": 3}
 
-# 2026-11-28 (user): a page is compared with its neighbour on one OCR engine, in this order --
-# since 2026-12-06 the one same-engine rule (modules/ocr/same_engine.py): Doc Intel, Docling, Tesseract.
+# : a page is compared with its neighbour on one OCR engine, in this order --
+# the one same-engine rule (modules/ocr/same_engine.py): Doc Intel, Docling, Tesseract.
 from modules.ocr.same_engine import ORDER as SAME_ENGINE_ORDER  # noqa: E402
 
 
@@ -604,7 +604,7 @@ TIMELINE_EVENT = re.compile(r"^\W*\d{1,2}/\d{1,2}(?:/\d{2,4})?\b.{0,12}?\b(?:adm
 
 
 def care_timeline_tail(page_lines: list[str], previous_text: str) -> Optional[str]:
-    """2026-12-13 (user): the page's first care-timeline event line that the previous page does not
+    """: the page's first care-timeline event line that the previous page does not
     have, when a "Care Timeline" title is on this page or in the previous page's last 8 lines; else None."""
     previous_lines = [line for line in (previous_text or "").splitlines() if line.strip()]
     titled = any(CARE_TIMELINE_TITLE.search(line) for line in page_lines) or any(
@@ -619,10 +619,10 @@ def care_timeline_tail(page_lines: list[str], previous_text: str) -> Optional[st
     return None
 
 
-# 2026-12-16 (user): a document title in a header box -- "Operative Note", "Office Note", "Infusion Billing Report".
+# : a document title in a header box -- "Operative Note", "Office Note", "Infusion Billing Report".
 TITLE_BOX = re.compile(r"(?i)^\W*(?:[A-Za-z/&]+\s+){0,4}(?:notes?|report|summary|consultation|consult)\W*$")
-# 2026-12-16 (user: "Wasn't infusion billing report not meant to be Junked?"): a billing / invoice page is never junked
-# (every invoice is Main, 2026-12-14), so its title never makes a title box.
+# : a billing / invoice page is never junked
+# , so its title never makes a title box.
 BILLING_TITLE = re.compile(r"(?i)\b(?:bill(?:ing)?|invoice|statement|charges?|payments?|account|claims?|financial)\b")
 TITLE_BOX_FOOTER_FROM = 0.75  # below this a line is the page's footer
 
@@ -630,8 +630,7 @@ TITLE_BOX_FOOTER_FROM = 0.75  # below this a line is the page's footer
 def title_box_page(page_lines: list[str], own_lines: list[str], text: str, *, signed: bool,
                    position: Any = None) -> Optional[str]:
     """The title line of an unsigned short page that ends in a note / report title: the title is the page's last line
-    but for its footer (2026-12-16, user: "Note should end with the header and nothing below it except footer..
-    should just be for any short"). ``position(line)`` -> the line's top (0-1) or None; a line under the title is
+    but for its footer. ``position(line)`` -> the line's top (0-1) or None; a line under the title is
     footer when it sits in the bottom band (FOOTER_FROM) or is a running line (page number, fax / print stamp)."""
     from modules.blank_junk import llm_cases
 
@@ -661,17 +660,17 @@ def short_verdict(
     words: Any,
     engine_texts: Optional[dict[int, dict[str, str]]] = None,
 ) -> Optional[dict[str, Any]]:
-    """The short page's outcome (2026-11-19, user), or None when the page is not short:
+    """The short page's outcome, or None when the page is not short:
     {"code": a CODE_* (or None: on to the classifier), "rule": "S1".., "why": "..."}.
 
-    The page's own lines (2026-11-21, user): a line is the neighbour's when it is part of a run of
+    The page's own lines: a line is the neighbour's when it is part of a run of
     2+ lines in the same order there, or a single line matching one there in the same band of the
     page (top / middle / bottom; repeated_lines); placeholder values ("None recorded.") are no
     content either.
 
       SC a document cover sheet: its own lines only label / value fields (Date, Type, Subject,
-         Approved By, Comments ...), 3+, one naming the document -> Junk / Cover Page
-      SH (2026-11-23, user) nothing but a running header / footer: every OCR line in the header or
+         Approved By, Comments...), 3+, one naming the document -> Junk / Cover Page
+      SH nothing but a running header / footer: every OCR line in the header or
          footer band, each a running line (page number, fax header, Patient / DOB / Visit labels,
          dates, times, numbers, at most 2 other words), no signature / provider / credentials ->
          Junk / Others
@@ -679,11 +678,11 @@ def short_verdict(
          3 headers -> Main (this page carries that section on) -- only with 2+ words of its own
       S2 a Progress Note header and 3+ other words on the page -> Main
       SF a fax routing block (a fax number and a To / Attn / From line), no note content ->
-         Junk / Letter/Fax, even with a provider on it (2026-11-19, user)
+         Junk / Letter/Fax, even with a provider on it
       S3 an Electronic Signature, or a provider, not repeated on the previous / next page -> Main
       S4 its content is measurements, doses or ICD codes -> Main
       S5 98% of its words, in order, on the previous or next page -> Junk / Others
-      S6 (2026-11-20 / 21, user) each line is removed when it matches a line of the previous or
+      S6 each line is removed when it matches a line of the previous or
          next page (each pair on the same OCR engine: Doc Intel vs Doc Intel, else Docling vs
          Docling), and so are the page's own section headers; the unique words left, dates and
          numbers left out: 1 or none -> Junk / Others; only a title or header words -> Junk /
@@ -701,7 +700,7 @@ def short_verdict(
         return None
     text = texts.get(pid) or ""
     prev_id, next_id = around.get(pid, (None, None))
-    # 2026-11-23 (user): a "Financials" / "Financial Summary" page is Junk: the method's RF decides
+    # : a "Financials" / "Financial Summary" page is Junk: the method's RF decides
     # it, not the short page's keeps.
     if method.financial_heading(text, own.headings):
         return None
@@ -710,7 +709,7 @@ def short_verdict(
 
     def pair(other_id: int) -> tuple[str, str]:
         """This page's and the neighbour's text from the same OCR engine, the first both read in
-        SAME_ENGINE_ORDER (Doc Intel, Docling, Tesseract; 2026-12-06), else the best text of each."""
+        SAME_ENGINE_ORDER, else the best text of each."""
         mine_by, theirs_by = (engine_texts or {}).get(pid) or {}, (engine_texts or {}).get(other_id) or {}
         for engine in SAME_ENGINE_ORDER:
             if (mine_by.get(engine) or "").strip() and (theirs_by.get(engine) or "").strip():
@@ -725,13 +724,13 @@ def short_verdict(
     checks: list[dict[str, Any]] = []
 
     def step(name: str) -> None:
-        """2026-11-28 (user): each short-page check in order, for blank_junk.json."""
+        """: each short-page check in order, for blank_junk.json."""
         if checks and checks[-1]["result"] == "checking":
             checks[-1]["result"] = "no"
         checks.append({"check": name, "result": "checking"})
 
     def out(code: Optional[int], rule: str, why: str, margin: Optional[float] = None) -> dict[str, Any]:
-        """The outcome, with its evidence (2026-11-21, user): ``margin`` how far past the rule's cut
+        """The outcome, with its evidence: ``margin`` how far past the rule's cut
         (evidence.py), and the support -- both neighbours compared or one, the same OCR engine
         on both sides, and for a Junk verdict the share of its lines that are the neighbours'
         (for Main, the share that are its own)."""
@@ -744,14 +743,14 @@ def short_verdict(
             theirs_share = sum(theirs_flags) / len(page_lines)
             support["lines_theirs" if code != CODE_MAIN else "lines_own"] = (
                 theirs_share if code != CODE_MAIN else 1.0 - theirs_share)
-        rule = method.SHORT_IDS.get(rule, rule)  # 2026-11-28 (user): S1 ... S15
+        rule = method.SHORT_IDS.get(rule, rule)  # : S1... S15
         if code is None:
             step("S15")
         if checks and checks[-1]["result"] == "checking":
             checks[-1]["result"] = f"fired: {why}" if code is not None else f"to the model: {why}"
         return {"code": code, "rule": rule, "why": why, "checks": checks,
                 "evidence": {"margin": None if margin is None else round(float(margin), 4), "support": support}}
-    # 2026-11-20 (user): the page's own stage 6 section headers ("EKG/Stress Test") are not
+    # : the page's own stage 6 section headers ("EKG/Stress Test") are not
     # content: a line that is one of them (or only its words) is removed too.
     heading_texts = [str(h) for h in (own.headings or ())] + [str(h) for h in headers.get(pid) or ()]
     heading_keys = {_line_key(h) for h in heading_texts if _line_key(h)}
@@ -761,14 +760,14 @@ def short_verdict(
         key = _line_key(line)
         return key in heading_keys or (bool(heading_words) and set(unique_words(line)) <= heading_words)
 
-    # The page's own lines (2026-11-21, user): not the previous / next page's (repeated_lines:
+    # The page's own lines: not the previous / next page's (repeated_lines:
     # a running header / footer in the same band, or a block carried over), not a placeholder
     # value ("None recorded."). Measured on every text of the neighbours (each OCR engine).
-    # 2026-11-23 (user): compared on the same OCR engine -- the page's Docling lines against the
+    # : compared on the same OCR engine -- the page's Docling lines against the
     # neighbour's Docling text, else Doc Intel against Doc Intel (``pair``); only when the two have
     # no engine in common, the page's best text against every text of the neighbour.
     mine_by = (engine_texts or {}).get(pid) or {}
-    # 2026-11-28 (user): one engine for the page and both neighbours -- the first in
+    # : one engine for the page and both neighbours -- the first in
     # SAME_ENGINE_ORDER they all have (Tesseract always), else the page's first.
     have = [e for e in SAME_ENGINE_ORDER if (mine_by.get(e) or "").strip()]
     shared = [e for e in have if all(((engine_texts or {}).get(n) or {}).get(e, "").strip() for n in neighbours)]
@@ -776,7 +775,7 @@ def short_verdict(
     base_text = mine_by[base_engine] if base_engine else text
     page_lines = [line for line in base_text.splitlines() if _line_key(line)]
     theirs_flags = [False] * len(page_lines)
-    # 2026-12-05 (user, page 28 "Visit Diagnoses"): the running header / footer only, matched
+    # The running header / footer only, matched
     # from the page's edges. A block repeated in the middle of a neighbour (Epic reprints a
     # visit's diagnoses on each of its notes) is the page's own content for the tier-1 rules and
     # the keeps; S18 (tier 3, after the keeps) junks a page whose own lines are all such a block.
@@ -800,7 +799,7 @@ def short_verdict(
     own_words = set().union(*(_plain_words(line) for line in own_lines if not a_heading(line))) if own_lines else set()
 
     def added_over_previous() -> set[str]:
-        """2026-11-23 (user): the words this page adds of its own -- its lines that are not the
+        """: the words this page adds of its own -- its lines that are not the
         previous page's (repeated_lines, Docling vs Docling by ``pair``), not its section headings and
         not a running header / footer line; their words without dates and numbers."""
         if prev_id is None:
@@ -820,12 +819,12 @@ def short_verdict(
     own_headings = tuple(h for h in own.headings or ()
                          if not _line_on(_line_key(str(h)), set(repeated_keys), repeated_joined))
 
-    # 2026-12-13 (user: "Still marked junk"; 65242907_55368110 pages 32 and 52): a care timeline carried
+    # : a care timeline carried
     # over -- an event line of its own ("06/10 Discharged 1612") under a "Care Timeline" title on this
     # page or at the foot of the previous one -- is the note's content: Main, before every junk rule
-    # (the words of "Discharged" are on the previous page's "Admission (Discharged) on ...").
-    # 2026-12-14 (user: "Just something related to retrieval primarily or cover pages and all will be junk";
-    # 66945142_55331561 page 34): a short records-retrieval sheet ("Retrieved by Scanning Sherpas", the patient's
+    # (the words of "Discharged" are on the previous page's "Admission (Discharged) on...").
+    # : a short records-retrieval sheet ("Retrieved by Scanning Sherpas", the patient's
+    # name / DOB / provider under it) is Junk / Cover Page, before every keep.
     # name / DOB / provider under it) is Junk / Cover Page, before every keep.
     def carried_section(lines: list[str]) -> Optional[tuple[str, str]]:
         if prev_id is None:
@@ -848,9 +847,9 @@ def short_verdict(
                 low = (i + 1) / max(1, len(prev_text.splitlines()))
             if low is not None and low >= 2 / 3:
                 return section, new[0].strip()
-        # 2026-12-20 (user: 52745472_45728400 page 7, "Neurocognitive disorder" under page 6's boxed "Visit Diagnoses":
-        # "Why is this page junked ... given Visit Diagnoses in previous"): a section header in a box comes through as
+        # : a section header in a box comes through as
         # a table cell ("| Visit Diagnoses |"), which header_lines does not count. One of the previous page's last 3
+        # lines (and its running footer) that is a boxed section name -- a table cell alone on its line -- carries on.
         # lines (and its running footer) that is a boxed section name -- a table cell alone on its line -- carries on.
         for line in reversed(prev_lines[-4:]):
             cells = [c.strip() for c in line.split("|") if c.strip()]
@@ -866,19 +865,19 @@ def short_verdict(
     if retrieval:
         step("SV")
         return out(method.CODE_COVER_PAGE, "SV", f"records-retrieval sheet ('{retrieval.group(0)}') -> Junk / Cover Page", 1.0)
-    # 2026-12-15 (user: "Note not downloaded in short page with electronic signature is also junk"): a placeholder
+    # : a placeholder
     # for a note not in the chart is junk, its signature line notwithstanding.
     missing = method.note_not_here(text)
     if missing:
         step("SV")
         return out(method._junk_code("Others"), "SV", f"placeholder for a note not in the chart ('{missing}') -> Junk / Others", 1.0)
-    # 2026-12-15 (user: "word advantmed is a junk word ... will make it junk"): the records vendor's page, short too.
+    # : the records vendor's page, short too.
     if method.vendor_page(text):
         step("SV")
         return out(method._junk_code("Record Request/Transmittal"), "SV",
                    "the records vendor's page ('Advantmed') -> Junk / Record Request/Transmittal", 1.0)
-    # 2026-12-16 (user: "page having a headerbox with Operative Note or Office Note and header and then blank. Marked as
-    # Junk -> Sent for test"; "this should be marked Cover"; "Note should end with the header and nothing below it except
+    # : an unsigned short page whose last line above the footer is a note / report title -> Junk / Cover Page;
+    # the blank / junk LLM checks it is a cover (bj_title_cover).
     # footer"): an unsigned short page whose last line above the footer is a note / report title -> Junk / Cover Page;
     # the blank / junk LLM checks it is a cover (bj_title_cover).
     titled = title_box_page(page_lines, own_lines, text, signed=pid in signed,
@@ -890,10 +889,10 @@ def short_verdict(
     if timeline:
         step("ST")
         return out(CODE_MAIN, "ST", f"care timeline carried over ('{timeline[:60]}') -> Main", 1.0)
-    # 2026-12-15 (user: "Care timeline in previous page for short page.. same with care time overflow by 1 line..
-    # like previous page last header"; 65236163_55150200 page 26 "Trauma Documentation End", 65269618_55449873
-    # page 59 under "Visit Diagnoses"): the previous page ends in a section (its last header in its bottom third,
+    # : the previous page ends in a section (its last header in its bottom third,
     # or a Care Timeline title in its last 8 lines) and this page has a line of its own that the previous page
+    # does not have -- even one line whose words are all on the previous page -- the box runs on: Main, before
+    # every junk rule (S1 needed 2+ new words).
     # does not have -- even one line whose words are all on the previous page -- the box runs on: Main, before
     # every junk rule (S1 needed 2+ new words).
     carried = carried_section(own_lines)
@@ -903,8 +902,8 @@ def short_verdict(
         return out(CODE_MAIN, "S1", f"the previous page ends in its '{section}' section and this page carries "
                                     f"'{line[:60]}' on -> Main", 1.0)
 
-    # 2026-12-16 (user: "pblank = 100% not taken care of"; a short page with a provider's name and the member's, kept
-    # by S11 at model p(blank) 100%; "p(blank) > 99.5% = Yes (Blank)"): the model's p(blank) over
+    # : the model's p(blank) over
+    # low_content.model_blank_is_blank_above (99.5%) makes a short page Blank, before its keeps -- unless it is signed.
     # low_content.model_blank_is_blank_above (99.5%) makes a short page Blank, before its keeps -- unless it is signed.
     _, _, p_blank = method._model_probs(own)
     blank_at = float((method.canon().raw.get("low_content") or {}).get("model_blank_is_blank_above", 0.995))
@@ -912,17 +911,17 @@ def short_verdict(
         step("R4c")
         return out(CODE_BLANK, "RB", f"model p(blank) {p_blank:.1%} > {blank_at:.1%} -> Blank", 1.0)
 
-    # 2026-11-28 (user, Blank / Junk v2): each check is its own function; v1 runs them in today's
+    # Each check is its own function; v1 runs them in today's
     # order (first that fires decides), v2 in tiers -- strong junk, keeps, weak junk, then the model.
     def check_S1() -> Optional[dict[str, Any]]:
-        # SC (2026-11-21, user): a document cover sheet -- "Document Details / Date: / Type: EKG /
+        # SC: a document cover sheet -- "Document Details / Date: / Type: EKG /
         # Subject: EKG / Approved By: / Comments: No", nothing else of its own -> Junk / Cover Page.
         fields = cover_sheet_fields(own_lines)
         if fields:
             field_lines = sum(1 for line in own_lines if META_FIELD.match(line.strip().strip("#*|").strip()))
             margin = evidence.past_cut(len(fields), META_MIN_FIELDS - 1, META_MIN_FIELDS + 3) * field_lines / max(1, len(own_lines))
             return out(method.CODE_COVER_PAGE, "SC", f"document cover sheet ({', '.join(fields)}) -> Junk / Cover Page", margin)
-        # SE (2026-11-21, user): "End of Report" is all the page has of its own (the running header and
+        # SE: "End of Report" is all the page has of its own (the running header and
         # footer aside) -> Junk / Cover Page, as pass 1's R1E on a page of few words.
         return None
 
@@ -931,7 +930,7 @@ def short_verdict(
         if report_end and all(method.END_OF_REPORT.search(line) or a_heading(line) for line in own_lines):
             return out(method.CODE_COVER_PAGE, "SE", f"'{report_end[0].strip()}' is all of its own -> Junk / Cover Page", 1.0)
 
-        # SN (2026-11-23, user): its only content of its own is a pointer to another page ("Content on
+        # SN: its only content of its own is a pointer to another page ("Content on
         # next page", "Continued on the following page", "See next page") -> Junk / Others.
         return None
 
@@ -939,11 +938,11 @@ def short_verdict(
         pointers = [line for line in own_lines if NEXT_PAGE_NOTE.search(line)]
         if pointers and all(NEXT_PAGE_NOTE.search(line) or a_heading(line) or running_marker_line(line) for line in own_lines):
             return out(CODE_OTHERS, "SN", f"'{pointers[0].strip()[:60]}' is all of its own -> Junk / Others", 1.0)
-        # SH (2026-11-23, user): nothing but a running header and footer -- every text line at the
+        # SH: nothing but a running header and footer -- every text line at the
         # page's top or bottom edge, each a running line (a page number, a fax header, "Patient: /
         # DOB: / Visit:" labels, a date / time, a number) -- and no signature, provider or credentials:
         # Junk / Others, before the keeps that a date on it would otherwise trigger (S1S, S6).
-        # SB (2026-11-28, user): a blank page with only its header / footer -- every OCR line in the
+        # SB: a blank page with only its header / footer -- every OCR line in the
         # header or footer band, at most EDGE_BLANK_MAX_LINES at the top and at the bottom, each a
         # running line or repeated on the previous / next page -- is Blank, not Junk.
         return None
@@ -957,19 +956,19 @@ def short_verdict(
     def check_S5() -> Optional[dict[str, Any]]:
         edge = edge_only(own, text)
         if edge and unsigned:
-            # 2026-12-12 (user; overhaul doc stage 3): a header page empty below its header band is a
+            # : a header page empty below its header band is a
             # cover (Junk / Cover Page), not Others.
             return out(method.CODE_COVER_PAGE, "SH", f"only a running header / footer at the page edges ({edge}) -> Junk / Cover Page", 1.0)
         # S1: the previous page's last headers, one of its last 3 in its bottom third -- for a page
-        # with content of its own (2026-11-21, user: a page with only the running header and the
-        # page number carries nothing on).
-        # 2026-11-23 (user): carrying a section on needs 2+ words the previous page does not have.
+        # with content of its own.
+        # : carrying a section on needs 2+ words the previous page does not have.
+        # : carrying a section on needs 2+ words the previous page does not have.
         return None
 
     def check_S6() -> Optional[dict[str, Any]]:
-        # SR (2026-11-28, user): every line of the page is the previous / next page's (its running
+        # SR: every line of the page is the previous / next page's (its running
         # header and footer, however many lines) -- nothing of its own -> Junk / Others. A provider or
-        # date in that header / footer does not keep it, nor (2026-11-29, user) an Electronic Signature:
+        # date in that header / footer does not keep it, nor an Electronic Signature:
         # every line being the neighbour's, its signature line is the neighbour's too.
         if page_lines and all(edge_flags):
             return out(CODE_OTHERS, "SR", f"all {len(page_lines)} lines are on the previous / next page "
@@ -977,7 +976,7 @@ def short_verdict(
         return None
 
     def check_S17() -> Optional[dict[str, Any]]:
-        # S-A9 (2026-11-29, user): the previous / next page's header block plus a title bar
+        # S-A9: the previous / next page's header block plus a title bar
         # ("Scanned Administrative Forms") -- 3+ lines shared with a neighbour, and of its own nothing
         # or one title-like line. Not with its own Electronic Signature or a handwritten region; a
         # date, name or provider inside the shared header never keeps it.
@@ -1008,11 +1007,11 @@ def short_verdict(
                     margin = (evidence.past_cut(low, 2 / 3, 1.0) + evidence.past_cut(len(own_words), 1, 10)) / 2
                     return out(CODE_MAIN, "S1", f"the previous page ends in its '{section}' section "
                                                 f"({low:.0%} down the page): this page carries it on -> Main", margin)
-        # S1S (2026-11-21, user): the previous page ends in a signature ("Signed By ...", "Signed",
+        # S1S: the previous page ends in a signature ("Signed By...", "Signed",
         # "Electronically signed") and this page's own text is its signer and date ("Rajinder Grover
         # on 7/30/2025 at 1:12 PM"): the signature carries on -> Main.
-        # 2026-11-23 (user): the date must be on a line of its own content, not in a running header /
-        # footer ("Patient: ... DOB: ... Visit: 06/02/2025 Page: 3" is no signer carried over).
+        # : the date must be on a line of its own content, not in a running header /
+        # footer ("Patient:... DOB:... Visit: 06/02/2025 Page: 3" is no signer carried over).
         return None
 
     def check_S8() -> Optional[dict[str, Any]]:
@@ -1024,7 +1023,7 @@ def short_verdict(
                 at = prev_tail.index(signing)
                 return out(CODE_MAIN, "S1S", "the previous page ends in a signature and this page carries its signer / "
                                              "date on -> Main", evidence.past_cut(at, 0, len(prev_tail) - 1))
-        # S2: its own Progress Note header and 3+ other words -- on its own lines only (2026-11-20,
+        # S2: its own Progress Note header and 3+ other words -- on its own lines only.
         # user: a running "Labs (continued)" header repeated from the previous page is not the page's).
         return None
 
@@ -1036,7 +1035,7 @@ def short_verdict(
             if len(other) >= NOTE_HEADER_EXTRA_WORDS:
                 return out(CODE_MAIN, "S2", f"'{sections[0]}' header and {len(other)} other words -> Main",
                            evidence.past_cut(len(other), NOTE_HEADER_EXTRA_WORDS - 1, 12))
-        # SF (2026-11-19, user): "To: Dr ... Fax: (555) ..." on a short page is fax routing, Junk even
+        # SF: "To: Dr... Fax: (555)..." on a short page is fax routing, Junk even
         # with the provider it names; a page with note content (header, ICD codes, doses) is not.
         return None
 
@@ -1054,11 +1053,11 @@ def short_verdict(
             # The signature was compared on both neighbours or one.
             return out(CODE_MAIN, "S3", "Electronic Signature, not repeated on the previous / next page -> Main",
                        len(neighbours) / 2 if neighbours else None)
-        # The provider: 2026-11-19 (user), like the signature -- a provider printed in the same spot
+        # The provider:, like the signature -- a provider printed in the same spot
         # (region and name) on the previous / next page is a running line, not this page's own.
         # Without a provider position, a provider the neighbours do not have at all.
         neighbour_inputs = [inputs.get(n) for n in (prev_id, next_id) if n is not None]
-        # 2026-11-29 (user): a "Provider:" field inside a document details box is not the page's
+        # : a "Provider:" field inside a document details box is not the page's
         # provider (the box names who the document was filed under).
         if own.provider and provider_in_cover_box(own_lines):
             return None
@@ -1071,7 +1070,7 @@ def short_verdict(
                 # Compared by position (the box) or by name only.
                 return out(CODE_MAIN, "S3", "provider name / credentials, not in the same spot on the previous / "
                                             "next page -> Main", 1.0 if own.provider_spot is not None else 0.5)
-        # S4: measurements, doses or ICD codes -- on its own lines (2026-11-20, user).
+        # S4: measurements, doses or ICD codes -- on its own lines.
         return None
 
     def check_S12() -> Optional[dict[str, Any]]:
@@ -1097,7 +1096,7 @@ def short_verdict(
                 return out(CODE_OTHERS, "S5", f"{share:.0%} of its words, in order, are on the page "
                                               f"{'before' if other_id == prev_id else 'after'} -> Junk / Others",
                            evidence.past_cut(share, SAME_ORDER_SHARE, 1.0))
-        # S6 (2026-11-20, user): what it adds. Each line of the page is removed only when the whole
+        # S6: what it adds. Each line of the page is removed only when the whole
         # line matches a line of the previous or next page exactly (each pair on one OCR engine); the
         # words of the lines left are counted.
         return None
@@ -1125,7 +1124,7 @@ def short_verdict(
             return out(None, "S7", f"{len(left)} words on lines of its own, no short-page rule: the classifier decides")
         header_vocab = pn_headers.header_words(text, own.headings) | set(
             w for h in headers.get(pid) or () for w in re.findall(r"[a-z0-9]+", str(h).lower()))
-        # 2026-11-21 (user): dates and numbers are left out of the words counted (above); more than
+        # : dates and numbers are left out of the words counted (above); more than
         # one unique word of its own keeps the page, one or none is junk.
         # The margin: how far the word count is from the cut between 1 (Junk) and 2 (Main); a Junk by
         # header / title words, how far from the classifier's 5.
@@ -1154,7 +1153,7 @@ def short_verdict(
         return None
 
     def check_S18() -> Optional[dict[str, Any]]:
-        # S-W5 (2026-12-05, user): every line of its own (the running header / footer aside) is a
+        # S-W5: every line of its own (the running header / footer aside) is a
         # block repeated on the previous / next page, and no keep fired -> Junk / Others.
         if block_lines and len(block_lines) == len(own_lines):
             return out(CODE_OTHERS, "S18", f"its {len(block_lines)} own line(s) are repeated as a block on the "
@@ -1173,12 +1172,12 @@ def short_verdict(
 
 
 # A page number in a line ("Page 13", "Page 2 of 4", "pg. 3", "13 of 20"): it changes on every
-# page, so it is left out when lines are compared (2026-11-20, user: a footer "Printed on ...
+# page, so it is left out when lines are compared.
 # Page 13" is page 12's "... Page 12").
 PAGE_NUMBER_IN_LINE = re.compile(r"\b(?:page|pg)\.?\s*[:#]?\s*\d+(?:\s*(?:of|/)\s*\d+)?\b|\b\d+\s+of\s+\d+\b", re.IGNORECASE)
 
 
-# SN (2026-11-23, user): a line pointing to another page, with at most a few words around it.
+# SN: a line pointing to another page, with at most a few words around it.
 NEXT_PAGE_NOTE = re.compile(
     r"(?i)^\W*(?:\(?\s*)?(?:(?:the\s+)?(?:content|contents|text|report|note|results?|document|form|information)s?\s+)?"
     r"(?:is\s+|are\s+)?(?:continued|continues|continue|cont'?d?\.?|see|please\s+see|refer\s+to|turn\s+to|"
@@ -1189,7 +1188,7 @@ NEXT_PAGE_NOTE = re.compile(
     r"|^\W*(?:content|contents|text)\s+(?:on|in)\s+(?:the\s+)?(?:next|following)\s+page\W*$")
 
 
-# SH (2026-11-23): a running header / footer line -- page numbers, fax headers, patient labels.
+# SH: a running header / footer line -- page numbers, fax headers, patient labels.
 RUNNING_LABEL = re.compile(
     r"(?i)\b(?:patient(?:\s+name)?|pt|name|dob|d\.o\.b|birth\s*date|mrn|med\s*rec|acct|account|fin|visit|"
     r"encounter|enc|from|to|fax|printed|print\s+date|received|sent|page|pg)\b\s*[:#.]?")
@@ -1223,7 +1222,7 @@ EDGE_BLANK_MAX_LINES = 2  # SB: lines at the top, and at the bottom, of a header
 
 
 def edge_blank(page: Optional["method.PageInputs"], lines: list[str], theirs: list[bool]) -> Optional[str]:
-    """SB (2026-11-28, user): every OCR line of the page sits in its header band (top) or footer
+    """SB: every OCR line of the page sits in its header band (top) or footer
     band (bottom), at most EDGE_BLANK_MAX_LINES in each, and every text line is a running line with
     a page number or running label (running_marker_line) or one the previous / next page repeats
     (``theirs``). The measured line positions decide;
@@ -1265,7 +1264,7 @@ def edge_only(page: Optional["method.PageInputs"], text: str) -> Optional[str]:
 
 
 def _plain_words(line: str) -> set[str]:
-    """A line's unique words without its dates and numbers (2026-11-21, user)."""
+    """A line's unique words without its dates and numbers."""
     text = method.ANY_DATE.sub(" ", line or "")
     return {w for w in unique_words(text) if not any(ch.isdigit() for ch in w)}
 
@@ -1274,7 +1273,7 @@ TITLE_SMALL_WORDS = {"of", "and", "the", "for", "to", "in", "on", "a", "an", "or
 
 
 def header_title_line(line: str, cfg: Optional[dict[str, Any]] = None) -> bool:
-    """S-A9's title (2026-11-29, user): at most title_max_words (6) words, each capitalised (small
+    """S-A9's title: at most title_max_words (6) words, each capitalised (small
     words aside), no date, number, sign-off word or clinical term (canon
     short.header_plus_title.clinical_terms, or a Progress Note section name)."""
     from modules.blank_junk.pn_headers import clinical_sections_on
@@ -1300,8 +1299,7 @@ def header_title_line(line: str, cfg: Optional[dict[str, Any]] = None) -> bool:
 
 
 def _title_like(line: str) -> bool:
-    """A section title rather than content (2026-11-20, user: "EKG/Stress Test" alone under the
-    running header is junk): 1-5 words, no digits, every word capitalised, no sentence end."""
+    """A section title rather than content: 1-5 words, no digits, every word capitalised, no sentence end."""
     text = re.sub(r"[#*|]", " ", line or "").strip()
     words = re.findall(r"[A-Za-z0-9']+", text)
     if not 1 <= len(words) <= 5 or re.search(r"\d", text) or text.endswith((".", "?", "!")):
@@ -1318,15 +1316,15 @@ def _joined(keys: Any) -> str:
 
 
 def _line_on(key: str, theirs: set[str], joined: Optional[str] = None) -> bool:
-    """Is the line (its _line_key) on the neighbour: the same line (spacing aside, 2026-11-29); or
-    (2026-11-20, user) the
+    """Is the line (its _line_key) on the neighbour: the same line; or
+ the
     same words but one, where both are numbers ("11:43" / "11:44", "0443" / "0442"; not a
     date such as 01/28/26); or, for a line of 3+ words, its text in the neighbour's text with
     only the line breaks different (OCR joined or split the same header lines: "Admit Date:
-    n/a Disch Date: n/a Physician: ..." on one line here, four lines there)."""
+    n/a Disch Date: n/a Physician:..." on one line here, four lines there)."""
     if key in theirs:
         return True
-    # 2026-11-29 (user): the same line with only the spacing different -- "Electronically Signed
+    # : the same line with only the spacing different -- "Electronically Signed
     # ByPeter Hale" there, "Electronically Signed By Peter Hale" here (one OCR ran two words together).
     compact_key = _compact(key)
     if len(compact_key) >= 8 and any(_compact(other) == compact_key for other in theirs):
@@ -1355,7 +1353,7 @@ def _fuzzy_key(key: str) -> str:
 
 
 def _fuzzy_on(key: str, theirs: Any) -> bool:
-    """2026-11-29 (user): an OCR-noisy copy of the neighbour's line -- the _line_keys with digits as
+    """: an OCR-noisy copy of the neighbour's line -- the _line_keys with digits as
     '#' match at canon short.line_match_at (0.85, difflib ratio) or more; lines of at least
     short.line_match_min_chars letters / digits only."""
     from difflib import SequenceMatcher
@@ -1384,10 +1382,10 @@ def _line_key(line: str) -> str:
     return " ".join(re.sub(r"[#*|]", " ", text).lower().split())
 
 
-# 2026-11-21 (user): a document cover sheet -- an EHR's "Document Details" page: label / value
-# fields only (Date, Type, Subject, Approved By, Comments ...), at least 3, one of them naming
+# : a document cover sheet -- an EHR's "Document Details" page: label / value
+# fields only (Date, Type, Subject, Approved By, Comments...), at least 3, one of them naming
 # the document (Type / Document Type / Subject / Category), each value a few words.
-# 2026-11-29 (user): an upload details box -- Document Name, Provider, Upload(ed) Date, Size, File
+# : an upload details box -- Document Name, Provider, Upload(ed) Date, Size, File
 # Name, Pages -- is a cover sheet too (70071191 p20).
 META_LABEL = (r"(?:document\s+name|document\s+type|document\s+date|file\s+name|type|subject|category|description"
               r"|approved\s+by|reviewed\s+by|author|created\s+by|status|comments?|received(?:\s+date)?"
@@ -1401,7 +1399,7 @@ META_MAX_VALUE_WORDS = 6
 
 def provider_in_cover_box(lines: list[str]) -> bool:
     """A "Provider:" label / value field among the page's own lines that sit in a document details
-    box: META_MIN_FIELDS+ label fields on those lines, one naming the document (2026-11-29, user)."""
+    box: META_MIN_FIELDS+ label fields on those lines, one naming the document."""
     labels: list[str] = []
     for line in lines or ():
         body = line.strip().strip("#*|").strip()
@@ -1421,7 +1419,7 @@ def cover_sheet_fields(lines: list[str]) -> Optional[list[str]]:
         body = line.strip().strip("#*|").strip()
         found = list(META_FIELD.finditer(body))
         if not found:
-            # 2026-12-14 (user; 70089103_56514439 page 35 "this wasn't junk - similar pages were"): a print
+            # : a print
             # header / footer the edge check kept (its time or page number differs page to page) is not content.
             if _title_like(body) or running_marker_line(body) or PRINT_STAMP_LINE.search(body):
                 continue
@@ -1441,11 +1439,11 @@ def cover_sheet_fields(lines: list[str]) -> Optional[list[str]]:
 # S1S: a signature in the previous page's last lines (its footer included).
 SIGNATURE_LINE = re.compile(r"(?i)\b(?:electronically\s+signed|e-?signed|signed\s+by|signed|signature)\b")
 SIGNATURE_TAIL_LINES = 4
-# S1 / S1S (2026-11-23, user): a page carries the previous page's section or signature on only
+# S1 / S1S: a page carries the previous page's section or signature on only
 # when it adds this many words the previous page does not have (dates and numbers left out).
 ADDED_WORDS_TO_CARRY = 2
 
-# 2026-11-21 (user): placeholder values ("None recorded.", "No information", "N/A") are no
+# : placeholder values ("None recorded.", "No information", "N/A") are no
 # content of the page's own.
 EMPTY_VALUE_LINE = re.compile(
     r"^\W*(?:none(?:\s+(?:recorded|documented|reported|noted|on\s+file))?|no\s+(?:information|data|records?)"
@@ -1547,8 +1545,8 @@ def repeated_lines(mine_text: str, other_text: str,
                    mine_inputs: Optional["method.PageInputs"] = None,
                    other_inputs: Optional["method.PageInputs"] = None,
                    edges_only: bool = False) -> list[bool]:
-    """For each non-empty line of ``mine_text``: is it the neighbour's line (2026-11-21, user)?
-    ``edges_only`` (2026-12-05, user): only the running header / footer, from the edges.
+    """For each non-empty line of ``mine_text``: is it the neighbour's line?
+    ``edges_only``: only the running header / footer, from the edges.
     A running header / footer or a block carried over, not the page's own content:
       - a run of 2+ lines that follow each other in the same order on the neighbour, anywhere; or
       - the page's lines from its top edge that repeat the neighbour's from its top, in the same
@@ -1563,7 +1561,7 @@ def repeated_lines(mine_text: str, other_text: str,
     their_keys = [_line_key(line) for line in their_lines]
     pairs = set(zip(their_keys, their_keys[1:]))
     out = [False] * len(mine)
-    # Which of the neighbour's lines each line matches (_line_on: exact, spacing, a number, or
+    # Which of the neighbour's lines each line matches.
     # 2026-11-29 fuzzy at canon short.line_match_at).
     matches = [{j for j, theirs in enumerate(their_keys) if _line_on(key, {theirs})} for key in keys]
     for i in range(0 if not edges_only else len(mine), len(mine) - 1):
@@ -1587,8 +1585,8 @@ def member_name_words(manifest_rows: list[dict[str, Any]]) -> list[frozenset[str
 
 
 def patient_signed(texts: Any, names: list[frozenset[str]]) -> Optional[str]:
-    """2026-11-29 (user): the patient signed the page -- a sign-off line (canon signed_undo.phrases:
-    "Electronically signed ... by David Reynolds", "Signature: ...") naming the member, first and
+    """: the patient signed the page -- a sign-off line (canon signed_undo.phrases:
+    "Electronically signed... by David Reynolds", "Signature:...") naming the member, first and
     last name, on that line, the next, or the two above it (the signature block's printed name). Counts like kv_extract's Electronic Signature (G3 / S11).
     Returns the phrase, else None (no page text)."""
     if not names:
@@ -1623,7 +1621,7 @@ def _line_position(page_inputs: Optional["method.PageInputs"], line: str) -> Opt
 def read_barcode(path: Path) -> Optional[str]:
     """The first barcode on the page image (zxing-cpp: PDF417 on licences, 1-D and QR codes on
     cards), as its format name; None when there is none, the image cannot be read or the
-    library is not installed (2026-11-19, user)."""
+    library is not installed."""
     try:
         import zxingcpp
         from PIL import Image
@@ -1778,7 +1776,7 @@ def _page_lines(
 
 
 def edge_text_lines(chart_name: str, page_name: str) -> Optional[dict[str, Any]]:
-    """EB (pass 1, 2026-11-28, user): the text lines in the header band and the footer band of the
+    """EB: the text lines in the header band and the footer band of the
     page image (rows of dark ink, runs of rows split by a blank gap), and whether there is ink
     between the bands (_body_ink). None when the image cannot be read."""
     try:
@@ -1856,7 +1854,7 @@ def extracted_page_names(chart_name: str, *fields: str, accepted: bool = False) 
 
 
 # Two provider boxes are "the same spot" when their centres are this close, as a share of the
-# page's width and height (2026-11-20, user: "almost the same box").
+# page's width and height.
 SAME_BOX_SHARE = 0.05
 
 
@@ -1876,9 +1874,8 @@ def _box_centre(row: dict[str, Any], width: Any, height: Any) -> Optional[tuple[
 def provider_spots(chart_name: str) -> dict[str, tuple[str, frozenset[str], Optional[tuple[float, float]]]]:
     """Page name -> (region, name words, box centre) of kv_extract's selected provider on it:
     where the provider is printed, so the short page can tell a running provider line (same spot
-    on the previous / next page) from the page's own (2026-11-19, user). The provider name row,
-    else the selected credentials row naming its provider, which carries a box ("Roberto Velasco
-    MD"; 2026-11-20, user)."""
+    on the previous / next page) from the page's own. The provider name row,
+    else the selected credentials row naming its provider, which carries a box."""
     from modules.extraction import staging
 
     staged = staging.read(chart_name)
@@ -1946,20 +1943,20 @@ def _page_inputs(
     with_name: set[str] = set()
     spots: dict[str, tuple[str, frozenset[str]]] = {}
     signature_known = False
-    # 2026-12-06: one pass (stored as pass 2)
+    # : one pass (stored as pass 2)
     from common.db.paths import imaging_csv
     from modules.continuity.signature import signed_page_names
 
     signed = signed_page_names(ctx.chart_name)
     signature_known = imaging_csv(ctx.chart_name, "provider_signature").is_file()
-    # 2026-11-20 (user): any accepted provider name / credentials row counts.
+    # : any accepted provider name / credentials row counts.
     with_provider = extracted_page_names(ctx.chart_name, "provider_name", "provider_credentials", accepted=True)
     spots = provider_spots(ctx.chart_name)
     with_name = extracted_page_names(ctx.chart_name, "name")
     headings = section_heading_texts(ctx.chart_name)
     header_canon = section_heading_canon(ctx.chart_name)
     top = float(method.canon().raw["zones"]["header_band"])
-    # 2026-11-19 (user): the short page reaches 25% of the page (canon contained_page.top_fraction).
+    # : the short page reaches 25% of the page (canon contained_page.top_fraction).
     short_top = float((method.canon().raw.get("contained_page") or {}).get("top_fraction", 0.25))
     short_end = float((method.canon().raw.get("contained_page") or {}).get("bottom_fraction", 0.75))
     out: dict[int, method.PageInputs] = {}
@@ -1981,7 +1978,7 @@ def _page_inputs(
             member_name_found=page["page_name"] in with_name,
             no_ink=str(q.get("hw_method") or "") in NO_INK_METHODS,
         )
-        # R1d (2026-11-28, user): a page of a few final-OCR lines is measured.
+        # R1d: a page of a few final-OCR lines is measured.
         final_text = unwrap_ocr_content((final2 or {}).get(pid)) or unwrap_ocr_content((final1 or {}).get(pid))
         if 0 < len([line for line in final_text.splitlines() if line.strip()]) <= method.EDGE_BLANK_MAX_TEXT_LINES:
             inputs.edge_lines = edge_text_lines(ctx.chart_name, page["page_name"])
@@ -1996,13 +1993,13 @@ def _page_inputs(
         if bottom is not None and bottom <= max(top, short_top):
             inputs.body_ink, inputs.body_ink_fraction = _body_ink(ctx.chart_name, page["page_name"], start=bottom)
         elif inputs.lines and not any(line.bottom > short_top and line.top < short_end for line in inputs.lines):
-            # 2026-11-28 (user): text only at the top and bottom (a header AND a footer): the
+            # : text only at the top and bottom (a header AND a footer): the
             # middle band (short_top..short_end) is measured too, so a page of drawings / a
             # body map / a photo between them is not short (it was junked as header-only).
             inputs.body_ink, inputs.body_ink_fraction = _body_ink(
                 ctx.chart_name, page["page_name"], start=short_top, end=short_end)
         inputs.ocr_match_rate = _match_rate(q)
-        # Docling markdown, for the invoice rule's dollar table (2026-11-14, user).
+        # Docling markdown, for the invoice rule's dollar table.
         inputs.final1_text = unwrap_ocr_content((final1 or {}).get(pid))
         # Tesseract's text for the junk terms the final OCR missed; only where prelim is
         # trusted (printed, not low quality).
@@ -2032,7 +2029,7 @@ def _match_rate(quality_row: dict[str, Any]) -> Optional[float]:
 
 def _headers_by_id(ctx: Any) -> dict[int, tuple[str, ...]]:
     """Each page's section header texts by page id, in page order, for the short page
-    (2026-11-15). The last one also carries stage 6's canon name ("Dx: / Visit Diagnosis"), so
+. The last one also carries stage 6's canon name ("Dx: / Visit Diagnosis"), so
     the run-on list matches either."""
     texts = section_heading_texts(ctx.chart_name)
     canon_names = section_heading_canon(ctx.chart_name)
@@ -2065,7 +2062,7 @@ def section_heading_canon(chart_name: str) -> dict[str, tuple[str, ...]]:
 
 def section_heading_texts(chart_name: str) -> dict[str, tuple[str, ...]]:
     """Each page's section header texts (stage 6, in the Final OCR JSON): Final OCR 2's when the
-    page has them, else Final OCR 1's (2026-11-03, user: the fax rule reads these)."""
+    page has them, else Final OCR 1's."""
     from modules.continuity.layout import load_pages, section_headers
 
     out: dict[str, tuple[str, ...]] = {}
@@ -2078,7 +2075,7 @@ def section_heading_texts(chart_name: str) -> dict[str, tuple[str, ...]]:
 
 
 def similarity_matrix_path(chart_name: str, pass_no: int) -> Path:
-    """The old page x page CSV (2026-11-15 to 2026-12-04), removed on every run since."""
+    """The old page x page CSV, removed on every run since."""
     return staging_dir(chart_name) / f"duplicate_similarity_pass{pass_no}.csv"
 
 
@@ -2090,7 +2087,7 @@ def votes_path(chart_name: str) -> Path:
     return staging_dir(chart_name) / VOTES_FILE
 
 
-# The old second file (every ballot); since 2026-11-28 everything is in blank_junk.json.
+# The old second file (every ballot); everything is in blank_junk.json.
 DETAIL_FILE = "blank_junk_detail.json"
 
 SKIP_REASONS = {
@@ -2127,7 +2124,7 @@ def _duplicate_view(row: dict[str, Any]) -> dict[str, Any]:
 
 def _checks_view(trace: list[dict[str, Any]], order: tuple[str, ...]) -> list[dict[str, str]]:
     """Every check of the pass in order: its result where it ran, "not reached" after the one that
-    fired, "not run" for one its branch skipped (2026-11-28, user)."""
+    fired, "not run" for one its branch skipped."""
     ran = {c["check"]: c["result"] for c in trace or ()}
     fired_at = next((i for i, name in enumerate(order) if str(ran.get(name, "")).startswith(("fired", "to the"))), None)
     out = []
@@ -2154,7 +2151,7 @@ def _pass_entry(row: dict[str, Any], pass_no: int) -> dict[str, Any]:
         "checks": _checks_view(votes.get("checks") or [], method.PASS2_CHECKS),
     }
     if pass_no == 2:
-        # 2026-11-28 (user): the route the page took after the common checks (short / visual / general),
+        # : the route the page took after the common checks (short / visual / general),
         # and "others" when it went on to the model.
         entry["route"] = votes.get("route") or ("common" if not votes.get("reached_classifier") else "general")
         if votes.get("reached_classifier"):
@@ -2249,7 +2246,7 @@ REVIEW_LLM_STATUS = "review_llm_bj"
 
 
 def review_llm_reasons(entry: dict[str, Any]) -> list[str]:
-    """Why a judged page goes to the LLM review (2026-12-05, user; canon review_llm), [] when it
+    """Why a judged page goes to the LLM review, [] when it
     does not: the rules and the model disagree, the confidence is low, or a check flagged it."""
     cfg = method.canon().raw.get("review_llm") or {}
     if (entry.get("rule") or "") in set(cfg.get("measured_rules") or ()) or entry.get("verdict") == "Duplicate":
@@ -2272,7 +2269,7 @@ def review_llm_reasons(entry: dict[str, Any]) -> list[str]:
 
 
 def _summary_rows(pages: dict[str, Any]) -> list[dict[str, Any]]:
-    """blank_junk.json 'summary' (2026-11-29, user): one plain-English row per page."""
+    """blank_junk.json 'summary': one plain-English row per page."""
     out: list[dict[str, Any]] = []
     for name, page in pages.items():
         final = page.get("final") or {}
@@ -2307,14 +2304,14 @@ def _summary_rows(pages: dict[str, Any]) -> list[dict[str, Any]]:
             "decided_in": decided_in,
             "model_says": drop_empty({"keep": pct(model.get("p_keep")), "junk": pct(model.get("p_junk")),
                                       "blank": pct(model.get("p_blank"))}) if model else None,
-            # 2026-12-05 (user): the duplicate decision, then the top 3 pages compared.
+            # : the duplicate decision, then the top 3 pages compared.
             "copy_check": dup.get("decision") or dup.get("label") or (
                 f"closest page {dup['closest_page']} ({pct(dup.get('similarity'))} alike)"
                 if dup.get("closest_page") and dup.get("similarity") is not None else None),
             "compared_with": [f"page {m.get('page_number')}: {pct(m.get('similarity'))} alike, {m.get('result')}"
                               for m in dup.get("top_matches") or []] or None,
             "why": why,
-            # U1 (2026-11-29, user): the pass-1 rule a signed page's undo overturned.
+            # U1: the pass-1 rule a signed page's undo overturned.
             "undid": ((entry.get("notes") or {}).get("signed_undo") or {}).get("undid"),
             "features": _page_features(page.get("stats") or {}),
         }))
@@ -2328,7 +2325,7 @@ def _write_votes(
     best_matches: Optional[dict[str, dict[str, Any]]] = None,
     skipped: Optional[dict[str, str]] = None,
 ) -> Optional[Path]:
-    """``staging/blank_junk.json`` (2026-11-28, user: one file for debugging). Per page:
+    """``staging/blank_junk.json``. Per page:
 
     * ``stats`` -- ink (no ink, ink in the body, pass 1's edge lines), text (characters, words,
       lines, text area %, where the text ends, first and last line, headings), handwritten %,
@@ -2340,7 +2337,7 @@ def _write_votes(
     * ``final`` -- decision, rule, why, pass, decision_confidence.
 
     This pass's entries are replaced and the other pass's kept; blank_junk_detail.json is removed.
-    """
+"""
     from datetime import datetime, timezone
 
     path = votes_path(chart_name)
@@ -2355,7 +2352,7 @@ def _write_votes(
     key = f"pass_{pass_no}"
     for page in pages.values():
         page.pop(key, None)
-        page.pop("pass_1", None)  # 2026-12-06: no pass 1 any more (an earlier run's entry goes)
+        page.pop("pass_1", None)  # : no pass 1 any more (an earlier run's entry goes)
         if (page.get("duplicate") or {}).get("checked"):
             page.pop("duplicate", None)  # an earlier duplicate check after continuity
     for row in rows:
@@ -2379,7 +2376,7 @@ def _write_votes(
             n, entry = judged[0]
             page["final"] = {"decision": entry["verdict"], "rule": entry["rule"], "why": entry["why"], "pass": n,
                              "confidence": entry["confidence"],
-                             # The weight continuity gives a junk run (the pre-2026-11-14 confidence).
+                             # The weight continuity gives a junk run.
                              "decision_confidence": entry["decision_confidence"]}
             reasons = review_llm_reasons(entry)
             page["final"]["review"] = REVIEW_LLM_STATUS if reasons else "ok"
@@ -2418,7 +2415,7 @@ def _write_votes(
 
 
 def record_duplicate_check(chart_name: str, records: dict[str, dict[str, Any]]) -> Optional[Path]:
-    """2026-12-05 (user): the duplicate check after continuity (modules/continuity/dup_check.py) in
+    """: the duplicate check after continuity (modules/continuity/dup_check.py) in
     ``staging/blank_junk.json``: each compared page's ``duplicate`` record (``checked``: found after
     continuity) and, for a duplicate, its ``final`` (pass "duplicate check"). Other pages' entries are
     kept; an earlier run's after-continuity entries are replaced."""
@@ -2462,7 +2459,7 @@ def record_duplicate_check(chart_name: str, records: dict[str, dict[str, Any]]) 
 
 
 def record_unjunked(chart_name: str, made: dict[str, str]) -> Optional[Path]:
-    """2026-12-17 (user: "some contradiction here"; 56203266_49089246 p15): a page made Main after the stage (the
+    """: a page made Main after the stage (the
     Progress Note signature unjunk) gets its ``final`` in ``staging/blank_junk.json`` -- Main, with the reason --
     so the record says what the database says. ``made``: page name -> the reason. Other pages untouched."""
     path = votes_path(chart_name)
@@ -2501,7 +2498,7 @@ def _run_pass(
         names_by_id = {page["id"]: page["page_name"] for page in ctx.pages}
 
         def mark_skipped(conn: Any, ctx: Any, page_ids: Any, reason: str) -> None:
-            """_support.mark_skipped, remembering why for blank_junk.json (2026-11-28, user)."""
+            """_support.mark_skipped, remembering why for blank_junk.json."""
             for pid in page_ids:
                 skipped_why[names_by_id.get(pid, str(pid))] = reason
             _mark_skipped(conn, ctx, page_ids, reason)
@@ -2515,7 +2512,7 @@ def _run_pass(
             docling_pages: dict[int, dict[str, Any]] = {}
             engine_texts: dict[int, dict[str, str]] = {}
 
-            # 2026-12-06 (user; Overview stage 6): one pass, on the final text
+            # : one pass, on the final text
             # Prefer final2; if Azure was skipped or failed, use final1.
             final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
             final1 = get_ocr_texts(conn, chart_id, "docling")
@@ -2532,14 +2529,14 @@ def _run_pass(
                     quality_row=quality.get(pid),
                 )
                 texts[pid] = body
-                # 2026-11-20 (user): each engine's own text, so the short page compares a
+                # : each engine's own text, so the short page compares a
                 # page with its neighbour engine for engine (Doc Intel vs Doc Intel, Docling
                 # vs Docling).
                 engine_texts[pid] = {
                     engine: text for engine, text in (
                         ("azuredocintel", unwrap_ocr_content(final2.get(pid))),
                         ("docling", unwrap_ocr_content(final1.get(pid))),
-                        # 2026-11-28 (user): every page has Tesseract -- the same-engine
+                        # : every page has Tesseract -- the same-engine
                         # fallback when two pages share no final OCR engine.
                         ("tesseract", unwrap_ocr_content(prelim_texts.get(pid))),
                     ) if text.strip()
@@ -2554,7 +2551,7 @@ def _run_pass(
                 else:
                     sources[pid] = "azuredocintel"
             ocr_source = "azuredocintel"  # default; per-row override below
-            # 2026-12-06 (user): no pass 1 any more -- an earlier run's pass-1 verdicts go.
+            # : no pass 1 any more -- an earlier run's pass-1 verdicts go.
             delete_blank_junk(conn, chart_id, 1, [page["id"] for page in ctx.pages])
             # A page with no text at all is judged (R1c Blank, R2v a Visual page -> Junk /
             # Others); a page Tesseract read but no final OCR did waits for the final OCR.
@@ -2570,7 +2567,7 @@ def _run_pass(
             delete_blank_junk(
                 conn, chart_id, pass_no, sorted(todo_before - ctx.todo)
             )
-            # 2026-12-05 (user): the duplicate check after continuity writes pass 3; a blank / junk
+            # : the duplicate check after continuity writes pass 3; a blank / junk
             # run starts the verdicts again, so an earlier run's pass-3 rows must not stay final.
             delete_blank_junk(conn, chart_id, 3, [page["id"] for page in ctx.pages])
             prior_mains = _prior_main_ids(conn, chart_id)
@@ -2585,11 +2582,11 @@ def _run_pass(
 
         signed_names = signed_page_names(ctx.chart_name)
         signed_ids = {page["id"] for page in ctx.pages if page["page_name"] in signed_names}
-        # 2026-11-29 (user): a page the patient signed is a signed page too.
+        # : a page the patient signed is a signed page too.
         names = member_name_words(manifest_rows)
         for pid, page_inputs in inputs.items():
             # Also on a page kv_extract found signed: the patient's signature keeps it whatever
-            # the model says (2026-12-01, user).
+            # the model says.
             phrase = patient_signed((engine_texts.get(pid) or {}).values(), names)
             if phrase:
                 signed_ids.add(pid)
@@ -2605,14 +2602,14 @@ def _run_pass(
             needs_image=needs_image, image_paths=image_paths,
             find_duplicates=True,
             exact_near=False,
-            # 2026-12-05 (user): duplicates are found after continuity unless DUPLICATE_CHECK_AT=blank_junk.
+            # : duplicates are found after continuity unless DUPLICATE_CHECK_AT=blank_junk.
             duplicates=duplicate_check_here(),
             headers_by_id=headers_by_id,
             engine_texts=engine_texts,
             chart_id=chart_id,
         )
         pages_by_id = {page["id"]: page for page in ctx.pages}
-        # 2026-12-01 (user, card step 3): card shape on the pages with a card word -- numbers only.
+        # Card shape on the pages with a card word -- numbers only.
         _add_card_shape(classified, pages_by_id, image_paths, final2, final1, ctx.chart_name)
 
         with connect() as conn:
@@ -2632,7 +2629,7 @@ def _run_pass(
                         reason=row["reason"],
                         duplicate_confidence=row.get("duplicate_confidence"),
                     )
-                except Exception as exc:  # one bad page must not sink the chart (2026-11-04, user)
+                except Exception as exc:  # one bad page must not sink the chart
                     page_name = str(row.get("page_name") or row["page_id"])
                     logger.exception("blank/junk pass %s: page %s not written", pass_no, page_name)
                     if row["page_id"] in ctx.todo:
@@ -2644,7 +2641,7 @@ def _run_pass(
             mark_blank_junk_final(conn, chart_id)
             path = _rewrite_csv(conn, chart_id, ctx.chart_name)
         votes_file = _write_votes(ctx.chart_name, pass_no, classified, best_matches, skipped_why)
-        # 2026-12-12 (user; overhaul doc stage 3): the six doubtful cases go to the LLM here, in the
+        # : the six doubtful cases go to the LLM here, in the
         # stage, with the page images they compare (modules/blank_junk/llm_cases.py); no budget.
         try:
             from modules.blank_junk import llm_cases
@@ -2653,12 +2650,12 @@ def _run_pass(
         except Exception as exc:  # noqa: BLE001 - the LLM never sinks the stage: the rules' verdicts stand
             logger.warning("blank/junk LLM not run: %s", exc)
             llm_result = {"error": str(exc)[:200]}
-        # 2026-12-16 (user: "Progress Note Signature Page if Junked should get unjunked"): before member
+        # : before member
         # verification, so the page gets its member values too.
         from modules.page_classify.stage import unjunk_pn_signature_pages
 
         pn_signature_unjunked = unjunk_pn_signature_pages(chart_id, ctx.chart_name)
-        # 2026-12-05 (user): no duplicate_similarity_pass<N>.csv any more -- each page's top 3
+        # : no duplicate_similarity_pass<N>.csv any more -- each page's top 3
         # matches are in blank_junk.json; an old file from an earlier run is removed.
         for old in (1, 2):
             similarity_matrix_path(ctx.chart_name, old).unlink(missing_ok=True)
@@ -2681,13 +2678,13 @@ def _run_pass(
 
 
 def duplicate_check_here() -> bool:
-    """Never (2026-12-23, user: "one decider"): the duplicates stage alone marks duplicates
+    """Never: the duplicates stage alone marks duplicates
     (modules/continuity/dup_check.py); DUPLICATE_CHECK_AT is no longer read."""
     return False
 
 
 def run_pass2(chart_id: int, *, force: bool = False) -> dict[str, Any]:
-    """Blank / junk, the one pass (2026-12-06, user; Overview stage 6): every page, on the final
+    """Blank / junk, the one pass: every page, on the final
     text (Doc Intel, else Docling), pass 1's sure rules inside it. Stored as pass 2."""
     return _run_pass(chart_id, 2, force=force)
 

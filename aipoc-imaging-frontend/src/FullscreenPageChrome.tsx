@@ -28,17 +28,17 @@ type Props = {
   onDownload?: () => void;
   downloadLabel?: string;
   downloading?: boolean;
-  /** The chart's name, shown on the bar (2026-12-08, user). */
+  /** The chart's name, shown on the bar. */
   chartName?: string;
-  /** Screenshot of the page as shown, then a comment box (2026-12-08, user). */
+  /** Screenshot of the page as shown, then a comment box. */
   onScreenshot?: () => void;
-  /** View-only rotation of the page in degrees, and a turn by +-90 (2026-12-20, user). */
+  /** View-only rotation of the page in degrees, and a turn by +-90. */
   rotation?: number;
   onRotate?: (by: number) => void;
 };
 
 /** Controls shown while the page stage is fullscreen: a small bar fixed at the bottom middle of the page
- * (2026-12-16, user: "minimize and keep bottom middle"; was draggable). */
+ *. */
 export default function FullscreenPageChrome({
   pageIndex,
   pageCount,

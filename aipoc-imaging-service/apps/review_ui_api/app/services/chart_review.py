@@ -1,9 +1,8 @@
-"""chart_review: a chart marked Reviewed from History (2026-10-28, user). While marked, its
+"""chart_review: a chart marked Reviewed from History. While marked, its
 ground truth is frozen: page labels, page sequence, encounters and the member decision
 refuse a save until an admin clears the mark.
 
-Also the per-user review log: page saves from page_ground_truth_entry (every manual save is
-already appended there with its user), and chart-level actions -- Reviewed marked and
+Also the per-user review log: page saves from page_ground_truth_entry, and chart-level actions -- Reviewed marked and
 cleared, member decision, encounters -- from chart_review_entry. And each page's last
 manual save.
 

@@ -1,10 +1,10 @@
-"""QA ground truth (2026-11-25, user): every QA Ground Truth file loaded in Manual Review is
+"""QA ground truth: every QA Ground Truth file loaded in Manual Review is
 upserted into ``qa_ground_truth``, one row per (chart_name, page_number), the latest load
-winning. History shows which charts have it (to the testing user).
+winning. History shows which charts have it.
 
 The rows are read with Manual Review's own header rules (a page_ground_truth-format sheet is
 converted first, as the comparison reads it), so the columns hold what the comparison compared.
-``labels`` keeps the whole row as read. DB_BACKEND=cosmos (2026-11-25): the same rows as "qa-<n>"
+``labels`` keeps the whole row as read. DB_BACKEND=cosmos: the same rows as "qa-<n>"
 documents in the ground_truth container (store/cosmos/review.py).
 """
 
@@ -116,7 +116,7 @@ def charts_with_qa() -> set[str]:
 
 def chart_pages(chart_name: str) -> dict[str, dict[str, Any]]:
     """One chart's QA ground truth, page number (as text) -> {column: value, source_file,
-    updated_at}, for the chart view's QA Ground Truth column (2026-11-25, user). Empty when the
+    updated_at}, for the chart view's QA Ground Truth column. Empty when the
     chart has none or the table is missing."""
     from app.services import backend
 
@@ -140,8 +140,8 @@ def _entry(get: Any, source_file: Any, updated_at: Any, labels: Any = None) -> d
     return entry
 
 
-# 2026-11-25 (user: the QA column has every Ground Truth field): a chart-view field with no
-# qa_ground_truth column (orientation, quality, encounter, provider_name, ...) is kept in labels
+# : a chart-view field with no
+# qa_ground_truth column (orientation, quality, encounter, provider_name,...) is kept in labels
 # under "cv:<field id>" (the chart view's row id); "" clears it.
 FIELD_PREFIX = "cv:"
 _FIELD_ID = re.compile(r"^[a-z][a-z_]{0,39}$")
@@ -166,7 +166,7 @@ CHART_VIEW_SOURCE = "review-ui (chart view)"
 
 def save_page(chart_name: str, page_number: int,
               values: dict[str, Any], user_id: Optional[int]) -> dict[str, Any]:
-    """The testing user's QA entry for one page (2026-11-25, user): the given qa_ground_truth
+    """The testing user's QA entry for one page: the given qa_ground_truth
     columns set (an empty value clears it), the others kept; labels gain the same values under
     their Manual Review names. Returns the page as chart_pages gives it."""
     from app.services import backend
@@ -190,7 +190,7 @@ def save_page(chart_name: str, page_number: int,
 
 def all_pages() -> dict[str, dict[str, dict[str, Any]]]:
     """Every chart's QA ground truth, chart -> page number -> entry (as chart_pages), for the
-    Accuracy view's QA scoring (2026-11-25, user). Empty when there is none or no store."""
+    Accuracy view's QA scoring. Empty when there is none or no store."""
     from app.services import backend
 
     out: dict[str, dict[str, dict[str, Any]]] = {}

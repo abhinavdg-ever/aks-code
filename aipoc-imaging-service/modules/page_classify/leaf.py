@@ -1,6 +1,5 @@
 """The page classifier: the page's type as one **leaf** (a whole path L1 > L2 > L3), from the
-page-leaf model and the keyword canon (``page_keywords.json``) together (2026-11-01, user; the
-only classifier since 2026-11-22: the page-axes cascade, its model and keyword vote were removed).
+page-leaf model and the keyword canon (``page_keywords.json``) together.
 
 1. **Model**: its best leaves -- the top ``top_k`` (5) above its minimum, at most
    ``per_l1`` (3) under one L1, ties at the cut kept, from the page-leaf model. Without its
@@ -14,7 +13,7 @@ only classifier since 2026-11-22: the page-axes cascade, its model and keyword v
 5. **Rank points**: each side gives its ranked leaves 6 - rank points (ties share a rank);
    the leaf with the most points wins (then the model's points, the keyword score, the
    model's probability). An ``Others`` leaf wins only when no other leaf has points.
-6. **Confidence** (2026-11-14, ``chosen_confidence``, CONFIDENCE_LOGIC.md section 12): the
+6. **Confidence**: the
    leaf model's probability for the chosen leaf; keywords only, Others, no model -> backup
    (0.40); a Deciding word against the model's top (either way) -> flipped (0.30).
    The older value below is kept as ``strength``, the weight later stages decide with.
@@ -186,7 +185,7 @@ class ModelSide:
     specialty: Optional[tuple[str, float]] = None
     # A leaf the model has no class for (folded: too few pages, or never seen) -> the class
     # it trained as (its parent's Others, or the parent). That class's rank and probability
-    # stand for the leaf when the keywords find it (2026-11-02, user).
+    # stand for the leaf when the keywords find it.
     trained_as: dict[str, str] = field(default_factory=dict)
 
 
@@ -291,7 +290,7 @@ def decide(leaves: dict[str, Any], model: ModelSide, kw: leaf_canon.LeafKeywords
             if leaf not in model_rank or rank < model_rank[leaf]:
                 model_rank[leaf] = rank
 
-    # The family priority step (2026-11-22, Brief 4 section 3): the Progress Note model guard or
+    # The family priority step: the Progress Note model guard or
     # the first priority rule that fired restricts the winner to its family.
     fired = fired or priority.Fired()
     family = fired.family
@@ -321,7 +320,7 @@ def decide(leaves: dict[str, Any], model: ModelSide, kw: leaf_canon.LeafKeywords
 
     def key(leaf: str) -> tuple:
         # The last term breaks an exact tie: the tie_priority L1s (the notes) first, then the
-        # taxonomy's order, so the same page always gets the same leaf (2026-11-08, user).
+        # taxonomy's order, so the same page always gets the same leaf.
         return (totals[leaf], points(model_rank.get(leaf), k), kw.scores.get(leaf, 0.0),
                 _prob(model, leaf), -leaf.count(SEP) if is_others(leaf) else 0,
                 -order.get(leaf, len(order)))
@@ -365,7 +364,7 @@ def decide(leaves: dict[str, Any], model: ModelSide, kw: leaf_canon.LeafKeywords
         has_model=model.source != NO_MODEL, margin=_margin(model, winner, model_first),
         overruled=bool(overruled), others=is_others(winner), settings=settings,
     )
-    # 2026-11-14 (user): a Deciding word and the model that differ only below the L1 are not a
+    # : a Deciding word and the model that differ only below the L1 are not a
     # flip: the model's own probability for that L1 (its best candidate under it) is used.
     winner_l1 = winner.split(SEP)[0]
     same_l1 = [float(c["score"]) for c in model.candidates if str(c["path"]).split(SEP)[0] == winner_l1]
@@ -378,11 +377,11 @@ def decide(leaves: dict[str, Any], model: ModelSide, kw: leaf_canon.LeafKeywords
     )
     if how == "priority" and model_first:
         confidence, rule = conf.flipped(), f"priority rule {fired.rule} against the model's family: flipped"
-    # 2026-11-24 (user): the agreement of the model and the keywords on the chosen type sets the
+    # : the agreement of the model and the keywords on the chosen type sets the
     # confidence (agreement.py); a Deciding word the model overruled and an Others leaf keep theirs.
     agree_cfg = agreement.settings(((settings.get("confidence") or {}).get("agreement")))
     has_model = model.source != NO_MODEL and bool(model_first)
-    # 2026-11-25 (user): read on the family (the level the ground truth grades), not the leaf.
+    # : read on the family (the level the ground truth grades), not the leaf.
     family = winner.split(SEP)[0]
     mr = agreement.family_ranks(model_rank_raw).get(family)
     kr = agreement.family_ranks(keyword_rank).get(family)
@@ -402,7 +401,7 @@ def decide(leaves: dict[str, Any], model: ModelSide, kw: leaf_canon.LeafKeywords
 def chosen_confidence(*, how: str, p: float, has_model: bool, model_agrees: bool, overruled: bool,
                       others: bool, model_l1_agrees: bool = False,
                       p_l1: Optional[float] = None) -> tuple[Optional[float], str]:
-    """The page type's confidence (2026-11-14, user; CONFIDENCE_LOGIC.md 12.2): the leaf
+    """The page type's confidence: the leaf
     model's probability for the chosen leaf when the model decided it (or a Deciding word
     chose what the model's top also says); ``confidence.flipped`` when a Deciding word
     overruled the model's top or the model overruled a Deciding word; ``confidence.backup``
@@ -419,7 +418,7 @@ def chosen_confidence(*, how: str, p: float, has_model: bool, model_agrees: bool
         if model_agrees:
             return conf.chosen(p, module="page_type"), "Deciding keyword and the model's top agree: model probability"
         if model_l1_agrees and p_l1 is not None:
-            # 2026-11-14 (user): flipped only when the L1 differs.
+            # : flipped only when the L1 differs.
             return conf.chosen(p_l1, module="page_type"), "Deciding keyword and the model agree on the L1: model probability"
         return conf.flipped(), "a Deciding keyword overruled the model's top L1: flipped"
     return conf.backup(), "keywords only: backup" if how == "keywords" else "neither: backup"
@@ -588,13 +587,13 @@ def predict(text: str, headings: tuple[str, ...] = ()) -> Optional[page_result.P
            else page_result.MODEL if decision.how in ("agree", "model")
            else page_result.RULE if decision.how == "priority" else page_result.CANON)
     specialty, specialty_conf, specialty_by = page_specialty(model, text, headings)
-    # 2026-12-13 (user): a type with a fixed specialty (type_specialty.py: Corneal Topography -> Ophthalmology).
+    # : a type with a fixed specialty (type_specialty.py: Corneal Topography -> Ophthalmology).
     from modules.page_classify.type_specialty import fixed_specialty
 
     fixed = fixed_specialty(l3, l2)
     if fixed:
         specialty, specialty_conf, specialty_by = fixed, max(float(specialty_conf or 0), 0.95), "type"
-    # 2026-11-24 (user): codability's own confidence -- the model's probability for every type with
+    # : codability's own confidence -- the model's probability for every type with
     # this codability, checked against both approaches' firsts (agreement.py).
     agree_cfg = agreement.settings(((settings.get("confidence") or {}).get("agreement")))
 

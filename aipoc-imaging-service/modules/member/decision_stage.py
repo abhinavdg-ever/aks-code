@@ -1,5 +1,4 @@
-"""Stage ``member_decision`` (2026-12-12, user: "Chart member decision and Page sequence should run on
-final_llm values"): the chart's member decision, last in the chain, from the Final (LLM) values.
+"""Stage ``member_decision``: the chart's member decision, last in the chain, from the Final (LLM) values.
 
 * Pages: Main pages by Final (LLM)'s blank / junk flag (blank, junk and duplicate pages set aside).
 * Per page: the member stage's status; where llm_final answered the member question
@@ -45,7 +44,7 @@ def member_rows(members: dict[int, dict[str, Any]],
     for pid, row in members.items():
         llm_row = final_llm.get(pid) or {}
         answer = _detail(llm_row).get("member") or {}
-        # 2026-12-14 (user; 65247852_55368231): the page's other patients and Final's member match, so a page
+        # : the page's other patients and Final's member match, so a page
         # naming the member and another patient counts as a wrong-member page (chart_decision.page_check).
         from modules.member.stage import is_person_name
 

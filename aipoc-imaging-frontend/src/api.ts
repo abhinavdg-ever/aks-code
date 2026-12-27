@@ -20,13 +20,13 @@ export type FolderSummary = {
   ocr_processed: number;
   imaging_processed: number;
   ocr_status: OcrRunStatus;
-  /** While the chart runs: its phase, "Stage 2/4 · Extraction" (2026-12-26). */
+  /** While the chart runs: its phase, "Stage 2/4 · Extraction". */
   run_phase?: string | null;
   last_updated_at: string | null;
   run_id?: string | null;
   batch_id?: string | null;
   ground_truth_available?: boolean;
-  /** Pages with any ground truth (2026-12-16): the chart list's validation status. */
+  /** Pages with any ground truth: the chart list's validation status. */
   ground_truth_pages?: number;
   /** A QA Ground Truth file loaded in Manual Review covers this chart (qa_ground_truth). */
   qa_ground_truth_available?: boolean;
@@ -41,11 +41,11 @@ export type FolderSummary = {
   source_name?: string | null;
   measure?: string | null;
   rr_method?: string | null;
-  /** The chart's tags (2026-11-07). */
+  /** The chart's tags. */
   tags?: string[];
-  /** chart_list.chart_cluster (chart-clustering, 2026-11-15). */
+  /** chart_list.chart_cluster. */
   chart_cluster?: string | null;
-  /** chart_list.language: spanish / mixed / english / unknown (2026-12-20, History's S badge). */
+  /** chart_list.language: spanish / mixed / english / unknown. */
   language?: string | null;
 };
 
@@ -72,18 +72,18 @@ export type FolderListParams = {
   truth?: string[];
   /** Only charts last run at or after this ISO date-time (with its offset). */
   run_after?: string | null;
-  /** Page count, inclusive (2026-11-25, user). */
+  /** Page count, inclusive. */
   pages_min?: number | null;
   pages_max?: number | null;
   /** Chart confidence levels (High / Medium / Low / "(Blank)") and shown % range. */
   confidence?: string[];
   confidence_min?: number | null;
   confidence_max?: number | null;
-  /** QA Ground Truth: Yes / No (2026-11-25, the testing user's column). */
+  /** QA Ground Truth: Yes / No. */
   qa?: string[];
-  /** 2026-12-20 (user: "remove spanish toggle in chart dropdown"): leave out Spanish charts. */
+  /**: leave out Spanish charts. */
   remove_spanish?: boolean;
-  /** 2026-12-21: the Chart column's Language filter (none = every language). */
+  /**: the Chart column's Language filter (none = every language). */
   language?: string[];
   sort?: "filename" | "pages" | "updated";
   sort_dir?: "asc" | "desc";
@@ -203,26 +203,26 @@ export type ImagingPageResult = {
   mirrored: boolean | null;
   /** Stage 1's measured values' confidences: orientation, mirrored, tilt, visibility, handwritten_area. */
   measuredConfidences?: Record<string, number> | null;
-  /** The page classifier's model / keyword agreement tier, A (both #1) to E (2026-11-24). */
+  /** The page classifier's model / keyword agreement tier, A (both #1) to E. */
   classificationTier?: string | null;
   /** The subtype's own confidence (the deepest named level), apart from the page type's. */
   subtypeConfidence?: number | null;
-  /** The page's own (Extracted) codability confidence (2026-12-03). */
+  /** The page's own (Extracted) codability confidence. */
   codabilityConfidence?: number | null;
   pageQualityTag?: string | null;
-  /** The OCR match rate the routing ended on, 0-1 (2026-11-19, user). */
+  /** The OCR match rate the routing ended on, 0-1. */
   ocrMatchRate?: number | null;
-  /** page_list.language: spanish / mixed / english / unknown (2026-12-19, user). */
+  /** page_list.language: spanish / mixed / english / unknown. */
   language?: string | null;
-  /** Readability (2026-11-28, user; was Visibility): is_readable, and why not. */
+  /** Readability: is_readable, and why not. */
   isReadable?: boolean | null;
-  /** Readability v2 (2026-11-28): the rule (R0 = blank page, Not Applicable), score, confidence, review. */
+  /** Readability v2: the rule (R0 = blank page, Not Applicable), score, confidence, review. */
   readabilityRule?: string | null;
   readabilityScore?: number | null;
   readabilityConfidence?: number | null;
   readabilityReview?: boolean | null;
   readabilityWhy?: string | null;
-  /** 2026-12-06: isReadable is the LLM stage's answer (Extracted (LLM)). */
+  /**: isReadable is the LLM stage's answer (Extracted (LLM)). */
   readabilityLlm?: boolean | null;
   pageQualityConfidence: number | null;
   /** Encounter classification — logic TBD; UI shows Yet to Process when absent. */
@@ -240,13 +240,13 @@ export type ImagingPageResult = {
   documentSeq?: number | null;
   /** single | first | continue | last */
   documentPosition?: string | null;
-  /** 2026-12-05: a Progress Note document's section (note | additional) and its note-end page
+  /**: a Progress Note document's section (note | additional) and its note-end page
    * (the Signature page); null outside Progress Notes. */
   noteSection?: string | null;
   isNoteEnd?: boolean | null;
   /** A new note starts partway down this page: it starts its encounter and ends the previous one. */
   sharedStart?: boolean | null;
-  /** imaging_final's blank / junk ("Yes (Junk)" / "Yes (Blank)" / "No") and readability (2026-12-10). */
+  /** imaging_final's blank / junk ("Yes (Junk)" / "Yes (Blank)" / "No") and readability. */
   finalBlankOrJunk?: string | null;
   finalReadable?: boolean | null;
   finalReadabilityRule?: string | null;
@@ -266,7 +266,7 @@ export type ImagingPageResult = {
   finalDosTo?: string | null;
   /** Final specialty (imaging_final): the page's own. */
   finalSpecialty?: string | null;
-  /** 2026-12-09 (user: "the final UI should just show db values"): imaging_final's own values
+  /**: imaging_final's own values
    * (finalView). hasFinal: the page has an imaging_final row. */
   hasFinal?: boolean | null;
   finalMemberName?: string | null;
@@ -278,17 +278,17 @@ export type ImagingPageResult = {
   finalProviderSigners?: { name?: string | null; credentials?: string | null; signatureDate?: string | null }[] | null;
   finalProviderSignature?: string | null;
   finalProviderSignatureConfidence?: number | null;
-  /** 2026-12-12 (user): Final (LLM), imaging_final_llm -- only the fields the LLM answered
+  /**: Final (LLM), imaging_final_llm -- only the fields the LLM answered
    * (readability, blank / junk, page type, DOS, signature, member; llm_encounter's page type). */
   hasFinalLlm?: boolean | null;
-  /** 2026-12-13: Final (LLM)'s member match (Yes / No); No when the LLM found a second patient. */
+  /**: Final (LLM)'s member match (Yes / No); No when the LLM found a second patient. */
   finalMemberMatch?: string | null;
   finalLlm?: {
     pageType?: string | null;
     codeable?: string | null;
     blankOrJunk?: string | null;
     readable?: boolean | null;
-    /** The rotation LLM's turn and the flip that goes with it (2026-12-20). */
+    /** The rotation LLM's turn and the flip that goes with it. */
     orientationAngle?: number | null;
     mirrored?: boolean | null;
     memberName?: string | null;
@@ -301,10 +301,10 @@ export type ImagingPageResult = {
     memberMatch?: string | null;
     /** The other people on the page the LLM found (shown beside the member as No). */
     memberOtherNames?: string[];
-    /** A page the LLM made Main again (2026-12-13): the specialty and encounter type the pipeline gave it. */
+    /** A page the LLM made Main again: the specialty and encounter type the pipeline gave it. */
     specialty?: string | null;
     encounterType?: string | null;
-    /** The duplicate LLM's verdict (2026-12-23): Final (LLM)'s own Is Duplicate and its original page file. */
+    /** The duplicate LLM's verdict: Final (LLM)'s own Is Duplicate and its original page file. */
     isDuplicate?: boolean;
     duplicateOf?: string | null;
     /** Fields sent to the LLM whose answer was not used (rejected, ambiguous, failed). */
@@ -327,9 +327,9 @@ export type ImagingPageResult = {
   blankOrJunk?: string | null;
   /** null = not classified → NA */
   isDuplicate?: boolean | null;
-  /** Always false since 2026-11-11 (user): there are no Partials any more. */
+  /** Always false: there are no Partials any more. */
   isPartialDuplicate?: boolean | null;
-  /** "Copy of N" (2026-11-11, user): a 100% text match a hard block kept from being a
+  /** "Copy of N": a 100% text match a hard block kept from being a
    * duplicate; a Main page. */
   isDuplicateContent?: boolean | null;
   /** The page's highest duplicate similarity (0–1), whatever its verdict. */
@@ -357,7 +357,7 @@ export type ImagingPageResult = {
   providerSignatureConfidence?: number | null;
   /** The questions the LLM assist checked on this page (blank_junk, member, dos, page_type, provider, readability). */
   llmChecked?: string[] | null;
-  /** Every accepted signer, the selected one first. None on rows from before 2026-10-18. */
+  /** Every accepted signer, the selected one first. None on rows from. */
   providerSigners?: { name?: string | null; credentials?: string | null; signatureDate?: string | null }[] | null;
   groundTruth?: PageGroundTruth | null;
 };
@@ -383,10 +383,10 @@ export type PageGroundTruth = {
   /** Yes / No. Older rows hold credentials here. */
   providerSignature?: string | null;
   providerCredentials?: string | null;
-  /** Free text (2026-10-27, user): page_subtype and provider_specialty. */
+  /** Free text: page_subtype and provider_specialty. */
   pageSubtype?: string | null;
   specialty?: string | null;
-  /** Encounter type (2026-10-27, user): page_ground_truth.encounter_label, since
+  /** Encounter type: page_ground_truth.encounter_label, since
    * encounter_type holds the page-type label of the client sheet. */
   encounterLabel?: string | null;
   tilt?: string | null;
@@ -397,7 +397,7 @@ export type PageGroundTruth = {
   isDuplicate?: string | null;
   /** The Handwritten % band, as picked (page_ground_truth.handwritten_pct). */
   handwrittenPct?: string | null;
-  /** Progress Note section: Note / Additional / Signature (the note-end page); 2026-12-06. */
+  /** Progress Note section: Note / Additional / Signature (the note-end page). */
   noteSection?: string | null;
   /** The page's last manual save: who, and when (GMT ISO; shown in IST). Read only. */
   reviewedBy?: string | null;
@@ -466,7 +466,7 @@ export type ImagingDocumentResponse = {
   sectionsProcessed?: ImagingSectionsProcessed;
   /** Staged encounter grouping; empty or absent = derive it from documentSeq. */
   encounters?: StagedEncounter[];
-  /** chart_sequencing_results (2026-12-19): the page_sequencing stage's chart summary. */
+  /** chart_sequencing_results: the page_sequencing stage's chart summary. */
   chartSequence?: ChartSequence | null;
 };
 
@@ -483,7 +483,7 @@ export type BlobAuthMode = "entra" | "sas";
 
 export type AppConfig = {
   /** The mode this browser is in: its Local / DB switch, else DATA_MODE. */
-  /** Always "production": the database is the only source (2026-11-07). */
+  /** Always "production": the database is the only source. */
   data_mode: string;
   /** A database is configured, so the DB side of the switch is offered. */
   db_available?: boolean;
@@ -544,9 +544,9 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      // Which table Final reads (2026-12-12): the Accuracy page's Final / Final (LLM).
+      // Which table Final reads: the Accuracy page's Final / Final (LLM).
       ...finalSourceHeader(),
-      // An admin's Show archived (2026-12-16): charts with an archived tag are listed again.
+      // An admin's Show archived: charts with an archived tag are listed again.
       ...showArchivedHeader(),
       ...init?.headers,
     },
@@ -558,7 +558,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-/** Chart confidence for History (2026-11-19, user): the confidenceLevel.ts rule, on the server. */
+/** Chart confidence for History: the confidenceLevel.ts rule, on the server. */
 export type FolderConfidence = {
   level: "high" | "medium" | "low" | null;
   value: number | null;
@@ -626,7 +626,7 @@ export type PlaygroundTagRunResponse = {
   pipeline: Record<string, unknown>;
 };
 
-/** Admins only: every chart cluster and its charts (the Playground's Cluster Run, 2026-12-09). */
+/** Admins only: every chart cluster and its charts. */
 export function playgroundClusters(): Promise<{ clusters: { cluster: string; charts: string[] }[] }> {
   return api("/api/playground/clusters");
 }
@@ -675,7 +675,7 @@ export function createUser(body: { username: string; name: string; password: str
 }
 
 /** Admins only: a new password for an existing user; fails (404) when there is none. */
-/** Admins only (2026-11-29): a new role for an existing user. */
+/** Admins only: a new role for an existing user. */
 export function setUserRole(body: { username: string; role: UserRole }): Promise<UserRow> {
   return api("/api/users/role", { method: "PUT", body: JSON.stringify(body) });
 }
@@ -722,7 +722,7 @@ export type OcrSearchResult = {
   truncated: boolean;
   /** Pages per chunk. */
   max_pages: number;
-  /** Lazy loading (2026-11-16): this chunk's first page, the next chunk's (null: no more),
+  /** Lazy loading: this chunk's first page, the next chunk's (null: no more),
    * and every matching page (the first chunk only; null when unknown). */
   offset?: number;
   next_offset?: number | null;
@@ -858,14 +858,14 @@ export function getFolderOcr(folderId: string, kind: OcrKind): Promise<OcrTextRe
 }
 
 /** The chart's QA ground truth by page number (qa_ground_truth), for the testing user's QA
- * Ground Truth column (2026-11-25). */
+ * Ground Truth column. */
 export function getFolderQaGroundTruth(
   folderId: string,
 ): Promise<{ pages: Record<string, Record<string, string | null>> }> {
   return api(`/api/folders/${encodeURIComponent(folderId)}/qa-ground-truth`);
 }
 
-/** The testing user's QA values for one page, entered in the chart view (2026-11-25): only the
+/** The testing user's QA values for one page, entered in the chart view: only the
  * qa_ground_truth columns given are set; "" clears one. Returns the page as saved. */
 export function saveQaGroundTruth(
   folderId: string,
@@ -884,14 +884,14 @@ export function getFolderImaging(folderId: string): Promise<ImagingDocumentRespo
   ).then(withDuplicateValues).then(withClientView);
 }
 
-/** 2026-12-16 (user): a chart opened from the Accuracy page's Client view (?view=client) keeps only the LLM's DOS
+/**: a chart opened from the Accuracy page's Client view (?view=client) keeps only the LLM's DOS
  * and Blank / Junk answers on its pages, so its LLM column is Client. */
 function withClientView(doc: ImagingDocumentResponse): ImagingDocumentResponse {
   return chartViewIsClient() ? { ...doc, pages: doc.pages.map(clientLlm) } : doc;
 }
 
 /** A page with no Blank / Junk verdict whose Type (Printed/HW) is Blank reads
- * "Yes (Blank)", on the page and in the accuracy report (2026-10-27, user): the image
+ * "Yes (Blank)", on the page and in the accuracy report: the image
  * stage saw no ink, so the blank / junk stage had no text to judge. */
 function withBlankFromType(page: ImagingPageResult): ImagingPageResult {
   if (String(page.blankOrJunk ?? "").trim()) return page;
@@ -899,9 +899,8 @@ function withBlankFromType(page: ImagingPageResult): ImagingPageResult {
   return type === "blank" ? { ...page, blankOrJunk: "Yes (Blank)" } : page;
 }
 
-/** 2026-12-09 (user: "for duplicates db should copy from the seed.. the final ui should just show
- * db values"): nothing is copied from a duplicate's original here -- imaging_final holds the
- * original's values for it (2026-10-26 to 12-09 this copied every content value). */
+/**: nothing is copied from a duplicate's original here -- imaging_final holds the
+ * original's values for it. */
 export function withDuplicateValues(doc: ImagingDocumentResponse): ImagingDocumentResponse {
   return doc.pages.some((page) => withBlankFromType(page) !== page)
     ? { ...doc, pages: doc.pages.map(withBlankFromType) }
@@ -922,17 +921,17 @@ export type AccuracyChartPayload = {
   rrMethod?: string | null;
   tags?: string[];
   chartCluster?: string | null;
-  /** chart_list.language: spanish / mixed / english / unknown (2026-12-18, user). */
+  /** chart_list.language: spanish / mixed / english / unknown. */
   language?: string | null;
   metrics?: Record<string, { correct: number; wrong: number; scored: number }> | null;
   overall?: { correct: number; wrong: number; scored: number } | null;
   document?: ImagingDocumentResponse | null;
-  /** The chart's pages with no ground truth (2026-12-10): counted in its confidence only. */
+  /** The chart's pages with no ground truth: counted in its confidence only. */
   confidencePages?: ImagingPageResult[] | null;
 };
 
 /** ``fresh`` skips the backend's minute-long reuse of the report (Refresh). */
-/** Every chart's QA ground truth by page (2026-11-25): the testing user's QA accuracy. */
+/** Every chart's QA ground truth by page: the testing user's QA accuracy. */
 export function getAllQaGroundTruth(): Promise<{ charts: Record<string, Record<string, Record<string, string | null>>> }> {
   return api("/api/qa-ground-truth");
 }
@@ -941,7 +940,7 @@ export function getAccuracyReport(fresh = false): Promise<{ charts: AccuracyChar
   const query = groundTruthQuery();
   const refresh = fresh ? `${query ? "&" : "?"}refresh=true` : "";
   return api<{ charts: AccuracyChartPayload[]; calibration?: Calibration }>(`/api/accuracy${query}${refresh}`).then((report) => {
-    // 2026-11-24: the Page Type / Codability curves, set before any chart is scored.
+    // : the Page Type / Codability curves, set before any chart is scored.
     setCalibration(report.calibration);
     return report;
   }).then((report) => ({
@@ -1143,7 +1142,7 @@ export type ManualReviewRow = {
   partial?: string[];
   status: ManualReviewStatus;
   reason: string;
-  /** The pipeline value's confidence per field, whole percent (2026-11-25); absent: none. */
+  /** The pipeline value's confidence per field, whole percent; absent: none. */
   confidences?: Record<string, number>;
 };
 
@@ -1295,7 +1294,7 @@ export type ManualReviewEvent =
       comparisons: Partial<Record<ManualReviewComparisonKey, Omit<ManualReviewDone, "reportId">>>;
     }
   | { type: "error"; pdfId: string; detail: string }
-  /** 2026-11-25 (user): a chart that could not be compared; the others go on. */
+  /**: a chart that could not be compared; the others go on. */
   | { type: "skipped"; pdfId: string; detail: string };
 
 /** The comparison one chart at a time (NDJSON), handed to ``onEvent`` as each
@@ -1352,9 +1351,9 @@ export async function downloadManualReviewSummary(input: ManualReviewInput, repo
   return res.blob();
 }
 
-/** Tables as an .xlsx, one sheet each (2026-11-19, user: the Accuracy download, Pages + Charts). */
+/** Tables as an.xlsx, one sheet each. */
 export async function downloadXlsx(
-  // outline (2026-12-14, Confidence Report): each row's Excel group level, 1 = grouped under the row above, collapsed.
+  // outline: each row's Excel group level, 1 = grouped under the row above, collapsed.
   sheets: { name: string; header: string[]; rows: (string | number)[][]; outline?: number[]; header_colors?: string[]; body_colors?: string[] }[],
   options: { signal?: AbortSignal; onProgress?: (received: number, total: number | null) => void } = {},
 ): Promise<Blob> {
@@ -1365,7 +1364,7 @@ export async function downloadXlsx(
     signal: options.signal,
   });
   if (!res.ok) throw new Error(await errorText(res));
-  // 2026-11-29 (user): the file streams in; report what has arrived against its Content-Length.
+  // : the file streams in; report what has arrived against its Content-Length.
   const type = res.headers.get("Content-Type") ?? "application/octet-stream";
   const length = Number(res.headers.get("Content-Length"));
   const total = Number.isFinite(length) && length > 0 ? length : null;
@@ -1436,7 +1435,7 @@ export function getReviewLog(opts: { userId?: number | null; allUsers?: boolean;
 }
 
 
-/** Admins (2026-12-20): chart_llm_cost, one row per chart's last run (cost by type as `<type>_cost`). */
+/** Admins: chart_llm_cost, one row per chart's last run (cost by type as `<type>_cost`). */
 export type LlmCostResponse = {
   types: string[];
   items: Record<string, string | number | string[] | null>[];
@@ -1450,7 +1449,7 @@ export function getLlmCost(): Promise<LlmCostResponse> {
 }
 
 
-/** Admins (2026-12-16): every chart tag, its chart count and whether it is archived. */
+/** Admins: every chart tag, its chart count and whether it is archived. */
 export type AdminTag = { tag: string; charts: number; archived: boolean };
 
 export function getAdminTags(): Promise<{ tags: AdminTag[] }> {

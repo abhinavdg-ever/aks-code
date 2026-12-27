@@ -1,13 +1,13 @@
-"""The requested date-of-service window, read from the manifest's service note (2026-11-01, user).
+"""The requested date-of-service window, read from the manifest's service note.
 
 The client's service note says which dates the chart must cover, per measure:
 
-    TRC - REQUIRED - Member demographic sheet ... 2026 Hospital discharge summaries, 2026 ...
-    BCS - REQUIRED - Include each and every DOS for Oct 2024 to Dec 2026. ...
+    TRC - REQUIRED - Member demographic sheet... 2026 Hospital discharge summaries, 2026...
+    BCS - REQUIRED - Include each and every DOS for Oct 2024 to Dec 2026....
 
 ``service_window(note, measure)`` gives (from, to, the words it was read from):
 
-* when the note has a section per measure ("TRC - ...", "BCS - ...") and the chart's
+* when the note has a section per measure ("TRC -...", "BCS -...") and the chart's
   measure is one of them, only that section is read;
 * a written range comes first: "Oct 2024 to Dec 2026", "October 2024 - December 2026",
   "01/01/2026 - 12/31/2026", "1/1/2026 through 12/31/2026" (a month's range runs from its
@@ -16,7 +16,7 @@ The client's service note says which dates the chart must cover, per measure:
   1 January of the first to 31 December of the last;
 * nothing found: no window (the Service Date tab says the note gives none).
 
-"through 12/31/2026" on its own (evidence of a mastectomy any time through ...) is not a
+"through 12/31/2026" on its own (evidence of a mastectomy any time through...) is not a
 window: it says how far back evidence may go, not which visits are asked for.
 """
 from __future__ import annotations

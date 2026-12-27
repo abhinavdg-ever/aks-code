@@ -323,7 +323,7 @@ def materialize_ocr_from_db(chart_id: int, chart_name: str) -> dict[str, Any]:
 
         final1 = get_ocr_texts(conn, chart_id, "docling")
         if final1:
-            # 2026-12-26 (memory): built and written a page at a time.
+            # Built and written a page at a time.
             kept = [p for p in pages if p["id"] in final1]
             out_pages = (
                 _page_doc_from_raw(
@@ -341,7 +341,7 @@ def materialize_ocr_from_db(chart_id: int, chart_name: str) -> dict[str, Any]:
 
         final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
         if final2:
-            # 2026-12-26 (memory): built and written a page at a time.
+            # Built and written a page at a time.
             kept = [p for p in pages if p["id"] in final2]
             out_pages = (
                 _page_doc_from_raw(
@@ -593,7 +593,7 @@ def reopen_final1_for_hq_pages(chart_id: int, chart_name: str) -> list[int]:
 
 def final2_done(raw: Any) -> bool:
     """Azure really read the page: its text is not empty, or the row says Azure analysed it
-    (``sent``, a page Azure found empty). 2026-11-28 (user): an empty JSON wrapper -- written when
+    (``sent``, a page Azure found empty).: an empty JSON wrapper -- written when
     Azure was not configured or the page image was missing -- is not done (it counted as done
     before, so a skip_ocr re-run never sent the page)."""
     from apps.worker.stages._support import unwrap_ocr_content
@@ -614,13 +614,13 @@ def final2_pages_to_fill(stored: dict[int, Any], page_ids: list[int],
                          settled: frozenset[int] | set[int] = frozenset()) -> list[int]:
     """Pages a skip_ocr re-run still owes Final OCR 2: Azure has not read them (final2_done), and
     not in ``settled``. High-quality printed pages are included -- the stage re-grades them and
-    skips the ones still High (2026-11-06, user). Since 2026-12-06 nothing is passed as settled:
+    skips the ones still High. nothing is passed as settled:
     pass 1 no longer keeps a page from Azure (the routing rule does)."""
     return [pid for pid in page_ids if pid not in settled and not final2_done(stored.get(pid))]
 
 
 def reopen_final2_missing(chart_id: int) -> list[int]:
-    """2026-11-06 (user): a page an earlier run skipped for Azure (high-quality printed, or
+    """: a page an earlier run skipped for Azure (high-quality printed, or
     blank / junk in pass 1) that the rules no longer skip got no Final OCR 2 on a skip_ocr
     re-run. Mark Final2 pending for every page with no Azure text; the stage then skips the ones
     the routing rule keeps from Azure (rows 0-2) and sends only the rest (billed)."""

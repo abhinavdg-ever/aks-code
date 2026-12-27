@@ -50,7 +50,7 @@ STAGE_COLUMNS = (
     "container_anon_mb", "container_file_mb",
 )
 TIMELINE_COLUMNS = ("time", "host", "pid", "rss_mb", "children_mb", "container_mb", "running")
-# 2026-12-26 (user: the one-worker memory test, utilities/memory_report.py): one row per chart once it is
+# : one row per chart once it is
 # released (RSS at its end, after gc.collect, after malloc_trim), and one per model loaded.
 CHART_COLUMNS = (
     "time", "host", "pid", "chart", "pages", "rss_end_mb", "rss_after_gc_mb", "rss_after_trim_mb",

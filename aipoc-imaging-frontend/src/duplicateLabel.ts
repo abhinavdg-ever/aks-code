@@ -1,17 +1,16 @@
 /** Duplicate UI label + display confidence from the pipeline's duplicate verdict.
  *
- * 2026-11-11 (user: Duplicate_Logic.md): a duplicate — ``isDuplicate`` — ("No" under Blank /
+ *: a duplicate — ``isDuplicate`` — ("No" under Blank /
  * Junk: not junk); a 100% text match a hard block kept from being a duplicate —
  * ``isDuplicateContent`` — stays a normal page. N is always the earliest copy.
- * 2026-11-13 (user): they read "Yes (to page N)" and "Partial (to page N)" (were "Duplicate of
+ *: they read "Yes (to page N)" and "Partial (to page N)" (were "Duplicate of
  * N" / "Copy of N"); both match a ground truth of Yes. */
 
 export const DUPLICATE_PARTIAL_MIN = 0.95;
 export const DUPLICATE_YES_MIN = 0.98;
 
 /**
- * Duplicate confidence (2026-11-14, user; docs/specials/CONFIDENCE_LOGIC.md 12.2.1, the same
- * numbers as core-pipeline/resources/canon/confidence_canon.json ``duplicate``).
+ * Duplicate confidence.
  */
 export const DUPLICATE_CURVE = {
   matchSlope: 10,
@@ -74,8 +73,7 @@ export function duplicateDisplayConfidence(
 
 /**
  * ``Yes (to page 4)`` for a duplicate, ``Partial (to page 4)`` for a blocked 100% match, ``No``.
- * ``labels.duplicateOf`` is the original page's file name. ``isPartial`` is ignored (no
- * Partials since 2026-11-11).
+ * ``labels.duplicateOf`` is the original page's file name. ``isPartial`` is ignored.
  */
 export function formatDuplicateLabel(
   isDuplicate: boolean | null | undefined,

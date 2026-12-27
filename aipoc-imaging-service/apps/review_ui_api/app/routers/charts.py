@@ -129,7 +129,7 @@ def list_folders(
         limit=limit,
         offset=offset,
     )
-    # chart_list only: review-ui reads no chart folders (2026-11-07).
+    # chart_list only: review-ui reads no chart folders.
     result = build_folder_list(
         data_root=None,
         full_local_rows=None,
@@ -172,7 +172,7 @@ def folders_confidence(
     ids: list[str] = Query(default_factory=list, description="chart names, up to 200"),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, dict]:
-    """Chart confidence for the History list (2026-11-19, user): {chart: {level, value, counts}}.
+    """Chart confidence for the History list: {chart: {level, value, counts}}.
     Same rule as the frontend's confidenceLevel.ts (services/chart_confidence.py)."""
     from app.services import chart_confidence
 
@@ -191,7 +191,7 @@ def folders_confidence(
 @router.get("/folders/{folder_id}/qa-ground-truth")
 def folder_qa_ground_truth(folder_id: str, settings: Settings = Depends(get_settings)) -> dict:
     """The chart's QA ground truth by page (qa_ground_truth, loaded through Manual Review), for
-    the chart view's QA Ground Truth column (2026-11-25, user). {"pages": {}} when there is none
+    the chart view's QA Ground Truth column. {"pages": {}} when there is none
     or Cosmos is not configured."""
     from app.services import qa_ground_truth
 
@@ -205,8 +205,7 @@ def all_qa_ground_truth(
     settings: Settings = Depends(get_settings),
     user: SignedInUser | None = Depends(current_user),
 ) -> dict:
-    """Every chart's QA ground truth by page, for the Accuracy view's QA scoring (2026-11-25,
-    user): {"charts": {chart: {page: {...}}}}. The testing user or an admin only."""
+    """Every chart's QA ground truth by page, for the Accuracy view's QA scoring: {"charts": {chart: {page: {...}}}}. The testing user or an admin only."""
     from app.services import qa_ground_truth
 
     if user is None:
@@ -226,8 +225,7 @@ def save_folder_qa_ground_truth(
     settings: Settings = Depends(get_settings),
     user: SignedInUser | None = Depends(current_user),
 ) -> dict:
-    """The testing user's QA ground truth for one page, entered in the chart view (2026-11-25,
-    user). Body {"values": {qa_ground_truth column: value}}; the testing user or an admin only."""
+    """The testing user's QA ground truth for one page, entered in the chart view. Body {"values": {qa_ground_truth column: value}}; the testing user or an admin only."""
     from app.services import qa_ground_truth
 
     if user is None:
@@ -261,7 +259,7 @@ def get_folder(
         folder_id,
         len(detail.pages),
     )
-    # 2026-11-19 (user): cluster, Scope, Source, Measure, Retrieval for the chart's Analysis card.
+    # : cluster, Scope, Source, Measure, Retrieval for the chart's Analysis card.
     from app.services.chart_metadata import chart_facts
 
     try:
@@ -371,7 +369,7 @@ def get_page_image(
 ):
     """Serve a page image from Azure Blob (``chart_list.blob_path``, and the Processed
     ``output_path`` when present). TIFF is re-encoded to JPEG — browsers cannot show it raw.
-    There is no disk fallback: review-ui reads the database and Blob only (2026-11-07)."""
+    There is no disk fallback: review-ui reads the database and Blob only."""
     cache_hdr = (
         "private, max-age=3600"
         if thumb

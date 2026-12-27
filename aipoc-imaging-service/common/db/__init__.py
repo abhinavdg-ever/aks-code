@@ -137,7 +137,7 @@ def set_chart_status(
 
 def set_chart_quality(conn: Any, chart_id: int, *, chart_quality: Optional[float],
                       chart_quality_detail: Optional[dict[str, Any]]) -> None:
-    """Chart quality (2026-12-06, user; Overview stage 13), written by imaging_final: readable pages /
+    """Chart quality, written by imaging_final: readable pages /
     pages with a readability answer, and every No with its reason. A database not migrated yet
     (no column) is left alone."""
     return conn.set_chart_quality(chart_id, chart_quality=chart_quality, chart_quality_detail=chart_quality_detail)
@@ -167,9 +167,8 @@ def upsert_pages(
 
 def set_languages(conn: Any, chart_id: int, *, chart_language: str, page_languages: dict[int, str],
                   page_shares: Optional[dict[int, float]] = None) -> None:
-    """chart_list.language and page_list.language (2026-12-19, user: "can spanish check be run during the
-    pipeline and updates?"), written by the section_headers stage once every OCR engine has read the chart.
-    A database not migrated yet (schema/migrations/2026-12-17.sql) is left alone."""
+    """chart_list.language and page_list.language, written by the section_headers stage once every OCR engine has read the chart.
+    A database not migrated yet is left alone."""
     return conn.set_languages(chart_id, chart_language=chart_language, page_languages=page_languages, page_shares=page_shares)
 
 
@@ -177,9 +176,9 @@ def upsert_chart_sequencing(conn: Any, chart_id: int, *, chart_name: Optional[st
                             confidence: Optional[float], min_confidence: Optional[float],
                             p_out_of_order: Optional[float], pages_moved: Optional[int],
                             main_pages: Optional[int]) -> None:
-    """chart_sequencing_results (2026-12-19, user: "Chart level sequencing ... another table please"): the
+    """chart_sequencing_results: the
     page_sequencing stage's chart summary, one row per chart. A database not migrated yet
-    (migrations/2026-12-19.sql) is left alone."""
+ is left alone."""
     return conn.upsert_chart_sequencing(chart_id, chart_name=chart_name, method=method, confidence=confidence, min_confidence=min_confidence, p_out_of_order=p_out_of_order, pages_moved=pages_moved, main_pages=main_pages)
 
 
@@ -354,7 +353,7 @@ def get_ocr_texts(conn: Any, chart_id: int, ocr_type: str) -> dict[int, str]:
 
 
 def get_ocr_contents(conn: Any, chart_id: int, ocr_type: str) -> dict[int, str]:
-    """get_ocr_texts with each page's text taken out of its JSON (2026-12-26, memory): {page_id: text}. The
+    """get_ocr_texts with each page's text taken out of its JSON: {page_id: text}. The
     Docling / Doc Intel rows hold the whole page (document, words, polygons), 10-20x the text; a stage that
     only reads the text keeps this instead. Rows are unwrapped one at a time. Same keys as get_ocr_texts;
     each value is an OcrContent, which unwrap_ocr_content / best_page_text read as they read the row."""
@@ -370,8 +369,7 @@ def iter_ocr_texts(conn: Any, chart_id: int, ocr_type: str) -> Iterator[tuple[in
 
 
 def get_ocr_text(conn: Any, chart_id: int, page_id: int, ocr_type: str) -> Optional[str]:
-    """One page's text for one engine (2026-12-26: was get_ocr_texts(...).get(page_id), the whole chart
-    per page). None when the page has none."""
+    """One page's text for one engine. None when the page has none."""
     return conn.get_ocr_text(chart_id, page_id, ocr_type)
 
 
@@ -413,7 +411,7 @@ def set_rotation(
     confidences: dict[str, float],
     detail: dict[str, Any],
 ) -> None:
-    """The rotation stage's row (2026-12-06, user; Overview stage 2): the turn, flip and tilt, their
+    """The rotation stage's row: the turn, flip and tilt, their
     confidences merged into ``quality_detail.confidences`` and the decision into
     ``quality_detail.rotation``. Every other column (the quality stage's) is left alone."""
     return conn.set_rotation(chart_id=chart_id, page_id=page_id, orientation_angle=orientation_angle, tilt_angle=tilt_angle, mirrored=mirrored, rotation_applied=rotation_applied, confidences=confidences, detail=detail)
@@ -435,8 +433,8 @@ def set_quality_tag(
     quality_score: Optional[float] = None,
 ) -> None:
     """Re-grade one page after stage 1 (the Docling / Tesseract overlap check). ``quality_score``
-    (2026-12-06, user): the score capped into the new grade's band, when given. ``is_readable``
-    (2026-11-28, user): written when the column exists (migrations/2026-11-28.sql); ``readability``
+: the score capped into the new grade's band, when given. ``is_readable``
+: written when the column exists; ``readability``
     (Readability v2): readability_score / _confidence / _rule / _review_required, each when its
     column exists."""
     return conn.set_quality_tag(page_id=page_id, quality_tag=quality_tag, quality_detail=quality_detail, review_required=review_required, is_readable=is_readable, readability=readability, quality_score=quality_score)
@@ -483,7 +481,7 @@ def low_quality_page_ids(conn: Any, chart_id: int) -> set[int]:
 
 def high_quality_printed_page_ids(conn: Any, chart_id: int) -> set[int]:
     """High-quality printed pages — Azure final2 is skipped (final1 is enough). Visual
-    pages are not skipped (2026-10-21): only printed + high."""
+    pages are not skipped: only printed + high."""
     return conn.high_quality_printed_page_ids(chart_id)
 
 
@@ -592,7 +590,7 @@ def revise_blank_junk_final(
 def get_blank_junk_final(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
     """The verdict every later stage reads, per page: flag, junk_subtype, confidence, reason.
 
-    2026-12-12 (user): the blank / junk stage's own verdict; the LLM's answer goes to Final (LLM) only
+: the blank / junk stage's own verdict; the LLM's answer goes to Final (LLM) only
     (imaging_final_llm). ``raw_*`` keys kept for readers (the same values)."""
     return conn.get_blank_junk_final(chart_id)
 
@@ -639,7 +637,7 @@ def upsert_dos(
 
 
 def set_readability_llm(conn: Any, *, chart_id: int, page_id: int, value: dict[str, Any]) -> None:
-    """A page's Extracted (LLM) readability (2026-12-06, user; modules/llm_assist): the LLM's
+    """A page's Extracted (LLM) readability: the LLM's
     answer for a Q1 page, kept apart from the rules' answer as ``quality_detail.readability_llm``
     ({is_readable, cause, confidence, method, reason, review}). Final reads it where method is llm."""
     return conn.set_readability_llm(chart_id=chart_id, page_id=page_id, value=value)
@@ -780,18 +778,18 @@ IMAGING_FINAL_COLUMNS = (
     "signers",
     "provider_version",
     "provider_confidence",
-    # 2026-10-25: each Final value's confidence on the one scale (modules/confidence.py)
+    # : each Final value's confidence on the one scale (modules/confidence.py)
     # and the values below the review line.
     "confidences",
     "review_fields",
-    # 2026-11-28 (user, Readability v2): appended at the end so the client columns keep their
+    # Appended at the end so the client columns keep their
     # places; the Final CSV takes is_readable and readability_confidence (not the rule).
     "is_readable",
     "readability_confidence",
     "readability_rule",
 )
 
-# 2026-12-12 (user): Final (LLM) is its own table, imaging_final_llm -- one row per page with Final's
+# : Final (LLM) is its own table, imaging_final_llm -- one row per page with Final's
 # columns: a copy of the page's imaging_final row (llm_final makes it), the LLM's values where it
 # answered (llm_final, llm_encounter). Extracted = the stage tables, Final = imaging_final.
 IMAGING_FINAL_LLM_COLUMNS = (*IMAGING_FINAL_COLUMNS, "member_match", "llm_detail")
@@ -803,13 +801,13 @@ def get_imaging_final_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]
 
 
 def replace_imaging_final_llm(conn: Any, chart_id: int) -> int:
-    """2026-12-12 (user): the chart's imaging_final_llm = a copy of its imaging_final rows (a page the
+    """: the chart's imaging_final_llm = a copy of its imaging_final rows (a page the
     LLM is not asked about keeps Final's values). Returns the rows copied."""
     return conn.replace_imaging_final_llm(chart_id)
 
 
 def set_final_seq(conn: Any, *, chart_id: int, page_id: int, seq: Optional[int]) -> None:
-    """2026-12-12 (user): page sequencing runs last, on Final (LLM) values; its one sequence goes on
+    """: page sequencing runs last, on Final (LLM) values; its one sequence goes on
     both imaging_final and imaging_final_llm."""
     return conn.set_final_seq(chart_id=chart_id, page_id=page_id, seq=seq)
 
@@ -851,8 +849,7 @@ def get_continuity_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
 
 
 def delete_continuity(conn: Any, chart_id: int, page_ids: Sequence[int]) -> None:
-    """Drop the continuity rows of pages that no longer have one (2026-12-12: a page the duplicates
-    stage, after continuity, made a duplicate joins its original's document and keeps no row)."""
+    """Drop the continuity rows of pages that no longer have one."""
     return conn.delete_continuity(chart_id, page_ids)
 
 
@@ -891,7 +888,7 @@ def upsert_member_extraction(
     other_names: Optional[list[str]] = None,
 ) -> None:
     """One page's member row. ``other_names``: the people the page names who are not the
-    manifest member (2026-10-27), written when the table has the column."""
+    manifest member, written when the table has the column."""
     return conn.upsert_member_extraction(chart_id=chart_id, page_id=page_id, extracted_name=extracted_name, extracted_dob=extracted_dob, extracted_member_id=extracted_member_id, detection_source_name=detection_source_name, detection_source_dob=detection_source_dob, detection_source_member_id=detection_source_member_id, ner_key_source_name=ner_key_source_name, ner_key_source_dob=ner_key_source_dob, ner_key_source_member_id=ner_key_source_member_id, page_status=page_status, page_verified=page_verified, confidence=confidence, provided_name=provided_name, provided_dob=provided_dob, provided_external_member_id=provided_external_member_id, matched_member_list_id=matched_member_list_id, other_names=other_names)
 
 
@@ -925,35 +922,32 @@ def get_member_summary(conn: Any, chart_id: int) -> Optional[dict[str, Any]]:
 
 def blank_junk_truth_rows(conn: Any) -> list[tuple[Any, ...]]:
     """(chart name, page name, pass-2 blank / junk flag, reason, ground truth blank_page, junk_page)
-    for every page with a Blank / Junk ground truth (2026-11-22: each blank / junk rule's measured
-    accuracy, modules/blank_junk/rule_reliability.py)."""
+    for every page with a Blank / Junk ground truth."""
     return conn.blank_junk_truth_rows()
 
 
 def member_calibration_rows(conn: Any) -> list[dict[str, Any]]:
     """Every page with a ground truth row and a Final row, for the member confidence calibration
-    (2026-11-23, modules/member/calibration.py): the ground truth's member name / DOB sides and
+: the ground truth's member name / DOB sides and
     Blank / Junk / duplicate labels, the Final member values and confidences, the member row's key
     sources, the pass-2 blank / junk flag and the chart's manifest member."""
     return conn.member_calibration_rows()
 
 
 def charts_by(conn: Any, names: Optional[list[str]] = None, clusters: Optional[list[str]] = None) -> list[dict[str, Any]]:
-    """Charts by name or by chart_list.chart_cluster (case-insensitive; 2026-12-09, user: rerun by
-    chart names, run a whole cluster like a tag). Each row has TAGGED_CHART_COLUMNS, by chart name."""
+    """Charts by name or by chart_list.chart_cluster. Each row has TAGGED_CHART_COLUMNS, by chart name."""
     return conn.charts_by(names, clusters)
 
 
 def charts_with_tags(conn: Any, tags: list[str], match_all: bool = False) -> list[dict[str, Any]]:
-    """Charts carrying the tags (chart_list.tags, case-insensitive; 2026-11-21, user: run every
-    chart of a tag, across runs and batches): any of them, or all with ``match_all``. Each row
+    """Charts carrying the tags: any of them, or all with ``match_all``. Each row
     has TAGGED_CHART_COLUMNS, by chart name."""
     return conn.charts_with_tags(tags, match_all)
 
 
 def chart_page_counts(conn: Any, chart_ids: list[int]) -> dict[str, int]:
     """chart_name -> page_count for the given chart ids, where an earlier run recorded one
-    (the large-chart queue choice, 2026-11-19)."""
+."""
     return conn.chart_page_counts(chart_ids)
 
 
@@ -1026,8 +1020,8 @@ def upsert_manifest_members(conn: Any, members: list[dict[str, Any]], *, batch_s
 
 
 # ---------------------------------------------------------------------------
-# Jobs, usage and batch lookups (2026-11-07: moved here from the API, usage.py and
-# batch_intake.py, so no SQL lives outside common.db)
+# Jobs, usage and batch lookups
+# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 
 
@@ -1043,13 +1037,13 @@ def list_jobs(conn: Any, *, chart_id: Optional[int] = None, limit: int = 50) -> 
 
 def insert_run_usage(conn: Any, row: dict[str, Any], columns: Sequence[str],
                      page_columns: Sequence[str] = ()) -> None:
-    """One run_usage row and its page_usage rows (``row["page_usage"]``, 2026-12-06), as
+    """One run_usage row and its page_usage rows, as
     apps/worker/usage.py builds them. JSON columns arrive as dicts / lists."""
     return conn.insert_run_usage(row, columns, page_columns)
 
 
 def upsert_chart_llm_cost(conn: Any, row: dict[str, Any]) -> None:
-    """chart_llm_cost (2026-12-20, user): the chart's last run, its LLM cost by type and total, one row per chart."""
+    """chart_llm_cost: the chart's last run, its LLM cost by type and total, one row per chart."""
     return conn.upsert_chart_llm_cost(row)
 
 

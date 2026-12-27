@@ -1,4 +1,4 @@
-"""The gibberish rate, one definition (2026-12-06, user; Imaging Pipeline Overview stage 3).
+"""The gibberish rate, one definition.
 
 The share of an engine's word tokens that are not words: not in the dictionary (English, from
 pyspellchecker, plus our own canon vocabulary -- page keywords, section headers, credentials, lab

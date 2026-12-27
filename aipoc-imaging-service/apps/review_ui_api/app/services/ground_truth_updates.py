@@ -1,11 +1,11 @@
-"""Who last updated each ground-truth tab of a chart, and when (2026-10-28, user).
+"""Who last updated each ground-truth tab of a chart, and when.
 
 Page Details and Sequencing read page_ground_truth_entry (a sequence-only save counts for
 Sequencing alone); Encounter reads encounter_review; Rejection Rules reads
 chart_ground_truth. A tab no one has saved by hand shows the chart's latest spreadsheet
 load: "Last Updated By Bulk Upload on X".
 
-``missing`` lists what the review still lacks (2026-10-29, user), warned about before the
+``missing`` lists what the review still lacks, warned about before the
 chart is marked Reviewed: pages with no Page Details labels, pages with no sequence, no
 encounters saved, no member decision.
 """

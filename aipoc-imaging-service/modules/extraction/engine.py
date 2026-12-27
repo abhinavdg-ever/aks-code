@@ -135,7 +135,7 @@ def extract_chart(record_id: str, pages: list[dict[str, Any]]) -> "pipeline.Docu
 
     # A page where the version picked no signer takes the handwritten signer the rules found.
     # A page showing two people gives the DOB of the person whose name the version picked, and a
-    # fax counter gives way to the document's own page label (Extraction drop 2026-12-11).
+    # fax counter gives way to the document's own page label.
     # 2026-12-22 drop: a note's 'Effective Date:' with its clock time beats a generic or keyless date.
     log = fill_after_model(prefer_effective_time(prefer_service_label(
         pair_admit_discharge(load_version(version).apply(result.candidates(record_id, version))))))

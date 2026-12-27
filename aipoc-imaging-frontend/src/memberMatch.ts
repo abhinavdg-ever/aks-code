@@ -1,11 +1,11 @@
 /** Does the pipeline's member name or DOB belong to the manifest member? Member accuracy
- * counts a page's name as found only when it does (2026-10-27, user): a name read off the
+ * counts a page's name as found only when it does: a name read off the
  * page that is someone else is not the member. */
 
 import pageTaxonomy from "./pageTaxonomy.json";
 
 /** Each first name -> the names that are the same person (Bill = William), from
- * member_name_variants_canon.json via pageTaxonomy.json (2026-10-27, user). */
+ * member_name_variants_canon.json via pageTaxonomy.json. */
 const VARIANTS: Map<string, Set<string>> = (() => {
   const out = new Map<string, Set<string>>();
   for (const group of (pageTaxonomy as { name_variants?: string[][] }).name_variants ?? []) {

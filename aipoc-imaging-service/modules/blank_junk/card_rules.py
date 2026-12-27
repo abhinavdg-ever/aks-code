@@ -1,19 +1,19 @@
 """Strict word rules: is this page an ID card or a US health insurance card?
 
-The blank / junk rule R3 (method.decide; both passes since 2026-11-01, user): on a page the page-tag
+The blank / junk rule R3: on a page the page-tag
 model calls printed or visual, a card found here is Junk / Cards. Near misses (card words
 with form / letter / clinical words) are not junk; the ladder goes on. The rules are the user's
-card_rules.py of 2026-11-03 (the 2026-10-31 visit-heading exclusions are gone).
+card_rules.py of.
 
 A page is a card only when words from two different card groups are on it, and no
 form / letter words are on it. A name is needed (a label, or the name kv_extract found on the
 page) unless the card words alone are strong evidence (STRONG_*: the back of a card has no name);
-section headers do not block a card (2026-11-10, user). 2026-11-05 (user): clinical is the section headers alone (no
+section headers do not block a card.: clinical is the section headers alone (no
 clinical word list), and the answer is binary -- a card or not (no strong / medium).
 A card photocopied on an A4 sheet still
 counts: the rules read the words, not the page size. When unsure the answer is no.
-2026-11-05 (user), against false positives: the word "card" must be on it, at most 150 words, its text over at most 75% of the page (2026-11-07; was half). The section
-header check (2026-11-05) was removed on 2026-11-10 (user).
+, against false positives: the word "card" must be on it, at most 150 words, its text over at most 75% of the page. The section
+header check was removed.
 
     detect(text) -> CardResult(is_card, card_type, matched, blocked_by, words)
 
@@ -26,21 +26,21 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-# Longest page a card can be (2026-11-05, user: 150, was 300).
+# Longest page a card can be.
 MAX_WORDS = 150
-# 2026-11-05 (user), to cut false positives -- a card also needs all of:
+# , to cut false positives -- a card also needs all of:
 #   the word "card" on the page, and a name on it (a name label: Name, Cardholder, LN / FN, or
-#   the name kv_extract found) -- waived on strong evidence (2026-11-10, user, below);
-#   its text over at most 75% of the page (the box round every OCR word, share of the page;
-#   2026-11-07, user: was half).
+#   the name kv_extract found) -- waived on strong evidence;
+#   its text over at most 75% of the page.
+#   : was half).
 NAME_WORD = re.compile(r"\bname\b|\bcard\s*holder\b|\bLN\b|\bFN\b", re.I)
 MAX_TEXT_AREA = 0.75
-# Enough evidence to need no name (2026-11-10, user: a card's back carries none): this many
+# Enough evidence to need no name: this many
 # insurance card groups (the "Document: ID" stamp counts as one), or this many back-of-card
 # lines, or a Medicare / SSN / passport / green card / military ID found by its own lines.
 STRONG_GROUPS = 3
 STRONG_BACK_LINES = 3
-# Form phrases that block strong card evidence (2026-11-28, user): one is enough.
+# Form phrases that block strong card evidence: one is enough.
 STRONG_FORM_HITS = 1
 def _rx(*patterns: str) -> list[re.Pattern]:
     return [re.compile(p, re.I) for p in patterns]
@@ -49,7 +49,7 @@ def _rx(*patterns: str) -> list[re.Pattern]:
 # ---------------------------------------------------------------------------
 # Insurance card groups. Each group counts once, however many of its words match.
 # ---------------------------------------------------------------------------
-# Insurance card words (2026-12-01, user: canon only, English and Spanish in the same groups):
+# Insurance card words:
 # resources/canon/card_words_canon.json -- per group its "terms" (literal, whole words) and its
 # "patterns" (regexes), all matched on the folded text (accents and case ignored).
 
@@ -104,7 +104,7 @@ def insurance_groups() -> dict[str, list[re.Pattern]]:
 
 
 def card_specific(text: str) -> list[str]:
-    """The card-specific kinds on the page (2026-12-01, user, step 2): a copay table (3+ service lines
+    """The card-specific kinds on the page: a copay table (3+ service lines
     with a $ amount), a Medicare number, an RxBIN, RxPCN / RxGrp, a member ID with a letter prefix, a
     plan type, a Puerto Rico payer. Names only."""
     canon = _card_canon()
@@ -232,15 +232,15 @@ class CardResult:
     blocked_by: list[str] = field(default_factory=list)
     words: int = 0
     # Strong card evidence (a licence, 3+ insurance groups, a card back, a Medicare / other ID, a
-    # barcode with card words): method.decide decides such a card before the keeps (2026-11-21).
+    # barcode with card words): method.decide decides such a card before the keeps.
     strong: bool = False
-    # 2026-12-01 (user, near-miss report): what the rule saw, in names and numbers only -- never
+    # What the rule saw, in names and numbers only -- never
     # page text. {"groups", "n_groups", "kind", "strong", "gates", "card_word", "name", "barcode",
     # "stamp", "back_lines", "words", "text_area_pct"}; empty when no card word of any kind is on it.
     profile: dict = field(default_factory=dict)
 
 
-# Gate / blocker codes of the profile (2026-12-01): the blocked_by entries by their start.
+# Gate / blocker codes of the profile: the blocked_by entries by their start.
 GATE_CODES = (("form:", "form_words"), ("letter / statement:", "letter_words"), ("too long", "too_long"),
               ("no word 'card'", "no_card_word"), ("no name", "no_name"), ("text over", "text_area"))
 
@@ -263,7 +263,7 @@ def word_count(text: str) -> int:
 
 
 # A licence or state ID prints neither the word "card" nor a "Name" label (its fields are
-# numbered), so on a visual page its title + two licence fields decide alone (2026-11-07, user:
+# numbered), so on a visual page its title + two licence fields decide alone. Form and letter words still block it.
 # visual + driver's licence is junk). Form and letter words still block it.
 LICENSE_KINDS = ("drivers_license", "state_id", "drivers_license_or_id")
 
@@ -300,7 +300,7 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
     ins = {name: _hits(pats, folded) for name, pats in insurance_groups().items()}
     ins = {name: h for name, h in ins.items() if h}
     spec = card_specific(text)
-    # 2026-12-01 (user): each card-specific kind is a card group; one that belongs to a group fills
+    # : each card-specific kind is a card group; one that belongs to a group fills
     # that group when it is missing -- never a second count.
     counts_as = _card_canon()["counts_as"]
     for kind_ in spec:
@@ -344,13 +344,13 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
         matched.append(f"fields: {', '.join(fields)}")
         candidates.append((kind, matched))
 
-    # The back of a licence (2026-11-19, user): Class / Restrictions / Endorsements / Corrective
+    # The back of a licence: Class / Restrictions / Endorsements / Corrective
     # Lenses / Donor / DLN with no title -- three of these are a licence's back on their own.
     back_fields = [f for f in fields if f in LICENSE_BACK_FIELDS]
     if not any(c[0] in LICENSE_KINDS for c in candidates) and len(back_fields) >= LICENSE_BACK_MIN:
         candidates.append(("drivers_license_or_id", [f"licence back fields: {', '.join(back_fields)}"]))
 
-    # A barcode on the page (2026-11-19, user; PDF417 on licences, codes on card backs), read
+    # A barcode on the page, read
     # from the image by the stage: with any card word or licence field it is a card.
     if barcode and (n_ins or fields or back or medicare) and not candidates:
         candidates.append(("insurance" if n_ins else "drivers_license_or_id",
@@ -382,37 +382,37 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
     if stamp:
         matched = matched + [f"stamp: {stamp.group(0)}"]
 
-    # Strong evidence (2026-11-10 / 11-19, user) needs neither a name nor the word "card": three
+    # Strong evidence needs neither a name nor the word "card": three
     # insurance groups ("UCard", RxBIN / RxPCN, Member ID, Group, Payer ID), three back-of-card
     # lines, a Medicare / other ID card, a licence (it prints neither), or a barcode with card words.
     strong = (n_ins >= STRONG_GROUPS or back_lines >= STRONG_BACK_LINES
               or kind == "medicare" or kind in OTHER_ID or kind in LICENSE_KINDS or bool(barcode))
     hits = {name: h for name, pats in BLOCKERS.items() if (h := _hits(pats, text))}
     if strong:
-        # 2026-11-28 (user: strengthen the card logic): a card's back prints claims addresses,
-        # "Prior Authorization ... requested", "Referral ... Required" -- letter / statement words
+        # : a card's back prints claims addresses,
+        # "Prior Authorization... requested", "Referral... Required" -- letter / statement words
         # do not block strong card evidence. Form words (Emergency Contact, Relationship to
-        # Insured, Please complete ...) still do.
+        # Insured, Please complete...) still do.
         hits = {name: h for name, h in hits.items() if name == "form" and len(h) >= STRONG_FORM_HITS}
     blocked = [f"{name}: {', '.join(h)}" for name, h in hits.items()]
     if visual and kind in LICENSE_KINDS:
         return CardResult(not blocked, kind, matched, blocked, words, strong=True,
                           profile=profile(kind, True, _gate_codes(blocked)))
-    # 2026-11-21 (user): a page of several cards (two licences and an insurance card's front and
+    # : a page of several cards (two licences and an insurance card's front and
     # back) -- the word limit is per card.
     cards = cards_on_page(text, kind, n_ins, back_lines)
     if words > max_words * cards:
         blocked.append(f"too long: {words} words" + (f" for {cards} cards" if cards > 1 else ""))
     if not strong and not card_word(text):
         blocked.append("no word 'card'")
-    # A name must be on it (2026-11-05, user): a name label, or the member name kv_extract found
-    # on the page -- unless the card words alone are strong evidence (2026-11-10, user).
+    # A name must be on it: a name label, or the member name kv_extract found
+    # on the page -- unless the card words alone are strong evidence.
     if not strong and not NAME_WORD.search(text) and not name_found:
         blocked.append("no name on it")
-    # No section-header check (removed 2026-11-10, user: a card's own lines read as headers kept
-    # blocking real cards; the form / letter words, the word count and the text area guard it).
-    # 2026-11-21 (user): not on a visual page -- a card photographed to fill the page is still a
+    # No section-header check.
+    # : not on a visual page -- a card photographed to fill the page is still a
     # card; nor with strong evidence -- a card scanned into an EHR print measures the box round
+    # every word, the running header and footer included, at 85%+ of the page.
     # every word, the running header and footer included, at 85%+ of the page.
     if text_area is not None and text_area > MAX_TEXT_AREA and not visual and not strong:
         blocked.append(f"text over {text_area:.0%} of the page (> {MAX_TEXT_AREA:.0%})")

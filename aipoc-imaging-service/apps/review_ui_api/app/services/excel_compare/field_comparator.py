@@ -120,7 +120,7 @@ IDENTIFIER_FIELDS = {
 
 
 # Free-text category labels: a plural or a one-letter typo is the same label
-# (2026-10-26, from the standalone ExcelCompare; its whole-phrase subset rule was not
+# .
 # taken: "Note" would match "Operative Note").
 TEXT_CLASSIFICATION_FIELDS = {
     "Page Type",
@@ -128,12 +128,12 @@ TEXT_CLASSIFICATION_FIELDS = {
 }
 
 BLANK_OR_JUNK_FIELD = "Is Blank or Junk?"
-# 2026-12-24 (user): the fields an algorithm-tagged Invoice page is compared on; the rest show this label.
+# : the fields an algorithm-tagged Invoice page is compared on; the rest show this label.
 INVOICE_COMPARED_FIELDS = {"Page Type", "DOS From", "DOS To"}
 INVOICE_OUT_LABEL = "Not scored (Invoice)"
 
 # The chart view's ground truth for a blank / junk page: every field Skipped
-# (2026-10-29, user). A Skipped field agrees with an algo that skipped the page too.
+# . A Skipped field agrees with an algo that skipped the page too.
 SKIPPED = "skipped"
 SKIPPED_LABEL = "Skipped"
 
@@ -151,8 +151,8 @@ ALTERNATE_FIELDS = {
     "Codable / Non-Codable",
 }
 
-# The pipeline's confidence in a field, as a whole percent (2026-11-25, user: Manual Review shows
-# it in brackets after the pipeline value). Only the database Algo side has these columns; they
+# The pipeline's confidence in a field, as a whole percent. Only the database Algo side has these columns; they
+# are never compared.
 # are never compared.
 CONFIDENCE_PREFIX = "Confidence: "
 
@@ -325,8 +325,8 @@ def mutual_blank_or_junk(gt_row, system_row):
     """
     "blank" or "junk" when both sides call the page blank or junk (Blank against Junk
     included, as on the Accuracy tab): Is Blank or Junk? matches, so every field of the
-    page matches (2026-10-29, user). Either side neither is compared field by field.
-    """
+    page matches. Either side neither is compared field by field.
+"""
 
     if not (says_blank_or_junk(gt_row) and says_blank_or_junk(system_row)):
         return None
@@ -336,26 +336,25 @@ def mutual_blank_or_junk(gt_row, system_row):
 
 def says_duplicate(row):
     """The row calls the page a duplicate: Duplicate = Yes ("Yes (to page 4)", "Duplicate of
-    4"); Partial is not one (2026-11-16, user)."""
+    4"); Partial is not one."""
 
     return normalize_labelled_yes_no(_raw_value(row, "Duplicate")) == "yes"
 
 
 def mutual_duplicate(gt_row, system_row):
-    """2026-12-17 (user): both sides call the page a Duplicate (Yes): every field matches, said so."""
+    """: both sides call the page a Duplicate (Yes): every field matches, said so."""
     return says_duplicate(gt_row) and says_duplicate(system_row)
 
 
 def says_invoice(row):
-    """2026-12-02 (user): the row calls the page an Invoice (its Page Type, or its Blank / Junk
+    """: the row calls the page an Invoice (its Page Type, or its Blank / Junk
     note); such a page is compared as any other page, never left out as blank / junk."""
     return (clean_text(_raw_value(row, "Page Type")).startswith("invoice")
             or "invoice" in clean_text(_raw_value(row, BLANK_OR_JUNK_FIELD)))
 
 
 def page_type_out(row):
-    """The row gives the page no type of its own (2026-11-16, user, as accuracy.ts
-    pageTypeOut): it calls the page blank / junk, or a duplicate (Yes, not Partial)."""
+    """The row gives the page no type of its own: it calls the page blank / junk, or a duplicate (Yes, not Partial)."""
 
     return says_blank_or_junk(row) or says_duplicate(row)
 
@@ -373,7 +372,7 @@ def _page_type_canon(gt_raw, system_row):
     found = [v for v in found if v]
     order = {"match": 3, "partial": 2, "mismatch": 1}
     best = max(found, key=order.get) if found else None
-    # 2026-12-13 (user): a label naming the page's specialty is at least a Partial.
+    # : a label naming the page's specialty is at least a Partial.
     from .page_type_canon import specialty_partial
 
     specialties = [_raw_value(system_row, "Specialty"), _alternate(system_row, "Specialty")]
@@ -402,8 +401,8 @@ def _parts(value):
 
 
 def _values_match(field_name, gt_raw, system_raw, gt_normalized, system_normalized):
-    """Any one match is a match (2026-11-01, user): a cell with several values (names,
-    IDs, dates ...) matches when one of its values matches one on the other side.
+    """Any one match is a match: a cell with several values (names,
+    IDs, dates...) matches when one of its values matches one on the other side.
     Credentials and page types keep their own rules."""
     if field_name in CREDENTIAL_FIELDS or field_name in TEXT_CLASSIFICATION_FIELDS:
         return _one_value_match(field_name, gt_raw, system_raw, gt_normalized, system_normalized)
@@ -430,7 +429,7 @@ def _codable_side(value):
 
 
 def codable_match(gt_raw, system_raw):
-    """2026-11-30 (user): pipeline Codable vs ground truth Codable, pipeline Discharge vs ground truth
+    """: pipeline Codable vs ground truth Codable, pipeline Discharge vs ground truth
     Codable, pipeline Non-Codable vs ground truth Non-Codable -- a match; anything else is not (a
     ground-truth Discharge too)."""
     gt, system = _codable_side(gt_raw), _codable_side(system_raw)
@@ -495,20 +494,20 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
 
     field_results = {}
     system_skipped = says_blank_or_junk(system_row)
-    # Page Type / Subtype (2026-11-16, user, as the Accuracy View): a page blank / junk or a
-    # duplicate (Yes) on both sides matches whatever its type. 2026-12-02 (user): on one side
+    # Page Type / Subtype: a page blank / junk or a
+    # duplicate (Yes) on both sides matches whatever its type.: on one side
     # only, the types are compared as on any page (the algo's blank / junk page and duplicate
     # carry their own type).
-    # 2026-12-23 (user: "shouldn't show as x against invoice since it is junk"): a page both sides
+    # : a page both sides
     # call blank / junk is left out even if a side's Page Type says Invoice (a real invoice is Main).
     both_junk = system_skipped and says_blank_or_junk(gt_row)
     invoice = (says_invoice(gt_row) or says_invoice(system_row)) and not both_junk
     both_out = page_type_out(gt_row) and page_type_out(system_row) and not invoice
-    # Both sides blank / junk: the page agrees, every field with it (2026-10-29, user). So does a
-    # page both sides call a Duplicate (Yes) (2026-12-17, user: not scored, as the Accuracy View).
+    # Both sides blank / junk: the page agrees, every field with it. So does a
+    # page both sides call a Duplicate (Yes).
     both_skipped = ((system_skipped and says_blank_or_junk(gt_row)) or mutual_duplicate(gt_row, system_row)) \
         and not invoice
-    # 2026-12-24 (user: "Invoice pages only Page type, DOS and Orientation to be compared"; the Accuracy View's rule).
+    # .
     algo_invoice = (not second_is_ground and says_invoice(system_row) and not system_skipped
                     and not says_duplicate(system_row))
 
@@ -531,7 +530,7 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
 
         invoice_out = algo_invoice and field_name not in INVOICE_COMPARED_FIELDS
         if invoice_out:
-            # 2026-12-24 (user): a page the algorithm tagged Invoice is compared on Page Type and DOS only (Orientation is
+            # : a page the algorithm tagged Invoice is compared on Page Type and DOS only (Orientation is
             # not in this sheet's comparison): every other field is left out.
             is_match = True
         elif algo_invoice and field_name == "Page Type":
@@ -562,7 +561,7 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
             # A presence label on the second sheet: found on both, or on neither.
             is_match = first_presence == second_presence
         elif field_name == "Duplicate" and clean_text(gt_raw).startswith("partial"):
-            # 2026-12-19 (user: "Duplicates: logic and LLM calls"): the call is Yes / No; a ground-truth Partial
+            # : the call is Yes / No; a ground-truth Partial
             # is not scored for duplicates (left out, not counted as No) -- as a cell with no label.
             is_match = True
         elif not gt_raw or both_skipped:
@@ -570,7 +569,7 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
             # ("-" or "N/A" is a label -- "none" -- and is compared.)
             is_match = True
         elif field_name in DATE_FIELDS and str(gt_raw).strip().startswith("2222-02-22"):
-            # 2026-12-01 (user): a ground truth of 2222-02-22 (a non-visit page, entered before) matches
+            # : a ground truth of 2222-02-22 (a non-visit page, entered before) matches
             # whatever the page shows, its own date or none.
             is_match = True
         elif clean_text(gt_raw) == SKIPPED:
@@ -584,7 +583,7 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
             and normalize_labelled_yes_no(gt_raw) == "yes"
             and normalize_labelled_yes_no(_raw_value(system_row, "Duplicate")) == "yes"
         ):
-            # A full duplicate the reviewer called junk or blank: a match (2026-11-03, user).
+            # A full duplicate the reviewer called junk or blank: a match.
             is_match = True
         elif presence in ("yes", "no"):
             # "Is a member ID on the page?" -- found or not, not the value.
@@ -598,15 +597,15 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
             and not second_is_ground
             and (canon := _page_type_canon(gt_raw, system_row)) is not None
         ):
-            # The client label scored as on the Accuracy View (2026-11-16, user). Manual Review is
-            # Match / No Match, so a Partial counts as a match here, still marked "!" (2026-12-03,
+            # The client label scored as on the Accuracy View. Manual Review is
+            # Match / No Match, so a Partial counts as a match here, still marked "!"; the Accuracy View scores it 0.5.
             # user); the Accuracy View scores it 0.5.
             is_match = canon in ("match", "partial")
             partial = canon == "partial"
         else:
             is_match = _values_match(field_name, gt_raw, system_raw, gt_normalized, system_normalized)
             if is_match and field_name == "Member ID" and len(_parts(system_raw)) > 1:
-                # The page's IDs (2026-11-03, user): show the one that matched.
+                # The page's IDs: show the one that matched.
                 system_raw = next(
                     (found for found in _parts(system_raw) for gt in _parts(gt_raw) if identifiers_match(gt, found)),
                     system_raw,
@@ -640,7 +639,7 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
         if invoice_out:
             display_value = INVOICE_OUT_LABEL
         elif both_skipped:
-            # One value, Skipped, as the chart view shows a blank / junk page (2026-10-29, user).
+            # One value, Skipped, as the chart view shows a blank / junk page.
             display_value = SKIPPED_LABEL
         elif is_match and not differs:
             display_value = gt_raw

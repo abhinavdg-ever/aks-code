@@ -1,4 +1,4 @@
-"""Encounter type, one per document, decided in continuity (2026-12-06, user; Overview stage 10).
+"""Encounter type, one per document, decided in continuity.
 
 The page-type stage stores each page's encounter-model answer (``axes.encounter_model``: its top class,
 probability and every class's probability). Continuity gives each document one setting from them,

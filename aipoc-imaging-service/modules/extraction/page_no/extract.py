@@ -260,7 +260,7 @@ def extract_page(words: list[Word], page_h: float) -> list[PageHit]:
                 continue
             seen.add(marker)
             rows.append(hit)
-    # Extraction drop 2026-12-11: a full label mid-page when neither band has one (a sheet
+    # Extraction drop: a full label mid-page when neither band has one (a sheet
     # photographed on a desk), and a fax counter gives way to the document's own label.
     if not any(row.source != "bare_number" for row in rows):
         rows = _labels_inside(words, page_h, line_h) or rows

@@ -1,15 +1,15 @@
-"""DB_BACKEND=cosmos: the chart views read from Azure Cosmos DB for NoSQL (2026-11-07).
+"""DB_BACKEND=cosmos: the chart views read from Azure Cosmos DB for NoSQL.
 
 core-pipeline's CosmosStore (core-pipeline/common/db/cosmos_store.py) writes, partition key
 ``/chart_name`` everywhere:
 
-  charts       {id: "chart", chart_name, chart: <chart_list row>, member_summary}
-  pages        {id: "page-<page_id>", chart_name, page_id, page: <page_list row>,
+  charts {id: "chart", chart_name, chart: <chart_list row>, member_summary}
+  pages {id: "page-<page_id>", chart_name, page_id, page: <page_list row>,
                 stages: {"<stage>|<pass>": row}, ocr: {"<ocr_type>": row}, quality,
                 blank_junk: {"<pass_no>": row}, dos, classification, encounter, sequencing,
                 continuity, additional_details, imaging_final, provider_signature,
                 member_extraction}
-  manifest     {id: "m-<id>", chart_name: <record_id>, member: <manifest_member_list row>}
+  manifest {id: "m-<id>", chart_name: <record_id>, member: <manifest_member_list row>}
   ground_truth {id: "page-<n>", chart_name, page_number, <label columns>, entries}
                (db-utilities/dbutil/cosmos.py)
 
@@ -116,7 +116,7 @@ class _Chart:
 
         self.chart_doc = chart
         self.row = (chart or {}).get("chart") or {}
-        # imaging_final carries the ground truth's names in Cosmos (2026-11-14): back to the schema's.
+        # imaging_final carries the ground truth's names in Cosmos: back to the schema's.
         pages = [{**d, **{k: from_cosmos(d[k]) for k in ("imaging_final", "imaging_final_llm") if d.get(k)}}
                  for d in pages]
         chart_id = self.row.get("id")
@@ -336,7 +336,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
     def get_page_image_path(
         self, folder_id: str, page_number: int, *, corrected: bool = False
     ) -> Path:
-        """Never a disk path: page images come from Azure Blob only (2026-11-07)."""
+        """Never a disk path: page images come from Azure Blob only."""
         raise HTTPException(
             status_code=404,
             detail="No page image: review-ui serves page images from Azure Blob only",
@@ -450,7 +450,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
 
         jt = R.json_text
         out: dict[str, list[tuple]] = {name: [] for name in R.OVERLAY_SECTIONS}
-        # 2026-12-19 (user): the page's language, when the page document carries one.
+        # : the page's language, when the page document carries one.
         languages = {chart.names.get(int(d["page_id"])): d.get("language") for d in chart.pages
                      if d.get("page_id") is not None}
         for name, q in chart.each("quality"):
@@ -480,7 +480,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                     jt(b.get("duplicate_confidence")), b.get("reason"),
                 ))
         # Extracted = Extracted (LLM assist) when the pipeline's llm_assist ran, unless this browser
-        # asked for No LLM (2026-12-05, app.services.extracted_mode).
+        # asked for No LLM.
         from app.services import extracted_mode as em
 
         for name, m in chart.each("member_extraction"):
@@ -499,7 +499,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
             axes = pc.get("axes")
             axes_d = axes if isinstance(axes, dict) else {}
             out["page_classification"].append((
-                # Extracted page type = the LLM's when it answered (2026-12-08), as the other store.
+                # Extracted page type = the LLM's when it answered, as the other store.
                 name, em.blank_junk_row(pc, "page_subtype"), em.blank_junk_row(pc, "classification_category"),
                 em.row_confidence(pc), jt(em.blank_junk_row(pc, "page_type")), jt(axes_d.get("specialty")),
                 jt(axes_d.get("specialty_confidence")), axes,
@@ -516,7 +516,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
         for name, k in chart.each("continuity"):
             out["continuity"].append((name, k))
         for name, s in chart.each("provider_signature"):
-            # Extracted (LLM assist) unless No LLM (2026-12-05).
+            # Extracted (LLM assist) unless No LLM.
             llm_name = em.row_value(s, "llm_provider_name", "provider_name")
             signers = s.get("signers")
             if em.llm() and s.get("llm_method") in ("llm", "non_codable") and llm_name != s.get("provider_name"):
@@ -526,7 +526,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 jt(em.row_value(s, "llm_provider_credentials", "provider_credentials")), signers,
                 jt(s.get("provider_version")), em.row_confidence(s),
             ))
-        # 2026-12-12 (user): Final reads imaging_final_llm when the request wants Final (LLM)
+        # : Final reads imaging_final_llm when the request wants Final (LLM)
         # (services/final_source.py; the client's copy), else imaging_final.
         from app.services import final_source
 
@@ -543,11 +543,11 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 jt(f.get("member_name")), jt(f.get("member_dob")), jt(f.get("member_id")), jt(f.get("encounter_type")),
                 jt(f.get("blank_junk_flag")), jt(f.get("is_readable")), jt(f.get("readability_rule")),
             ))
-        # 2026-12-12 (user): Final (LLM), the page doc's imaging_final_llm (as the other store).
+        # : Final (LLM), the page doc's imaging_final_llm (as the other store).
         for name, f in chart.each("imaging_final_llm"):
             out["imaging_final_llm"].append((name, *[
                 f.get(c) if c == "llm_detail" else jt(f.get(c)) for c in R.FINAL_LLM_OVERLAY_COLUMNS]))
-        # 2026-12-09 (user): per page, the questions the LLM assist checked (as the other store).
+        # : per page, the questions the LLM assist checked (as the other store).
         for section, module in (("member_extraction", "member"), ("dos", "dos"), ("classification", "page_type"),
                                 ("provider_signature", "provider")):
             for name, row in chart.each(section):
@@ -558,7 +558,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
             answer = detail.get("readability_llm") if isinstance(detail, dict) else None
             if isinstance(answer, dict) and answer.get("method") == "llm":
                 out["llm_checked"].append((name, "readability"))
-            # 2026-12-14 (user: "add grey for rotation"): the rotation LLM answered this page.
+            # : the rotation LLM answered this page.
             r1 = ((detail.get("rotation") or {}).get("r1") or {}) if isinstance(detail, dict) else {}
             if isinstance(r1.get("answer"), dict) and "rotation" in r1["answer"]:
                 out["llm_checked"].append((name, "rotation"))

@@ -1,14 +1,13 @@
 """Which way is the page turned? OpenCV and NumPy only: no OCR, no text.
 
-A second opinion on the coarse turn next to Tesseract OSD (2026-11-03, user; from
-Downloads/rotation_cv.py, OpenCV calls through this package's ``_cv2`` lock): when the two
+A second opinion on the coarse turn next to Tesseract OSD: when the two
 agree on a quarter-turn the page is turned by it; otherwise stage.py keeps the reading rule.
 
     from rotation_cv import detect_rotation, make_upright
 
-    r = detect_rotation(image)          # BGR or gray numpy image (cv2.imread)
-    r.rotation    # 0 / 90 / 180 / 270: turn the image this many degrees CLOCKWISE to make it upright
-    r.sideways_score, r.flip_score   # how strong each vote was (near 0 = close call)
+    r = detect_rotation(image) # BGR or gray numpy image (cv2.imread)
+    r.rotation # 0 / 90 / 180 / 270: turn the image this many degrees CLOCKWISE to make it upright
+    r.sideways_score, r.flip_score # how strong each vote was (near 0 = close call)
     upright = make_upright(image, r)
 
 How it decides (the text itself is never read):

@@ -1,4 +1,4 @@
-"""Post-processing of the extracted DOBs, across the chart's pages (2026-11-19, user).
+"""Post-processing of the extracted DOBs, across the chart's pages.
 
 A member's date of birth is rarely after 2000, so a recent date is more likely a visit,
 order or print date read as the DOB. Only dates with a year after ``RECENT_AFTER_YEAR``

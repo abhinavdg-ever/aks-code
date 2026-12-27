@@ -1,5 +1,4 @@
-"""In-stage LLM answers waiting for Final (LLM) (2026-12-12, user: "Extracted do the tables. Final ->
-imaging_final, Final_LLM -> imaging_final_llm").
+"""In-stage LLM answers waiting for Final (LLM).
 
 The blank / junk stage and llm_page_type still ask the LLM in their stage, but no LLM answer is
 written to a stage table or changes Final. Each usable answer is kept here,

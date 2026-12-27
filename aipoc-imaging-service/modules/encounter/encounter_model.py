@@ -20,7 +20,7 @@ CLASSES = ["Inpatient", "Outpatient (F2F)", "Outpatient (Evisit)", "Outpatient (
            "No evidence on page"]
 NOT_AVAILABLE = "Not Available"
 NO_EVIDENCE = "No evidence on page"
-# The five classes of a model trained on the visit target before 2026-10-25; it still loads.
+# The five classes of a model trained on the visit target; it still loads.
 VISIT_CLASSES = CLASSES[:5]
 MAX_LENGTH = 512
 HEAD_FRACTION = 0.85  # of the token budget kept from the start; the rest from the end

@@ -1,4 +1,4 @@
-"""Stage ``llm_encounter`` (2026-12-12, user; overhaul doc stage 9, last): encounter consistency.
+"""Stage ``llm_encounter``: encounter consistency.
 
 One small text-only call per chart, after llm_final: every page in order, grouped by encounter (its
 number, Final type L1 > L2, all its recognised section headers in page order, DOS, Main or Additional,
@@ -9,9 +9,9 @@ The LLM returns only the pages whose type breaks their encounter, each with its 
 A change is kept only when the new type is a leaf of the taxonomy and stays in the page's own family
 or its encounter's (never an unrelated family). Kept changes go to ``imaging_final_llm.page_type``
 / ``page_subtype`` (``llm_detail.encounter_page_type``); the confidence is unchanged. It reads Final (LLM)
-as llm_final left it (2026-12-12, user).
+as llm_final left it.
 
-2026-12-19 (user; LLM design stage 5): asked as scenario ``chart.type_consistency`` (call group 8; its prompt version
+: asked as scenario ``chart.type_consistency`` (call group 8; its prompt version
 and strict answer from resources/canon/llm_scenarios.json); a kept change also sets the page's Final (LLM)
 codability from the new type (the taxonomy's tag), Progress Note pages staying Codable.
 """
@@ -93,7 +93,7 @@ def page_list(part: list[list[int]], finals: dict[int, dict[str, Any]], cont: di
             section = {"note": "Main", "additional": "Additional"}.get(str((cont.get(pid) or {}).get("pn_section") or ""), "Main")
             heads = ", ".join(headers.get(pid) or []) or "none"
             shown = f"{path_of(row)} (visual)" if pid in visual else path_of(row)
-            # 2026-12-16 (user: "progress note extracted dont change - go to LLM"): Final kept the page's own Progress
+            # : Final kept the page's own Progress
             # Note against its encounter's type; the LLM decides.
             if str(row.get("continuation_rule") or "") == "progress_note_kept":
                 shown += " (Progress Note kept by Final against its encounter: decide)"
@@ -124,7 +124,7 @@ def check(changes: Any, part_pages: dict[Any, int], finals: dict[int, dict[str, 
         from modules.llm_assist.stage import page_type_names
 
         own = path_of(finals[pid])
-        # 2026-12-13 (user): a visual page inside a Progress Note encounter is never changed.
+        # : a visual page inside a Progress Note encounter is never changed.
         if pid in visual and encounter_family.get(pid) == "Progress Note":
             refused.append({"page": c.get("page"), "why": "a visual page inside a Progress Note"})
             continue
@@ -200,14 +200,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 continue
             if c.get("segment_kind", "main") != "main":
                 continue
-            # 2026-12-23 (user: "Dont give permission to overturn later"): an Invoice page is never re-typed here.
+            # : an Invoice page is never re-typed here.
             if str(row.get("page_type") or "").strip() == "Invoice":
                 continue
             encounters.setdefault(c["document_seq"], []).append(p["id"])
         ordered = list(encounters.values())
         encounter_family = {}
         for enc in ordered:
-            # 2026-12-13 (user): the encounter's type is its Main section's; an Additional page (after
+            # : the encounter's type is its Main section's; an Additional page (after
             # the signature) may take any type.
             main = [pid for pid in enc if str((cont.get(pid) or {}).get("pn_section") or "") != "additional"] or enc
             top = Counter(family(path_of(finals[pid])) for pid in main).most_common(1)[0][0]
@@ -249,7 +249,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     l1, l2 = page_type_names(change["to"])
                     detail["encounter_page_type"] = {"method": "llm", **change}
                     values = {"page_type": l1, "page_subtype": l2, "llm_detail": detail, **codability_of(l1, l2)}
-                    # 2026-12-13 (user): the new type's fixed specialty, if it has one (type_specialty.py).
+                    # : the new type's fixed specialty, if it has one (type_specialty.py).
                     from modules.page_classify.type_specialty import fixed_specialty
 
                     if fixed_specialty(l2, l1):

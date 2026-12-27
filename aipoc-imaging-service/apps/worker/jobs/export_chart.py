@@ -44,8 +44,8 @@ ALL_FILES = "all_files"
 WRITE_MODES = (SKIP_ORIG_PAGES, ALL_FILES)
 
 
-# STAGING_DEBUG=true (2026-11-29, user): the chart's staging/ JSONs (blank_junk, readability,
-# continuity, page_classification, extraction, ...) go out with it, to blob or local.
+# STAGING_DEBUG=true: the chart's staging/ JSONs (blank_junk, readability,
+# continuity, page_classification, extraction,...) go out with it, to blob or local.
 STAGING_SUBDIR = "staging"
 
 

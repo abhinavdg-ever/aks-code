@@ -360,7 +360,7 @@ def tesseract_status() -> dict[str, Any]:
 
     found = shutil.which(TESSERACT_CMD or "tesseract")
     if found:
-        # 2026-11-23 (user): the banner says which Tesseract loaded (it is run once here).
+        # : the banner says which Tesseract loaded (it is run once here).
         version = None
         try:
             import pytesseract
@@ -374,9 +374,9 @@ def tesseract_status() -> dict[str, Any]:
 
 
 def code_version() -> dict[str, Any]:
-    """When this host's pipeline code last changed (2026-11-10, user): the git commit and its
+    """When this host's pipeline code last changed: the git commit and its
     date when the code is a git checkout, and the newest file time of the code and canon (a
-    Docker image has no .git; COPY keeps the files' times)."""
+    Docker image has no.git; COPY keeps the files' times)."""
     import subprocess
     from datetime import datetime
 
@@ -407,7 +407,7 @@ def code_version() -> dict[str, Any]:
 
 
 def code_version_line(version: dict[str, Any]) -> str:
-    """Just the date and time (2026-11-10, user): the newer of the last commit and the newest
+    """Just the date and time: the newer of the last commit and the newest
     code / canon file (a folder of copied files can be newer than its last commit)."""
     times = [t for t in (version.get("committed_at"), version.get("files_changed_at")) if t]
     return max(times) if times else "unknown"
@@ -415,7 +415,7 @@ def code_version_line(version: dict[str, Any]) -> str:
 
 def _continuity_status() -> dict[str, Any]:
     """Stage 13: whether the clue model and the page-pair text model loaded. Continuity is always the
-    hybrid (2026-12-05, user); without the clue model the rules decide."""
+    hybrid; without the clue model the rules decide."""
     out: dict[str, Any] = {"mode": "hybrid"}
     try:
         from modules.continuity.ml import model, text_model
@@ -428,7 +428,7 @@ def _continuity_status() -> dict[str, Any]:
 
 
 def _sequencing_status() -> dict[str, Any]:
-    """Page sequencing: whether the v9 model's files are on disk (2026-12-16; without them the scan order is kept).
+    """Page sequencing: whether the v9 model's files are on disk.
     Only the files are checked: loading the model is left to the stage."""
     from common.config import SEQUENCING_MODEL_DIR
 
@@ -455,14 +455,14 @@ def _model_mode_line(st: dict[str, Any], extra: str = "") -> str:
 
 
 def _blank_junk_llm_status() -> dict[str, Any]:
-    """The short-page LLM judge (2026-11-23): on, and if not, why. Never the key."""
+    """The short-page LLM judge: on, and if not, why. Never the key."""
     from modules.blank_junk.llm_judge import status
 
     return status()
 
 
 def _llm_assist_status() -> dict[str, Any]:
-    """The one LLM stage (2026-12-06; flagged pages, every module): on, and if not, why. Never the key."""
+    """The one LLM stage: on, and if not, why. Never the key."""
     from modules.llm_assist.stage import status
 
     return status()
@@ -527,8 +527,8 @@ def blob_line(blob: dict[str, Any]) -> str:
 
 
 def _llm_assist_line(assist: dict[str, Any]) -> str:
-    """Stage 12, the one LLM call per flagged page: which questions it asks (2026-12-08, user).
-    Blank/junk is one of those questions (BLANK_JUNK_LLM) since 2026-12-06, not a line of its own."""
+    """Stage 12, the one LLM call per flagged page: which questions it asks.
+    Blank/junk is one of those questions (BLANK_JUNK_LLM), not a line of its own."""
     modules = assist.get("modules") or {}
     if assist.get("ready"):
         on = [name for name, m in modules.items() if m.get("ready")]
@@ -544,7 +544,7 @@ def _llm_assist_line(assist: dict[str, Any]) -> str:
 
 def startup_lines(caps: dict[str, Any]) -> list[tuple[str, str]]:
     """(label, value) pairs for the banner's models, in stage order — OK / off, no paths.
-    Blob has its own line (blob_line), above the models (2026-11-10, user)."""
+    Blob has its own line (blob_line), above the models."""
     di = caps["azure_document_intelligence"]
     ner = caps["member_ner"]
     docling = caps.get("docling_final1") or {}
@@ -593,7 +593,7 @@ def startup_lines(caps: dict[str, Any]) -> list[tuple[str, str]]:
                                 (("Docling", docling), ("RapidOCR", rapid)))
     tess = caps.get("tesseract") or {}
 
-    # In the order the stages run, with the 14-stage names (2026-12-08, user: the startup
+    # In the order the stages run, with the 14-stage names.
     # banner still showed the old stage names).
     return [
         ("1-2 Rotation + Page Kind", _one_line(hw, hw_on)),

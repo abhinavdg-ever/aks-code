@@ -16,7 +16,7 @@ from typing import Any
 RAW_INPUT = "Raw_Input"
 PROCESSED = "Processed"
 TIMEOUT_SECONDS = 60
-# Charts one Playground run may start (2026-10-23, user).
+# Charts one Playground run may start.
 MAX_CHARTS = 10
 
 

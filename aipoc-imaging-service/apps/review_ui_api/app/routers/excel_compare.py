@@ -55,7 +55,7 @@ class _PipelineCharts:
         self._calibration: dict | None = None
 
     def calibration(self) -> dict:
-        """The Page Type / Codability curves, read once (2026-11-25: Manual Review's confidences)."""
+        """The Page Type / Codability curves, read once."""
         if self._calibration is None:
             from app.services import confidence_calibration
 
@@ -217,7 +217,7 @@ def _source_label(label: str, upload: UploadFile | None, source: str) -> str:
 
 
 def _store_qa(settings: Settings, qa: tuple[bytes, str], filename: str | None, user: SignedInUser | None) -> None:
-    """2026-11-25 (user): upsert the QA file's rows into qa_ground_truth (Cosmos on DB_BACKEND=cosmos)."""
+    """: upsert the QA file's rows into qa_ground_truth (Cosmos on DB_BACKEND=cosmos)."""
     if not backend.store_usable(settings):
         return
     written = qa_ground_truth.store_sheet(
@@ -273,7 +273,7 @@ async def _three_way_inputs(
             ids, against = _pdf_ids(pipeline, "Pipeline Output"), "Pipeline Output file"
         else:
             ids, against = None, ""
-        # 2026-11-16 (user): QA charts with no Client ground truth are not an error; with
+        # : QA charts with no Client ground truth are not an error; with
         # none at all the review goes on with the other sources.
         client = _ground_from_database(settings, ids, ground_truth, against, allow_empty=qa is not None)
         if client is None and pipeline is None and system_source == "none":

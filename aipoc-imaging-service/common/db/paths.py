@@ -153,9 +153,8 @@ def write_combined_ocr_txt(
 def write_pages_json(path: Path, header: dict[str, Any], pages: Iterable[dict[str, Any]], *,
                      default: Any = None) -> Path:
     """``json.dumps({**header, "pages": [...]}, indent=2)`` byte for byte, written one page at a time
-    (2026-12-26, user: a large chart must not hold every page's parsed OCR -- and the whole dumped
-    string -- in memory to write the combined file). ``pages`` may be a generator: each page is
-    dumped, written and dropped before the next is asked for. Written to a .part file and moved
+. ``pages`` may be a generator: each page is
+    dumped, written and dropped before the next is asked for. Written to a.part file and moved
     into place, so a reader never sees half a file."""
     import textwrap
 

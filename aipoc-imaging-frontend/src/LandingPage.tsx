@@ -81,12 +81,12 @@ type LandingFilters = {
   metaFilter: MetaFilters;
   /** ISO date-time (India time) the chart must have last run at or after; null = any time. */
   runAfter: string | null;
-  /** Pages and Confidence column filters (2026-11-25, user). */
+  /** Pages and Confidence column filters. */
   pagesRange: NumberRange | null;
   confidenceFilter: ConfidenceFilter | null;
-  /** QA Ground Truth Yes / No (2026-11-25, user): the testing user's column only. */
+  /** QA Ground Truth Yes / No: the testing user's column only. */
   qaFilter: string[];
-  /** 2026-12-21 (user: "same as that of Accuracy View"): the Chart column's Language filter; [] = every language. */
+  /**: the Chart column's Language filter; [] = every language. */
   languageFilter: string[];
   sortKey: SortKey;
   sortDir: SortDir;
@@ -127,7 +127,7 @@ function readConfidenceFilter(raw: unknown): ConfidenceFilter | null {
   return confidenceFilterOn(filter) ? filter : null;
 }
 
-// 2026-12-16 (user): the review statuses are Status options too (a finished chart shows its review).
+// : the review statuses are Status options too (a finished chart shows its review).
 const STATUS_OPTIONS = [
   "IN_PROGRESS",
   "COMPLETED",
@@ -302,7 +302,7 @@ const RESULTS_COLUMNS: ResultsColumn[] = [
   { header: "handwrittenOrPrinted", value: (p) => p.handwrittenOrPrinted },
   { header: "handwrittenOrPrintedConfidence", value: (p) => p.handwrittenOrPrintedConfidence ?? "" },
   { header: "documentType", value: (p) => p.documentType ?? "" },
-  // 2026-11-29 (user): readability as Yes / No (an older run: its visibility).
+  // : readability as Yes / No (an older run: its visibility).
   { header: "isReadable", value: (p) => (/\bblank\b/i.test(String(p.blankOrJunk ?? "")) ? "Not Applicable" : yesNo(p.isReadable ?? p.isVisible) ?? ""), truth: (gt) => gt.isVisible },
   { header: "handwrittenAreaPct", value: (p) => p.handwrittenAreaPct ?? "" },
   { header: "orientationAngle", value: (p) => p.orientationAngle, truth: (gt) => gt.rotation },
@@ -333,7 +333,7 @@ const RESULTS_COLUMNS: ResultsColumn[] = [
   { header: "dosTo", value: (p) => p.docDosTo ?? p.dosTo, truth: (gt) => gt.dosTo },
   { header: "dosConfidence", value: (p) => p.dosConfidence ?? "" },
   { header: "member_verification_status", value: (_p, status) => status },
-  // 2026-12-14 (user): whether the name is the member's ("No (Multiple Patients)" with a second patient) and
+  // : whether the name is the member's ("No (Multiple Patients)" with a second patient) and
   // the page's other patients; memberName / memberDob above are Final (LLM)'s (imagingDocToCsvRows).
   { header: "memberMatch", value: (p) => (p as DownloadPage).downloadMemberMatch ?? "" },
   { header: "memberOtherNames", value: (p) => (p as DownloadPage).downloadMemberOthers ?? "" },
@@ -444,7 +444,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
   const [metaFilter, setMetaFilter] = useState<MetaFilters>(saved.metaFilter);
   const [metaOptions, setMetaOptions] = useState<Record<string, string[]>>({});
   const isAdmin = readSession()?.user.role === "admin";
-  // 2026-11-25 (user): the testing user also sees which charts have QA ground truth.
+  // : the testing user also sees which charts have QA ground truth.
   const showQa = isQaUser();
   const canMarkReviewed = readSession()?.user.role !== "viewer";
   const myId = readSession()?.user.id ?? null;
@@ -455,7 +455,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
   const [reviewTarget, setReviewTarget] = useState<FolderSummary | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   // Marking: what the chart's review still lacks (null while it loads), warned about
-  // before the mark is saved (2026-10-29, user).
+  // before the mark is saved.
   const [reviewMissing, setReviewMissing] = useState<string[] | null>(null);
   useEffect(() => {
     setReviewMissing(null);
@@ -473,9 +473,9 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
   // The in-app "are you sure" for an admin's Delete, and the note after it.
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; pages: number } | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  // Chart confidence per row (2026-11-19, user), loaded for the rows on screen.
+  // Chart confidence per row, loaded for the rows on screen.
   const [confidence, setConfidence] = useState<Record<string, FolderConfidence>>({});
-  // Admin Rerun (2026-11-19, user): the chart, the pipeline to run on, reuse OCR.
+  // Admin Rerun: the chart, the pipeline to run on, reuse OCR.
   const [rerunTarget, setRerunTarget] = useState<{ id: string; name: string } | null>(null);
   const [rerunPipelines, setRerunPipelines] = useState<{ label: string; url: string }[]>([]);
   const [rerunPipeline, setRerunPipeline] = useState("");
@@ -586,7 +586,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   // Back to page 1 when a filter, the search or the sort really changes -- not on the first
-  // render (the saved page stands, 2026-11-16, user), and not when React runs effects twice.
+  // render, and not when React runs effects twice.
   const filterKey = JSON.stringify([query, sortKey, sortDir, statusFilter, runFilter, batchFilter, metaFilter, runAfter, pagesRange, confidenceFilter, qaFilter, languageFilter]);
   const lastFilterKey = useRef(filterKey);
   useEffect(() => {
@@ -596,7 +596,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
   }, [filterKey]);
 
   // Only once the list has loaded: while it loads ``total`` is 0, and clamping then sent Back
-  // from a chart to page 1 instead of the page the reader left (2026-11-16, user).
+  // from a chart to page 1 instead of the page the reader left.
   useEffect(() => {
     if (!loading && page > totalPages) setPage(totalPages);
   }, [loading, page, totalPages]);
@@ -615,7 +615,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
       cancelled = true;
     };
   }, [confidenceKey, isAdmin]);
-  // Back from a chart: the scroll position too, once the rows are back (2026-11-16, user).
+  // Back from a chart: the scroll position too, once the rows are back.
   const scrollRef = useScrollRestore("landing", !loading && folders.length > 0);
 
   const rangeStart = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
@@ -1211,7 +1211,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                             REVIEW IN PROGRESS (some pages with ground truth). */}
                         {(() => {
                           const done = folder.ground_truth_pages ?? 0;
-                          // Validation Added and Started are one: Review In Progress (2026-12-16, user).
+                          // Validation Added and Started are one: Review In Progress.
                           const validation = folder.reviewed
                             ? "Review Completed"
                             : done > 0

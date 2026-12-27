@@ -1,4 +1,4 @@
-"""Shared page detectors (Brief 5 section 3, 2026-11-22): a page's note sections, its note start
+"""Shared page detectors: a page's note sections, its note start
 pattern, its section ranks, its lab markers and whether it is a visual page. One module for the
 classifier, the Final step, continuity and sequencing -- no copies.
 

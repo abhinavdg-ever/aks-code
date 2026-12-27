@@ -1,5 +1,4 @@
-"""The stage names and their order, with no stage code (2026-12-27, review: the orchestrator API imported every
-stage module -- OpenCV, Tesseract, NumPy, Pandas -- just to know the names). runner.STAGE_CHAIN pairs each with its
+"""The stage names and their order, with no stage code. runner.STAGE_CHAIN pairs each with its
 function and checks the order matches; the API reads only this module, so its image needs no worker packages."""
 from __future__ import annotations
 
@@ -33,10 +32,9 @@ def resolve_stage(token: str) -> int:
 
     Accepts "blank_junk:2" for an explicit pass and "dos_extract" for pass 1 —
     the same spelling `only` takes, so callers learn one vocabulary, not two.
-    A bare name of a stage the chain runs once names that stage ("blank_junk",
-    one pass stored as pass 2 since 2026-12-06); a pass that does not exist
+    A bare name of a stage the chain runs once names that stage; a pass that does not exist
     ("blank_junk:1") is an error the caller sees immediately.
-    """
+"""
     token = (token or "").strip()
     if not token:
         raise ValueError("empty stage name")
@@ -50,7 +48,7 @@ def resolve_stage(token: str) -> int:
             ) from None
     else:
         name, pass_no = token, 1
-        # 2026-12-06: a bare name of a stage the chain has once (blank_junk, one pass since then)
+        # : a bare name of a stage the chain has once (blank_junk, one pass since then)
         # names that stage, whatever its pass.
         only = [chain_pass for chain_name, chain_pass in STAGES if chain_name == name]
         if len(only) == 1:

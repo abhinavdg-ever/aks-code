@@ -28,16 +28,15 @@ def save_encounter_review(
     """Replace the chart's reviewed encounters with ``rows``, numbered 1.. in page order.
 
     Raises ValueError for a range that does not start at page 1 or later, ends before it
-    starts, or overlaps another range (sharing one page -- the end of one, the start of the next --
-    is allowed, 2026-12-09).
-    """
+    starts, or overlaps another range.
+"""
     chart = _chart_name(folder_id)
     ordered = sorted(rows, key=lambda row: (row.startPage, row.endPage))
     for row in ordered:
         if row.startPage < 1 or row.endPage < row.startPage:
             raise ValueError(f"invalid page range {row.startPage}–{row.endPage}")
     for before, after in zip(ordered, ordered[1:]):
-        # 2026-12-09 (user: "1-2, 2-3"): two encounters may share one page -- a new note starting
+        # : two encounters may share one page -- a new note starting
         # partway down the page the previous one ends on.
         shared = after.startPage == before.endPage and before.startPage < after.startPage
         if after.startPage <= before.endPage and not shared:

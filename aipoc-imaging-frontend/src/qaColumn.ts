@@ -1,7 +1,7 @@
 import { createContext } from "react";
 import { readSession } from "./session";
 
-/** The username that sees the QA Ground Truth columns (2026-11-25, user): History's Yes / No and
+/** The username that sees the QA Ground Truth columns: History's Yes / No and
  * the chart view's values beside Ground Truth. */
 export const QA_COLUMN_USER = "testing-user";
 
@@ -14,8 +14,7 @@ export type QaPage = Record<string, string | null | undefined>;
 export const QaTruthContext = createContext<QaPage | null>(null);
 
 /** Page Details row id -> its qa_ground_truth column. Every other row (Orientation, Quality,
- * Encounter Type, Provider Name ...) is kept under its own id (``qaKey``), 2026-11-25 (user:
- * the QA column has every Ground Truth field). */
+ * Encounter Type, Provider Name...) is kept under its own id (``qaKey``). */
 export const QA_FIELD: Record<string, string> = {
   name: "member_name",
   dob: "member_dob",
@@ -36,7 +35,7 @@ export function qaKey(rowId: string): string {
   return QA_FIELD[rowId] ?? rowId;
 }
 
-/** Accuracy scored on QA ground truth (2026-11-25, user): the testing user's choice, this
+/** Accuracy scored on QA ground truth: the testing user's choice, this
  * browser only. */
 const TRUTH_KEY = "advantmed_accuracy_truth";
 export type AccuracyTruth = "client" | "qa";

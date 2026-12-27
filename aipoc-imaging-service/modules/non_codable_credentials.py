@@ -1,8 +1,7 @@
-"""Credentials that cannot make a page codable (``resources/canon/provider_credentials_reference.json``,
-its ``non_codable`` list -- the one credential canon since 2026-11-28, user).
+"""Credentials that cannot make a page codable.
 
-2026-11-01 (user): a page Final calls Codable whose every provider credential is on the
-list (RN, LPN, MA, PharmD, LCSW-type counsellors ...) is Non-Codable. ``only_non_codable``
+: a page Final calls Codable whose every provider credential is on the
+list (RN, LPN, MA, PharmD, LCSW-type counsellors...) is Non-Codable. ``only_non_codable``
 reads the signature row imaging_final builds: its ``provider_credentials`` and every
 signer's ``credentials``. A page with no credential at all is left as it is.
 """

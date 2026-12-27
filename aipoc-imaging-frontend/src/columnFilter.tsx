@@ -274,13 +274,13 @@ export const META_FILTERS: { key: MetaFilterKey; label: string; title: string }[
   { key: "measure", label: "Measure", title: "Measure" },
   { key: "source", label: "Source Name", title: "Source Name" },
   { key: "retrieval", label: "Retrieval Method", title: "Retrieval Method (RR Method)" },
-  // 2026-11-07 (user): chart_list.tags, set with utilities/tag_chart.py; a chart with any
+  // : chart_list.tags, set with utilities/tag_chart.py; a chart with any
   // picked tag passes.
   { key: "tag", label: "Tag", title: "Tag (utilities/tag_chart.py)" },
-  // 2026-11-15 (user): chart_list.chart_cluster from chart-clustering.
+  // : chart_list.chart_cluster from chart-clustering.
   { key: "cluster", label: "Cluster", title: "Cluster (chart-clustering)" },
-  // 2026-11-05 (user).
-  // Shown as History column filters, not in the toolbar (2026-11-05, user).
+  // .
+  // Shown as History column filters, not in the toolbar.
   { key: "reviewed", label: "Reviewed", title: "Reviewed (marked Reviewed in History)" },
   { key: "truth", label: "Ground Truth", title: "Ground Truth (any saved on the chart)" },
 ];
@@ -346,7 +346,7 @@ export function TopCheckFilter({
   );
 }
 
-/** A chart tag as shown: "_" reads as a space (2026-11-16, user); it is stored and filtered
+/** A chart tag as shown: "_" reads as a space; it is stored and filtered
  * with the "_". */
 export function tagLabel(tag: string): string {
   return tag.replace(/_+/g, " ").replace(/\s+/g, " ").trim() || tag;
@@ -403,7 +403,7 @@ function parseBound(text: string, limit?: number): number | null {
   return limit != null ? Math.min(limit, whole) : whole;
 }
 
-/** Min / Max boxes with Apply and Clear (2026-11-25, user: the Pages and Confidence columns). */
+/** Min / Max boxes with Apply and Clear. */
 export function NumberRangeForm({
   value,
   unit,

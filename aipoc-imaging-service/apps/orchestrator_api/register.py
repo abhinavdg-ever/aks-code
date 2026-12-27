@@ -1,7 +1,6 @@
-"""POST /api/charts/register (2026-12-26, user: "an api where I can give a csv with chart_name and relevant
-details and it just registers it into the db and then I can run like first-run ... where I just give the name").
+"""POST /api/charts/register.
 
-One CSV (or .xlsx) row per chart member:
+One CSV (or.xlsx) row per chart member:
 
 * the chart: ``chart_name`` (or ``recordId``), ``container_name`` (or ``blob_container``), ``input_path`` (the
   Blob folder that holds the chart's folder, e.g. ``Raw_Input/Run1/Batch1/DEID_PNGs``), ``output_path`` (the folder

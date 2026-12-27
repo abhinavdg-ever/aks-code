@@ -1,4 +1,4 @@
-"""A chart's tags (2026-11-07, user): chart_list.tags, a JSON array of strings set with
+"""A chart's tags: chart_list.tags, a JSON array of strings set with
 utilities/tag_chart.py. History and Accuracy offer them as the Tag filter. review-ui only reads
 them.
 """
@@ -31,7 +31,7 @@ def clean_tags(tags: list[str]) -> list[str]:
 
 def chart_tags_map() -> dict[str, list[str]]:
     """chart name -> its tags. Read through to_jsonb, so a database without the column
-    (before schema/migrations/2026-11-07.sql) answers no tags instead of failing. On Cosmos:
+ answers no tags instead of failing. On Cosmos:
     the chart documents' ``tags`` (charts container, id "chart")."""
     return _tag_map(backend.cosmos().chart_tags().items())
 
@@ -46,7 +46,7 @@ def _tag_map(rows) -> dict[str, list[str]]:
 
 
 def chart_languages() -> dict[str, str]:
-    """2026-12-18 (user: "a rounded S logo along with the chart ... an Option for language in the Chart column"):
+    """:
     each chart's chart_list.language (spanish / mixed / english / unknown), lower case; charts with none are left
     out. Read through to_jsonb, so a database without the column answers none. Cosmos chart documents carry no
     language yet: none."""

@@ -206,7 +206,7 @@ def extract_document(document, *, headings: bool = True, signatures: bool = True
     pages = [extract_page_all(page) for page in document.pages]
     propagate_names(pages)
     if signatures:
-        # 2026-12-05 (user): handwritten signatures, read off the page image where the text ends
+        # : handwritten signatures, read off the page image where the text ends
         # (optional detector, models/signature_detr; electronic_signature/handwritten.py).
         from .electronic_signature.handwritten import add_handwritten
 
@@ -269,7 +269,7 @@ def apply_model_selection(result: DocumentResult, log: pd.DataFrame) -> None:
                 hit.selected = chosen == "1"
                 hit.accepted = accepted == "1" or hit.selected
             if field_id == "member_id":
-                # 2026-11-03 (user): two keys that read the same ID stay one ID.
+                # : two keys that read the same ID stay one ID.
                 from .member_id.extract import one_per_value
 
                 one_per_value(hits)

@@ -1,4 +1,4 @@
-"""The same-engine rule, one helper (2026-12-06, user; Imaging Pipeline Overview stage 5).
+"""The same-engine rule, one helper.
 
 Two pages are compared on ONE OCR engine, the first both read, in this order: Doc Intel, Docling,
 Tesseract. Every page-to-page comparison uses it -- blank / junk (a short page against its

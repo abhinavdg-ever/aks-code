@@ -1,6 +1,6 @@
 """The link to model-repo's page_sequencing stage (core-pipeline/modules/sequencing/stage.py).
 
-v9 is the page order (2026-12-16, user: it replaced the older rules + pair model). Its order also goes to
+v9 is the page order. Its order also goes to
 ``staging/sequencing.json`` (page names, positions and confidence; no page text). A missing model file or any
 error leaves the scan order, named in the stage's summary. Only this file knows about model-repo; the rest of
 the package has no link to it.
@@ -21,7 +21,7 @@ METHOD = "v9"
 
 def run_v9(chart_name: str, pages: list[dict[str, Any]], texts: dict[Any, str], verdicts: dict[Any, str],
            final_rows: dict[Any, dict[str, Any]]) -> tuple[dict[Any, dict[str, Any]], dict[str, Any]]:
-    """Order one chart's Main pages with v9 (2026-12-16, user: "remove the older sequencing and replace with this").
+    """Order one chart's Main pages with v9.
 
     ``pages``: the page_list rows, every page. ``texts``: best_page_text by page id. ``verdicts``: the blank / junk
     flag by page id the stage uses. ``final_rows``: imaging_final rows by page id.

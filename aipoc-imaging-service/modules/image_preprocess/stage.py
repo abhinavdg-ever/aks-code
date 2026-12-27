@@ -1,7 +1,6 @@
-"""Stage: page quality + page kind (handwritten / printed ...) → ocr_quality_results.
+"""Stage: page quality + page kind (handwritten / printed...) → ocr_quality_results.
 
-Runs on the page as the rotation stage left it (``rotation_stage.py``, run first since 2026-12-06:
-the handwritten share reads tall, vertically spread ink, which a sideways page would fake), and
+Runs on the page as the rotation stage left it, and
 keeps that stage's columns and ``quality_detail.rotation`` / rotation confidences.
 
 Uses:
@@ -101,7 +100,7 @@ def _classify_hw(image_path: Path) -> tuple[str, float | None, str, dict[str, An
         return hw_label, conf_out, method_s, tags
     except Exception as exc:
         logger.warning("HW classify fallback for %s: %s", image_path, exc)
-        # Nothing judged the page: a stand-in default, flagged (2026-11-14: confidence.backup).
+        # Nothing judged the page: a stand-in default, flagged.
         from modules import confidence as conf
 
         return "printed", conf.backup(), "fallback", {"document_type": "printed"}
@@ -160,7 +159,7 @@ def _apply_quality_postprocess(
         document_type=document_type,
     )
     detail = dict(quality.get("quality_detail") or {})
-    # 2026-12-06 (user): the analyzer's own score, kept; a grade flip caps the shown score.
+    # : the analyzer's own score, kept; a grade flip caps the shown score.
     detail["raw_quality_score"] = quality.get("quality_score")
     if tag and tag != quality.get("quality_tag"):
         from modules.image_preprocess.quality_label_postprocess import score_in_band
@@ -217,7 +216,7 @@ def _measure(args: tuple[dict[str, Any], str, dict[str, Any]]) -> dict[str, Any]
         quality = _apply_quality_postprocess(
             _measure_quality(scored_path), tags.get("document_type")
         )
-        # The measured values' confidences (2026-10-26, user), in quality_detail: the turn and
+        # The measured values' confidences, in quality_detail: the turn and
         # flip (one decision) and the tilt (the rotation stage's, kept), visibility (the page-tag
         # model's probability) and the handwritten area (as sure as the page tag it comes with).
         quality["quality_detail"] = {

@@ -113,7 +113,7 @@ def change_user_role(
     settings: Settings = Depends(get_settings),
     user: SignedInUser | None = Depends(current_user),
 ) -> dict:
-    """Admins only: a new role for an existing user (2026-11-29). 404 when there is none."""
+    """Admins only: a new role for an existing user. 404 when there is none."""
     admin = _admin_with_db(user, settings)
     changed = _user_call(
         user_admin.set_role, 
@@ -123,7 +123,7 @@ def change_user_role(
     return changed
 
 
-# -- archived chart tags (2026-12-16, user: "within users can the admin get option to archive ... hide certain tags")
+# -- archived chart tags
 
 
 class TagArchive(BaseModel):

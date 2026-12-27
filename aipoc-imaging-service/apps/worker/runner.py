@@ -26,8 +26,8 @@ from common.db import connect, create_job, get_chart, set_chart_status, update_j
 from common.db.chart_status import refresh_chart_status
 from apps.worker.stages._support import stage_label
 # Each stage runner lives next to its engine in module/<module>/.
-# OpenCV's own thread pool off process-wide before any stage runs (heap corruption on
-# the VM with page threads in OpenCV at once; 2026-11-01).
+# OpenCV's own thread pool off process-wide before any stage runs.
+# the VM with page threads in OpenCV at once).
 import modules.image_preprocess._cv2  # noqa: E402,F401
 from modules.blank_junk import stage as blank_junk_classify
 from modules.dos import stage as dos_extract
@@ -57,7 +57,7 @@ StageFn = Callable[..., Any]
 # (stage_name, pass_no, callable). Order matches pipeline_stage.seq; that table
 # is the source of truth for progress reporting, this list for execution.
 STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
-    # The 14-stage flow (2026-12-06, Overview step 10): 1-2 rotation + quality, 3 OCR (Tesseract +
+    # The 14-stage flow: 1-2 rotation + quality, 3 OCR (Tesseract +
     # Docling), 4 Azure + readability + section headers, 6 blank / junk (one pass), 7 key / value
     # (kv_extract, member extraction, DOS), 8 page type + encounter model, 9 LLM, 10 continuity
     # (duplicates, Progress Note sections, encounter type; the encounter_type stage is retired),
@@ -67,13 +67,13 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     # Rotation runs FIRST so every OCR pass reads an upright page. It needs no
     # OCR output of its own — it works from pixels — and a 90-degree page OCRs
     # badly in all three engines, so measuring before correcting was costing
-    # accuracy on every rotated scan. Its own stage since 2026-12-06 (with the
+    # accuracy on every rotated scan. Its own stage (with the
     # rotation LLM for R1 pages); the quality stage then reads the upright page.
     ("rotation", 1, rotation_stage.run),
     ("ocr_quality", 1, quality_rotation_hw.run),
     ("ocr_prelim", 1, ocr_prelim_tesseract.run),
-    # 2026-12-06 (user; Overview stage 3): one OCR step -- Docling right after Tesseract, no
-    # blank / junk pass between them (blank / junk is one pass on the final text since 2026-12-06).
+    # : one OCR step -- Docling right after Tesseract, no
+    # blank / junk pass between them.
     ("ocr_final1", 1, ocr_final1_docling.run),
     ("ocr_final2", 1, ocr_final2_azure.run),
     ("section_headers", 1, section_headers.run),
@@ -84,27 +84,27 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     # and non-encounter pages. Neither reads the other's output otherwise.
     ("page_subtype", 1, page_subtype.run),
     ("dos_extract", 1, dos_extract.run),
-    # 2026-12-12 (user; overhaul doc stage 5): the low-confidence page types go to the LLM before
+    # : the low-confidence page types go to the LLM before
     # continuity, which reads page types (replaces the one LLM stage, llm_assist). Rotation,
     # readability and blank / junk ask their own LLM inside their stages; member, DOS and signature
     # questions wait in the page's cart for llm_final.
     ("llm_page_type", 1, llm_page_type.run),
-    # 2026-12-19 (user: "sequencing before continuity as it may be impacted"): the suggested page order, on the
+    # : the suggested page order, on the
     # Extracted values; continuity then reads the pages in that order.
     ("page_sequencing", 1, page_sequencing.run),
     # After page type, DOS and LLM assist: it reads them and carries them across a document.
     ("continuity", 1, continuity.run),
-    # 2026-12-12 (user; overhaul doc 6a): duplicates after continuity, in their own stage; a
+    # : duplicates after continuity, in their own stage; a
     # duplicate joins its original's document.
     ("duplicates", 1, dup_stage.run),
-    # Reads every stage above and writes each field's Final value (no LLM answer, 2026-12-12).
+    # Reads every stage above and writes each field's Final value.
     ("imaging_final", 1, imaging_final.run),
-    # 2026-12-12 (user; overhaul doc stages 8-9): Final (LLM) -- one call per page in doubt (the held
+    # : Final (LLM) -- one call per page in doubt (the held
     # cart and the final checks), then one text call per chart for page types that break their encounter.
     ("llm_final", 1, llm_final.run),
     ("llm_encounter", 1, llm_encounter.run),
-    # 2026-12-12 (user: "Chart member decision ... should run on final_llm values"): last, on Final (LLM).
-    # Page sequencing moved before continuity (2026-12-19, user).
+    # : last, on Final (LLM).
+    # Page sequencing moved before continuity.
     ("member_decision", 1, member_decision.run),
 ]
 
@@ -115,7 +115,7 @@ if [(name, pass_no) for name, pass_no, _ in STAGE_CHAIN] != STAGES:
 
 
 def done_message(progress: dict[str, Any], chain: list[Any], index: int) -> str:
-    """The line after a stage (2026-12-08, user: "Not able to understand a log"): the stage the
+    """The line after a stage: the stage the
     chain runs next, and -- when one is behind -- the first stage of this run, up to the one just
     done, that still has pages not finished. (It used to print ``next=<that stage>``, which read
     as if the chain went back.)"""
@@ -257,13 +257,13 @@ def run_pipeline_for_chart(
             conn, chart_id=chart_id, stage_name="pipeline_full", status="running"
         )
         update_job(conn, job_id, started=True)
-        # 2026-11-21 (user): processing from the run's start -- the stage rows an earlier run left
+        # : processing from the run's start -- the stage rows an earlier run left
         # read "completed" until the first stage of this run finished.
         first = next(((n, pno) for n, pno, _fn in STAGE_CHAIN if not only or n in only or f"{n}:{pno}" in only),
                      STAGE_CHAIN[0][:2])
         progress = refresh_chart_status(conn, chart_id, running=first)
 
-    # 2026-12-20 (user: "I want staging also to be cleared ... on rerun"; "just pages and ocr survive?"): a run of the
+    # : a run of the
     # whole chain keeps only the chart's pages/ and ocr/ folders; staging/, imaging/, corrected-pages/, debug/ and
     # anything else an earlier run wrote are deleted, so nothing old is read or shown again (the rotation stage
     # writes corrected pages before any OCR is reused). A run of chosen stages (``only``) keeps everything: those
@@ -356,8 +356,8 @@ def run_pipeline_for_chart(
         from modules.ocr.reuse import apply_skip_ocr, should_skip_ocr_stages
 
         skip_requested = (SKIP_OCR if skip_ocr is None else bool(skip_ocr)) and not force
-        # 2026-12-10 (user: "rerun makes the status in progress and doesn't complete it"): an `only`
-        # run with no OCR-side stage in it (the rerun API: kv_extract .. imaging_final) leaves quality
+        # : an `only`
+        # run with no OCR-side stage in it (the rerun API: kv_extract.. imaging_final) leaves quality
         # and OCR alone. It used to re-measure quality anyway, gate-delta reopened OCR pages, the OCR
         # stages were filtered out, and their pending rows held the chart "processing" for good.
         # Its own stages still reprocess every page, as under skip_ocr.
@@ -431,13 +431,13 @@ def run_pipeline_for_chart(
                 results["skipped_stages"].append(key)
                 continue
 
-            # 2026-12-20 (user: "do we no longer delete the older files and write again? ... using the older values
-            # still"): the stage's LLM checks, answers and usage from an earlier run are cleared before it runs, so
+            # : the stage's LLM checks, answers and usage from an earlier run are cleared before it runs, so
+            # what it does not ask this time (or no longer asks at all, like continuity) cannot linger.
             # what it does not ask this time (or no longer asks at all, like continuity) cannot linger.
             _clear_llm_records(chart["chart_name"], name)
             label = stage_label(name, pass_no)
             stage_token = set_current_stage(label)
-            # 2026-12-26 (user: "the status on the UI should show accurate"): the chart shows the stage that is
+            # : the chart shows the stage that is
             # running -- it used to be written only after a stage ended, so the UI showed the stage before.
             try:
                 with connect() as conn:
@@ -522,7 +522,7 @@ def run_pipeline_for_chart(
                     refresh_final1 = name == "ocr_final1" and bool(
                         results.get("final1_refresh")
                     )
-                    # 2026-11-06 (user): pages an earlier run skipped for Azure (high quality,
+                    # : pages an earlier run skipped for Azure (high quality,
                     # pass-1 junk) that the rules now send there get their Final OCR 2.
                     refresh_final2 = False
                     if name == "ocr_final2" and skip_ocr_active:
@@ -552,7 +552,7 @@ def run_pipeline_for_chart(
                         }
                         logger.info("skipped — skip_ocr (%s)", reason)
                         if name == "ocr_final2":
-                            # 2026-12-12 (user: "rerun is not running all LLM"): the OCR is reused, but
+                            # : the OCR is reused, but
                             # the routing, the readability rule and the readability LLM are redone (no
                             # Azure call) -- the quality refresh above cleared them.
                             from common.db import list_pages
@@ -584,11 +584,11 @@ def run_pipeline_for_chart(
                 results["progress"] = progress
                 logger.info("%s", done_message(progress, chain, index))
             except Exception as exc:  # noqa: BLE001 -- one stage must not sink the chart
-                # 2026-11-21 (user): a stage that raises (a one-page chart whose only page is junk
+                # : a stage that raises (a one-page chart whose only page is junk
                 # left a later stage nothing to read) no longer stops the chain: the error is
                 # recorded, the later stages run (codability, final values), and the chart ends
                 # needs_review rather than failed.
-                # 2026-12-20 (VM log "failed ...: 0"): the exception's type and the traceback at ERROR level -- a bare
+                # The exception's type and the traceback at ERROR level -- a bare
                 # KeyError printed only "0".
                 logger.error("stage %s failed for chart %s: %s: %s -- continuing with the next stage\n%s",
                              key, chart["chart_name"], type(exc).__name__, exc, traceback.format_exc())
@@ -650,7 +650,7 @@ def run_pipeline_for_chart(
                          status="failed", only=only, through=through, error=str(exc))
         raise
     finally:
-        # 2026-12-26: the chart's cached documents, garbage and freed heap go back now (common/memory_release.py).
+        # : the chart's cached documents, garbage and freed heap go back now (common/memory_release.py).
         from common import memory_release
 
         memory_release.after_chart(str(chart.get("chart_name") or ""), chart.get("page_count"))

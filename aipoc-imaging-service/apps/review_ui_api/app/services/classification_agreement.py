@@ -1,14 +1,13 @@
-"""The page classifier's model / keyword agreement tier, for the Confidence Analysis (2026-11-24,
-user), read on the chosen type's FAMILY since 2026-11-25 (core-pipeline page_classify/agreement.py):
+"""The page classifier's model / keyword agreement tier, for the Confidence Analysis, read on the chosen type's FAMILY (core-pipeline page_classify/agreement.py):
 each approach's families ranked by their best path.
 
-  A  the model's #1 family and the keywords' #1 family are the chosen type's
-  B  the model's #1 family is it, the keywords rank it 2nd or 3rd
-  C  the model's #1 family is it, the keywords rank it lower or not at all
-  D  the model ranks it 2nd or 3rd; no model: the keywords' #1 family is it
-  E  the model ranks it lower or not at all, or neither ranks it
+  A the model's #1 family and the keywords' #1 family are the chosen type's
+  B the model's #1 family is it, the keywords rank it 2nd or 3rd
+  C the model's #1 family is it, the keywords rank it lower or not at all
+  D the model ranks it 2nd or 3rd; no model: the keywords' #1 family is it
+  E the model ranks it lower or not at all, or neither ranks it
 
-Worked out from the stored rankings, so charts classified before 2026-11-25 (leaf tiers stored)
+Worked out from the stored rankings, so charts classified (leaf tiers stored)
 read the same rule; the stored tier only when the rankings are missing.
 """
 from __future__ import annotations

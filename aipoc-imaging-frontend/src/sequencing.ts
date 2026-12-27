@@ -1,5 +1,5 @@
 /** Page sequencing, shared by the chart's Page Sequencing table (ImagingPanel) and the Confidence Analysis'
- * Page Sequencing tab (2026-12-14, user): the two series (Main 1, 2, 3 …; blank / junk J1, J2 …), the
+ * Page Sequencing tab: the two series (Main 1, 2, 3 …; blank / junk J1, J2 …), the
  * ground truth as compared, the breaks, and a chart's sequencing tally. */
 import type { ImagingPageResult } from "./api";
 import { isCompleteDuplicate } from "./duplicateLabel";
@@ -12,10 +12,10 @@ function yesNo(value: string | null | undefined): "yes" | "no" | null {
 }
 
 /** Blank / junk — downstream member/DOS/encounter metrics were skipped. A duplicate is
- * not: it shows its original's values (withDuplicateValues, 2026-10-26, user). */
+ * not: it shows its original's values. */
 export function isBlankJunkPage(page: ImagingPageResult): boolean {
   if (page.isDuplicate === true) return false;
-  // 2026-12-02 (user): a Junk / Invoice page is read as any other page (member, DOS ...).
+  // : a Junk / Invoice page is read as any other page (member, DOS...).
   if (/^\s*invoice\b/i.test(page.finalPageType || page.pageType || "")) return false;
   const bj = (page.blankOrJunk || "").trim().toLowerCase();
   if (bj.startsWith("yes")) return true;
@@ -45,8 +45,7 @@ export function gtDuplicateYes(value: string | null | undefined): boolean {
   return folded === "1" || folded === "y" || folded === "true" || folded.startsWith("yes");
 }
 
-/** A Blank page (not junk, not a duplicate): the only page the extraction stages skip (2026-12-19, user:
- * "Dont skip anything except for Blank"), so the only one shown Skipped. */
+/** A Blank page (not junk, not a duplicate): the only page the extraction stages skip, so the only one shown Skipped. */
 export function isSkippedBlankPage(page: ImagingPageResult): boolean {
   if (page.isDuplicate === true) return false;
   const bj = (page.blankOrJunk || "").trim().toLowerCase();
@@ -57,14 +56,13 @@ export function isSkippedBlankPage(page: ImagingPageResult): boolean {
 /** Two series: Main pages 1, 2, 3 …; blank / junk pages J1, J2, J3 …. */
 export const SEQUENCE_VALUE = /^J?[1-9]\d*$/;
 
-/** A page in the J series: blank, junk, or a complete duplicate (≥ 98%; 2026-10-25,
- * user: duplicates are junk for sequencing too). */
+/** A page in the J series: blank, junk, or a complete duplicate. */
 export function isJunkSequencePage(page: ImagingPageResult): boolean {
   return isBlankJunkPage(page) || isCompleteDuplicate(page.isDuplicate, page.pageTypeConfidence);
 }
 
 /** Why the ground truth puts a page in the J series whatever number it carries: the Page Details
- * answer that says so ("Duplicate = Yes"), or null. 2026-12-22 (user): the Sequencing editor names it,
+ * answer that says so ("Duplicate = Yes"), or null.: the Sequencing editor names it,
  * since a Main number typed for such a page still shows as J. */
 export function gtJunkFlag(page: ImagingPageResult): string | null {
   const gt = page.groundTruth;
@@ -77,8 +75,7 @@ export function gtJunkFlag(page: ImagingPageResult): string | null {
 
 /** The chart's ground truth is already in J / Main form: some page carries a J value. A reviewer's
  * own sequence then stands as saved and the Page Details flags do not move pages into the J series;
- * only the client's plain 1..N sheet is read through the flags. 2026-12-22 (user: J1-J4, 1-4 typed on
- * a chart whose pages 5 and 6 say Duplicate = Yes would not stick). */
+ * only the client's plain 1..N sheet is read through the flags.. */
 export function inJMainForm(values: (string | null | undefined)[]): boolean {
   return values.some((value) => /^J[1-9]\d*$/.test(normalizeSequence(value)));
 }
@@ -90,7 +87,7 @@ export function inJMainForm(values: (string | null | undefined)[]): boolean {
 export function groundTruthSequences(pages: ImagingPageResult[]): Map<number, string> {
   const out = new Map<number, string>();
   // [rank, number, page]: rank 0 for a page whose own value is its place in the series, 1 for a page a Page
-  // Details flag holds in the J series though it carries a Main number. 2026-12-22 (user): the two numberings
+  // Details flag holds in the J series though it carries a Main number.: the two numberings
   // never interleave -- "1" sorted beside "J1" scrambled the J series (J1, J2 … then the held pages, in order).
   const main: [number, number, number][] = [];
   const junk: [number, number, number][] = [];
@@ -103,7 +100,7 @@ export function groundTruthSequences(pages: ImagingPageResult[]): Map<number, st
       out.set(page.pageNumber, value);
       continue;
     }
-    // 2026-12-19 (user: "Duplicate Pages - Skipped out of Page Sequence - Do that in Ground Truth also"): a page the
+    // : a page the
     // ground truth calls a Duplicate (Yes, not Partial) is in the J series, as the Algo.'s duplicates are.
     const isJunk = Boolean(j) || (!explicit && gtJunkFlag(page) != null);
     if (isJunk) junk.push([j ? 0 : 1, n, page.pageNumber]);
@@ -159,8 +156,7 @@ export function emptySequencing(): SequencingTally {
 
 /** Each page with a ground-truth sequence: is it J in the ground truth / the Algo., and does it match (a Main page:
  * the same number, null when the Algo. has none; a J page: J in the Algo. too). The chart table's rules
- * (chartSequencing), page by page, for the Confidence Analysis (2026-12-19, user: "sequencing accuracy by
- * confidence"). */
+ * (chartSequencing), page by page, for the Confidence Analysis. */
 export function pageSequenceMarks(pages: ImagingPageResult[]): Map<number, { gtJunk: boolean; algoJunk: boolean; match: boolean | null }> {
   const out = new Map<number, { gtJunk: boolean; algoJunk: boolean; match: boolean | null }>();
   const truth = groundTruthSequences(pages);

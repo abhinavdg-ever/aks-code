@@ -1,5 +1,4 @@
-"""Main / Additional by the main sign: the note-end model (2026-12-07, user: "I also need the model for
-deciding Main and Additional basis the main sign. Both rule based and ML").
+"""Main / Additional by the main sign: the note-end model.
 
 ``pn_sections`` finds a Progress Note's note-end page (the page the provider signs the note on) by
 rules; every page after it is Additional. This module adds a LightGBM model that scores each page of
@@ -9,8 +8,8 @@ scores, and the trained ``settings.json`` says which wins (``policy``):
 
 * ``rules_tier1_else_model`` -- the rules' pick when it is a tier-1 reason (a provider signature at
   the end of the text with Assessment / Plan seen), otherwise the model's best page;
-* ``model``                  -- the model's best page;
-* ``rules``                  -- the rules alone (a policy, or no model on disk).
+* ``model`` -- the model's best page;
+* ``rules`` -- the rules alone (a policy, or no model on disk).
 
 The features come from the page text and page type only (``features``), so training
 (``note_end_data``) and the pipeline read a page the same way. Never logs page text.

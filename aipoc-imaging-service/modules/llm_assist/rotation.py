@@ -1,4 +1,4 @@
-"""The rotation LLM, asked inside the rotation stage (2026-12-12, user; overhaul doc, stage 1).
+"""The rotation LLM, asked inside the rotation stage.
 
 Tesseract OSD and OpenCV each suggest a turn for every page. When EITHER suggests 90, 180 or 270
 degrees, the page image and both suggestions go to the LLM (scenario ``rot.turn``, call group 1),
@@ -12,7 +12,7 @@ algorithm's confidence is the rotation stage's own turn confidence (OSD's, backe
 
 Switch: LLM_ROTATION (under LLM_ENABLED). The call's tokens go to run_usage / page_usage.
 
-2026-12-19 (user; LLM design stage 4): asked as scenario ``rot.turn`` (resources/canon/llm_scenarios.json, call group
+: asked as scenario ``rot.turn`` (resources/canon/llm_scenarios.json, call group
 1, packs CORE + UPRIGHT; ``modules/llm_assist/batch.py``: prompt version, strict answer, answer cache). Value layers
 (user's choice): the LLM's turn still turns the image OCR reads, but Extracted and Final keep the algorithm's turn;
 Final (LLM) takes the LLM's (``final_stage.stage_answers``).
@@ -55,7 +55,7 @@ def answer(found: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     None when the turn is not a quarter turn. The confidence is the LLM's own (missing: 0.50)."""
     if not isinstance(found, dict):
         return None
-    # 2026-12-20 (user: "page looks 180 degrees and not 90"): the LLM names the edge the text's top faces (it read
+    # : the LLM names the edge the text's top faces (it read
     # degrees poorly, anchored on the checks' 270); the clockwise turn that brings that edge up is worked out here.
     top = str(found.get("text_top") or "").strip().lower()
     raw = TEXT_TOP.get(top) if top else found.get("degrees", found.get("rotation"))
@@ -95,7 +95,7 @@ def turned_copy(path: Path, turn: int, folder: Path) -> Path:
 
     with Image.open(path) as image:
         out = folder / f"{path.stem}_turned_{turn}.png"
-        # The page as OpenCV reads it (EXIF orientation applied), so the turn is the algorithm's turn (2026-12-23).
+        # The page as OpenCV reads it (EXIF orientation applied), so the turn is the algorithm's turn.
         (ImageOps.exif_transpose(image) or image).rotate(-turn, expand=True).save(out)
     return out
 
@@ -108,7 +108,7 @@ def ask(path: Path, candidates: dict[str, Any], *, chart_id: Optional[int] = Non
 
     if path is None or not Path(path).is_file():
         return {"error": "page image not read"}
-    # 2026-12-22 (user: "llm screwing up"): the LLM tells upright from upside down well but mixes up left and right
+    # : the LLM tells upright from upside down well but mixes up left and right
     # on sideways text. So the page is sent already turned by the algorithm's suggestion (pre_turn): "top" confirms
     # it, "bottom" means the opposite turn, left / right add their quarter turn.
     pre = pre_turn(candidates)

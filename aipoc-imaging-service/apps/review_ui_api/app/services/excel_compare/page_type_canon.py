@@ -1,5 +1,4 @@
-"""Page Type scored with the client-label canon, as the Accuracy View does (groundTruth.ts
-pageTypeMark; 2026-11-16, user: Manual Review uses the same rules).
+"""Page Type scored with the client-label canon, as the Accuracy View does.
 
 The ground truth's Page Type is a client label ("Echo Report", "Memo", "progressNotes");
 the algo's is our path, Page Type + Page Subtype ("Lab Report" + "Diagnostic Study
@@ -41,7 +40,7 @@ def _edit_distance(a: str, b: str) -> int:
 
 @lru_cache(maxsize=4096)
 def canon_key(key: str) -> Optional[str]:
-    """2026-12-20 (user: "spelling mistakes like referrel and all can match?"): the canon key for a GT label key --
+    """: the canon key for a GT label key --
     itself, else the one closest canon label within 1 letter (2 for 9+ letters; none under 5 letters, none on a
     tie). groundTruth.ts canonEntry does the same."""
     canon = _canon()
@@ -77,7 +76,7 @@ def our_path(page_type: str, page_subtype: str) -> list[str]:
         # The pipeline's Invoice page is our Administrative > Billing & Invoices.
         return ["administrative", "billinginvoices"]
     if accept_key(family) == "signaturepage":
-        # The pipeline's Signature Page / Signature Log (2026-11-28, user) is our Progress Note >
+        # The pipeline's Signature Page / Signature Log is our Progress Note >
         # Signature: a GT "Signature page" label on it is a full match.
         return ["progressnote", "signature"]
     _, l2 = _taxonomy()
@@ -140,9 +139,9 @@ def verdict(label: str, page_type: str, page_subtype: str) -> Optional[str]:
     return max(marks, key=_RANK.get) if marks else None
 
 
-# 2026-12-13 (user: "if the Page Type matches with speciality then make it a partial match.. Opthamology
-# Note with Speciality Opthal"): a label naming the page's specialty ("Ophthalmology Note" on an
+# : a label naming the page's specialty ("Ophthalmology Note" on an
 # Ophthalmology page) is at least a Partial. The label's note words are dropped; the rest is compared
+# with the specialty spelling-tolerantly (h's dropped, edit distance at most 20% of the longer).
 # with the specialty spelling-tolerantly (h's dropped, edit distance at most 20% of the longer).
 _NOTE_WORDS = {"note", "notes", "visit", "consult", "consultation", "report", "reports", "data", "record",
                "records", "progress", "office", "clinic", "follow", "up", "evaluation", "exam"}

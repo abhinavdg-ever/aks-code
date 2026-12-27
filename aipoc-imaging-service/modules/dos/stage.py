@@ -69,7 +69,7 @@ DOS_COLS = [
 
 def invoice_dates(hits: list[dict[str, Any]], kv_dates: dict[str, list[dict[str, Any]]],
                   invoice_names: set[str]) -> list[dict[str, Any]]:
-    """2026-12-03 (user): on a page tagged Invoice, the date Key/Value Extract accepted and selected
+    """: on a page tagged Invoice, the date Key/Value Extract accepted and selected
     is the page's DOS at any model score (the first such row; a range keeps its end). Its
     confidence is the row's own (rule score x model score, never below the floor). A page with no
     selected date keeps what the rules found."""
@@ -111,7 +111,7 @@ def page_texts(text: str) -> dict[str, str]:
 
 
 def note_start_dates(hits: list[dict[str, Any]], texts: dict[str, str]) -> list[dict[str, Any]]:
-    """2026-12-09 (user: "Its a new encounter"): a page on which a new note starts partway down
+    """: a page on which a new note starts partway down
     (modules/continuity/note_start.py) takes the new note's date -- the "Encounter Date" under its
     banner -- whatever else the page's rules picked; the old pick's LLM flags go with it."""
     from modules.continuity import note_start
@@ -148,7 +148,7 @@ def _combined_text(
     handwritten / uncertain / mixed / low-quality pages.
     """
     prelim = get_ocr_texts(conn, chart_id, "tesseract")
-    # 2026-12-26 (memory): the text only, not every page's whole OCR JSON.
+    # The text only, not every page's whole OCR JSON.
     final1 = get_ocr_contents(conn, chart_id, "docling")
     final2 = get_ocr_contents(conn, chart_id, "azuredocintel")
     quality = get_quality_map(conn, chart_id)
@@ -225,7 +225,7 @@ def _kv_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "confidence": row.get("model_score") if row.get("model_score") is not None else row.get("score"),
                 "model_scored": row.get("model_score") is not None,
                 "rule_score": row.get("score"),
-                # What a chosen KV date stores (2026-12-04, user): the model's score alone, at
+                # What a chosen KV date stores: the model's score alone, at
                 # least the floor (0.30); a rules-only row (no model score) keeps the rules' 0.60.
                 "kv_confidence": conf.at_least_floor(float(row["model_score"]))
                 if row.get("model_score") not in (None, "") else row_confidence(row),
@@ -240,13 +240,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
             bj = get_blank_junk_flags(conn, chart_id, final_only=True)
-            # 2026-12-02 (user): a Junk / Invoice page is read as any other page (its DOS too).
+            # : a Junk / Invoice page is read as any other page (its DOS too).
             from common.db import get_blank_junk_final
 
             invoices = {pid for pid, row in get_blank_junk_final(conn, chart_id).items()
                         if row.get("blank_junk_flag") == "junk" and str(row.get("junk_subtype") or "") == "Invoice"
                         } if "junk" in bj.values() else set()
-            # 2026-12-19 (user: "Dont skip anything except for Blank"): junk pages are read too.
+            # : junk pages are read too.
             drop = [
                 pid for pid in ctx.todo
                 if bj.get(pid, "not_blank_junk") in EXTRACT_SKIP and pid not in invoices
@@ -255,7 +255,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             eligible = set(ctx.todo)
             text = _combined_text(conn, chart_id, ctx.pages, eligible)
             classification = get_page_classification_map(conn, chart_id)
-            # 2026-12-03 (user): a page blank / junk kept as Main because it is an invoice (page type
+            # : a page blank / junk kept as Main because it is an invoice (page type
             # Invoice) is an Invoice page too.
             invoices |= {pid for pid, kind in classification.items()
                          if (kind or {}).get("decided_by") == INVOICE_DECIDED_BY
@@ -272,7 +272,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         from modules.extraction.util.dates import canonical_date, is_iso_date
         # Every key/value date the rules accepted; dos_logic picks by the page's priority.
         kv_dates: dict[str, list[dict[str, Any]]] = {}
-        # 2026-11-01 (user): every electronic signature's date, in page order (the last is the
+        # : every electronic signature's date, in page order (the last is the
         # main doctor's): the DOS when the page has none, or a weak one.
         signature_dates: dict[str, list[str]] = {}
         for page in ctx.pages:
@@ -295,7 +295,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         )
 
         by_name = {p["page_name"]: p for p in ctx.pages}
-        # 2026-12-03 (user): a page tagged Invoice takes Key/Value Extract's selected date,
+        # : a page tagged Invoice takes Key/Value Extract's selected date,
         # whatever the model scored it.
         invoice_names = {p["page_name"] for p in ctx.pages if p["id"] in invoices}
         hits = invoice_dates(hits, kv_dates, invoice_names)
@@ -369,7 +369,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 )
                 mark_completed(conn, ctx, page_id)
 
-        # 2026-12-09 (user): D6 -- a Progress Note page whose DOS differs from both neighbouring
+        # : D6 -- a Progress Note page whose DOS differs from both neighbouring
         # Progress Notes' (blank / junk pages are nobody's neighbour).
         from modules.dos.dos_logic import neighbour_flags
 
@@ -378,7 +378,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         page_dos = {r["page_name"]: r["dos_from_iso"] or None for r in csv_rows}
         page_conf = {r["page_name"]: r["confidence"] for r in csv_rows}
         # A page on which a new note starts takes that note's date (note_start_dates): it differs
-        # from its neighbours on purpose -- no D6 (2026-12-09, user).
+        # from its neighbours on purpose -- no D6.
         starts = {r["page_name"] for r in csv_rows if r.get("match_type") == "note_start"}
         for name, d6 in neighbour_flags(order, page_dos, families, page_conf).items():
             if name in starts:
@@ -386,7 +386,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             page_id = by_name[name]["id"]
             flagged.setdefault(page_id, []).append(d6)
 
-        # 2026-12-06 (user): D1-D6, the very bad, unsure picks, for the LLM stage.
+        # : D1-D6, the very bad, unsure picks, for the LLM stage.
         from common import llm_flags
 
         llm_flags.record(ctx.chart_name, "dos", flagged, {p["id"]: p.get("page_number") for p in ctx.pages})

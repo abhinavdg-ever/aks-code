@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[3]  # review-ui app root
 
-# One mode since 2026-11-07 (user): review-ui reads the database and Azure Blob only. Local
+# One mode: review-ui reads the database and Azure Blob only. Local
 # Mode (reading the pipeline's chart folders on disk) is gone; DATA_MODE is ignored.
 DataMode = Literal["production"]
 
@@ -26,15 +26,15 @@ class Settings(BaseSettings):
     # Azure Cosmos DB for NoSQL (DB_BACKEND=cosmos): the database core-pipeline writes.
     cosmos_endpoint: str = ""
     cosmos_key: str = ""
-    # key (default) | managed_identity (2026-11-11) | service_principal | entra (2026-11-14,
-    # user): see app/store/cosmos/credential.py. COSMOS_CLIENT_ID / COSMOS_TENANT_ID /
+    # key (default) | managed_identity | service_principal | entra: see app/store/cosmos/credential.py. COSMOS_CLIENT_ID / COSMOS_TENANT_ID /
+    # COSMOS_CLIENT_SECRET, each else its AZURE_* setting.
     # COSMOS_CLIENT_SECRET, each else its AZURE_* setting.
     cosmos_auth: str = "key"
     cosmos_client_id: str = ""
     cosmos_tenant_id: str = ""
     cosmos_client_secret: str = ""
     cosmos_database: str = "imaging"
-    # No longer set (2026-11-07): kept so internal helpers that take a folder still construct.
+    # No longer set: kept so internal helpers that take a folder still construct.
     # Nothing reads the pipeline's chart folders any more.
     data_root: str = "./data/folders"
     metadata_root: str = "./data/metadata"
@@ -123,7 +123,7 @@ class Settings(BaseSettings):
 
     @property
     def is_production_mode(self) -> bool:
-        """Always True: the database is the only source (2026-11-07)."""
+        """Always True: the database is the only source."""
         return True
 
     @property

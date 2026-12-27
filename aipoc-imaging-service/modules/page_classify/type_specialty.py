@@ -1,4 +1,4 @@
-"""A page type's fixed specialty (2026-12-13, user: "We can hardcode for some subtypes"): a Corneal
+"""A page type's fixed specialty: a Corneal
 Topography page is Ophthalmology, an Echocardiogram Report Cardiology, whatever the letterhead, the words
 or the encounter say. The map is ``type_specialty`` in resources/canon/specialty_canon.json."""
 from __future__ import annotations

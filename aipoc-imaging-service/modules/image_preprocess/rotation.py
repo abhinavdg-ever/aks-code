@@ -919,9 +919,9 @@ def tilt_that_reads(
     """Tilt to keep for a page already turned and flipped as decided.
 
     Zero needs no read. A tilt over ``max_tilt`` is recorded as measured and straightened by
-    ``max_tilt`` only (2026-12-06, user: capped, not skipped), so the capped straightening is
+    ``max_tilt`` only, so the capped straightening is
     the one checked by reading.
-    """
+"""
     if tilt == 0:
         return float(tilt)
     tilted = read_page(small, rotation_deg, mirrored=mirrored, tilt=capped_tilt(tilt, max_tilt))
@@ -1399,7 +1399,7 @@ def correct_image(
         out = flip_horizontal(out)
 
     if apply_tilt and tilt:
-        # 2026-12-06 (user): a tilt over the limit is straightened by the limit, not skipped.
+        # : a tilt over the limit is straightened by the limit, not skipped.
         out = rotate_fine(out, capped_tilt(tilt, max_tilt_abs), expand=expand)
     return out
 

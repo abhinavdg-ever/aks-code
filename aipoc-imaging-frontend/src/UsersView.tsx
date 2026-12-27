@@ -330,7 +330,7 @@ export default function UsersView({ onBack }: Props) {
   );
 }
 
-/** 2026-12-16 (user: "within users can the admin get option to archive. wherein he/she can hide certain tags"):
+/**:
  * every chart tag; an archived one hides its charts (chart list, Accuracy, Playground) for everyone. Admins see
  * them again with Archived: Show in the profile menu. */
 function ArchivedTags() {

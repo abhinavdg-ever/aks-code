@@ -1,11 +1,11 @@
 """Handwritten signatures on the page image, and the signer printed next to them.
 
-Ported 2026-12-05 (user) from the standalone Extraction tool (Electronic_Signature/handwritten.py);
+Ported 2026-12-05 from the standalone Extraction tool (Electronic_Signature/handwritten.py);
 imports and model paths adapted (util.config: Signature_Model_Path = models/signature_detr,
 Reread_OCR_Models = models/rapidocr). Detector: tech4humans/conditional-detr-50-signature-detector.
 
 A signed page often has no 'Signed by' phrase: the provider signs by hand and the name (and the
-date) is printed just below the signature or on its right ('[signature]  Daina I Antonsanti
+date) is printed just below the signature or on its right ('[signature] Daina I Antonsanti
 Colon, MD', 'Signed [signature] Rajinder Grover on 6/13/2025 at 11:12 AM'). A small object
 detector (config.Signature_Model_Path, tech4humans/conditional-detr-50-signature-detector) looks
 for signatures only where the text ends (text_end): the last TEXT_END_FRAC of the text's height
@@ -16,7 +16,7 @@ signer and the date, read with the e-signature name rules (electronic_signature/
     are not text. The page OCR often stops just above a signature (it reads the ink as a picture
     and skips the printed name with it), so the margin below the last word is generous.
   - Name: printed below the signature first, then right of it, then just above it; the nearest
-    wins and a credential (MD, NP, ...) breaks a tie. A name needs a credential or the person
+    wins and a credential (MD, NP,...) breaks a tie. A name needs a credential or the person
     model's support, and is never the page's patient (Member Name).
   - Second look: when the page OCR has no name around a signature, the small area around it is
     read again (RapidOCR, config.Reread_OCR_Models), and the name is looked for in that reading.

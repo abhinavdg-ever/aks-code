@@ -2,13 +2,13 @@
 
 Documents, all in database ``COSMOS_DATABASE``:
 
-  ground_truth  {id: "page-<n>", chart_name, page_number, source_page_id, source_path,
+  ground_truth {id: "page-<n>", chart_name, page_number, source_page_id, source_path,
                  <label columns>, user_id, created_at, updated_at,
                  entries: [{entry_mode, labels, source_path, user_id, created_at}]}
                 (the shape db-utilities/dbutil/cosmos.py writes; a manual save sets the
                 label columns and appends a manual_entry)
                 {id: "chart", chart_name,
-                 chart_review: {user_id, created_at, updated_at} | null,     (Reviewed mark)
+                 chart_review: {user_id, created_at, updated_at} | null, (Reviewed mark)
                  chart_ground_truth: {member_decision, member_decision_reason, user_id,
                                       created_at, updated_at},
                  encounter_review: [{seq, start_page, end_page, page_type, encounter_type,
@@ -17,17 +17,14 @@ Documents, all in database ``COSMOS_DATABASE``:
                 The chart-level review tables, keyed by chart name, so they
                 survive a chart delete with the page ground truth.
                 {id: "qa-<n>", chart_name, page_number, <qa_ground_truth columns>, labels,
-                 source_file, user_id, created_at, updated_at}  (2026-11-25: QA ground truth,
-                 the qa_ground_truth table; never a "page-" doc, so client ground truth
-                 queries never read it)
-  metrics       {id: "<feature>", period: "confidence_calibration", feature, knots, pages,
-                 user_id, created_at, updated_at}  (2026-11-25: the confidence_calibration
-                 table; the "summary" partition holds the chart summaries)
-  users         {id: "<users.id>", username, name, role, password_hash, is_active,
+                 source_file, user_id, created_at, updated_at}
+  metrics {id: "<feature>", period: "confidence_calibration", feature, knots, pages,
+                 user_id, created_at, updated_at}
+  users {id: "<users.id>", username, name, role, password_hash, is_active,
                  last_login_at, last_login_ip, last_login_user_agent, login_count,
                  created_at, updated_at, logins: [{ip_address, user_agent, created_at}]}
                 pk /id; ``logins`` (the last 50) stands in for the user_login table.
-  charts / pages / runs / manifest  as core-pipeline's CosmosStore writes them.
+  charts / pages / runs / manifest as core-pipeline's CosmosStore writes them.
 
 Each method serves the Review UI service of the same name (``app/services/``).
 """
@@ -60,9 +57,9 @@ from app.store.cosmos.repository import CosmosFolderRepository, _TRUTH_COLUMNS, 
 logger = logging.getLogger("review_ui.cosmos.review")
 
 CHART_DOC = "chart"
-# metrics partition of the Page Type / Codability confidence curves (2026-11-25).
+# metrics partition of the Page Type / Codability confidence curves.
 CALIBRATION_PERIOD = "confidence_calibration"
-ARCHIVED_TAGS_PERIOD = "archived_tags"  # 2026-12-16 (user): review-ui's archived chart tags
+ARCHIVED_TAGS_PERIOD = "archived_tags"  # : review-ui's archived chart tags
 META = "_meta"
 SERVICE = "_service"
 MAX_LOGINS = 50
@@ -666,7 +663,7 @@ class CosmosReviewStore:
 
         self.modify("metrics", feature, CALIBRATION_PERIOD, change)
 
-    # -- archived chart tags (metrics, partition "archived_tags"; 2026-12-16, user) --
+    # -- archived chart tags --
 
     def archived_tag_rows(self) -> list[str]:
         """The archived tags, as SELECT tag FROM archived_tag."""

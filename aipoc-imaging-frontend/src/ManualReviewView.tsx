@@ -100,7 +100,7 @@ function rowValues(row: ManualReviewRow, field: string, side: ValueSide, tokens:
   return out;
 }
 
-/** 2026-11-05 (user): a column narrowed to some of its values, on the ground truth, the
+/**: a column narrowed to some of its values, on the ground truth, the
  * algo output, or either. */
 function passesValueFilters(
   row: ManualReviewRow,
@@ -375,7 +375,7 @@ function sideValue(row: ManualReviewRow, field: string, side: number, tokens: st
   return sides[side] ?? "";
 }
 
-/** 2026-11-25 (user): the pipeline value's confidence, "(87%)", after the value on the Pipeline
+/**: the pipeline value's confidence, "(87%)", after the value on the Pipeline
  * row -- or on a cell every side shares, Pipeline among them. None for Skipped / no value. */
 function pipelineConfidence(row: ManualReviewRow, field: string, shown: string, isPipeline: boolean): ReactNode {
   const confidence = row.confidences?.[field];
@@ -389,7 +389,7 @@ function pipelineConfidence(row: ManualReviewRow, field: string, shown: string, 
 }
 
 /** A Correct record whose sides read the same everywhere: one row. Otherwise a row per
- * source, so the algo values show as the chart view shows them (2026-10-29). */
+ * source, so the algo values show as the chart view shows them. */
 function oneRow(row: ManualReviewRow, fields: string[], tokens: string[]): boolean {
   return row.status === "CORRECT" && !fields.some((field) => splitDisplay(row.values[field] ?? "", tokens));
 }
@@ -630,7 +630,7 @@ export default function ManualReviewView({ onBack, onOpenChart, chartHref }: Pro
   const streamRef = useRef<AbortController | null>(null);
   // Set when Stop ends a comparison early: the charts loaded so far stay on screen.
   const [stopped, setStopped] = useState<{ loaded: number; total: number } | null>(null);
-  // Charts the backend could not compare (2026-11-25, user: one chart's error never stops the rest).
+  // Charts the backend could not compare.
   const [skipped, setSkipped] = useState<{ pdfId: string; detail: string }[]>([]);
 
   function stopCompare() {
@@ -846,7 +846,7 @@ export default function ManualReviewView({ onBack, onOpenChart, chartHref }: Pro
   );
   const totalPages = Math.max(1, Math.ceil(filtered.length / ROWS_PER_PAGE));
   const currentPage = Math.min(page, totalPages);
-  // Back from a chart: the scroll position too, once the rows are back (2026-11-16, user).
+  // Back from a chart: the scroll position too, once the rows are back.
   const scrollRef = useScrollRestore("manual-review", Boolean(result) && !comparing);
   const pageRows = filtered.slice(
     (currentPage - 1) * ROWS_PER_PAGE,

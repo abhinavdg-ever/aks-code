@@ -1,4 +1,4 @@
-"""The API's view of the charts it queued (2026-11-10, user): which worker picked each one up,
+"""The API's view of the charts it queued: which worker picked each one up,
 and when it finished -- start, end, time taken -- in the API's own log, not only the worker's.
 
 The worker stamps its name on the queued run when it takes the message
@@ -6,7 +6,7 @@ The worker stamps its name on the queued run when it takes the message
 reads those runs every ``POLL_SECONDS`` (one minute) and logs each change once:
 
     run 812: chart 52743839_44976074 PICKED UP by worker-2
-    run 812: CHART COMPLETED: 52743839_44976074 | status completed | 42 page(s) | started ... | took 11m 43s | worker-2
+    run 812: CHART COMPLETED: 52743839_44976074 | status completed | 42 page(s) | started... | took 11m 43s | worker-2
 
 It stops when every run it watches has finished, or after ``GIVE_UP_HOURS``. Never raises.
 """

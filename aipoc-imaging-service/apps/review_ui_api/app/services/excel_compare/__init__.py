@@ -77,7 +77,7 @@ def _row(row: dict, fields: list[str]) -> dict[str, Any]:
         "partial": list(row.get("Partial", [])),
         "status": row["Status"],
         "reason": row["Reason"],
-        # The pipeline value's confidence per field, whole percent (2026-11-25); absent: none.
+        # The pipeline value's confidence per field, whole percent; absent: none.
         **({"confidences": row["Confidences"]} if row.get("Confidences") else {}),
     }
 
@@ -223,7 +223,7 @@ def stream(
             system_part = restrict_to_ground(ground_part, system_part)
             rows, missing, extra = compare_frames(ground_part, system_part, fields)
         except Exception as exc:  # noqa: BLE001 - reported to the screen, not raised mid-stream
-            # 2026-11-25 (user): one chart's error skips that chart, never the rest.
+            # : one chart's error skips that chart, never the rest.
             skipped.append({"pdfId": pdf_id, "detail": _skip_detail(exc)})
             yield {"type": "skipped", **skipped[-1]}
             continue

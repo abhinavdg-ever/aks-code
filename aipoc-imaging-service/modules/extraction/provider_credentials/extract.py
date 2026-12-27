@@ -1,12 +1,11 @@
 """Provider credentials (MD, DO, PA-C, …) from the page text, with the provider they follow.
 
-The list is ``resources/canon/provider_credentials_reference.json`` (2026-11-28, user: the one
-credential canon): every single-token code of its codable, non_codable and extraction_also
+The list is ``resources/canon/provider_credentials_reference.json``: every single-token code of its codable, non_codable and extraction_also
 lists. A token counts when it matches that list and sits after a name on the same line; a
-code in its ``needs_comma`` list (ST, ET, MS, PC ... also ordinary words) only right after a
+code in its ``needs_comma`` list (ST, ET, MS, PC... also ordinary words) only right after a
 comma ("Jane Roe, ST"). A two-letter
 form that is also a state (MD, PA) is kept only when it is not followed by a
-ZIP code. OD beside OS / OU is eye notation, not a credential (2026-11-20).
+ZIP code. OD beside OS / OU is eye notation, not a credential.
 
 The provider is the words before the credential on its line, back to a colon or
 the start of the line, at most four words ('CC Provider: Jacqueline M Gomez, NP'
@@ -27,7 +26,7 @@ _ZIP = re.compile(r"\d{5}(?:-\d{4})?$")
 # These letters are also USPS state abbreviations.
 _STATE_LIKE = frozenset({"md", "pa", "ma", "dc"})
 _NAME_MAX_WORDS = 4
-# 2026-11-20 (user): eye notation -- OD / OS / OU (right / left / both eyes) beside each other
+# : eye notation -- OD / OS / OU (right / left / both eyes) beside each other
 # ("Conjunctiva OD OS") is not a Doctor of Optometry.
 _EYE = frozenset({"od", "os", "ou"})
 

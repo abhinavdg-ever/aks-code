@@ -1,8 +1,8 @@
-"""LLM flags (2026-12-06, user; Imaging Pipeline Overview stage 9): every stage flags only its very
+"""LLM flags: every stage flags only its very
 bad, unsure pages with a case code and the numbers that tripped it, instead of calling an LLM. The
 one LLM stage (modules/llm_assist) reads them and asks each flagged page once.
 
-``staging/llm_flags.csv`` (2026-12-08, user: CSV, not JSON): one row per flag -- module, page_id,
+``staging/llm_flags.csv``: one row per flag -- module, page_id,
 page (its number, when the stage gave it), code, confidence, and the numbers that tripped it
 (``numbers``, as JSON); no page text. Each stage replaces its own module's rows, so a re-run never
 keeps stale flags.

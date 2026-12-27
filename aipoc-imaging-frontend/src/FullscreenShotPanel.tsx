@@ -9,7 +9,7 @@ type Props = {
 };
 
 /** Full View: the screenshot just taken and a comment box at the bottom; Save downloads the PNG
- * with the comment under the page (2026-12-08, user). */
+ * with the comment under the page. */
 export default function FullscreenShotPanel({ preview, title, onSave, onCancel }: Props) {
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);

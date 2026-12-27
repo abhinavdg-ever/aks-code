@@ -1,4 +1,4 @@
-"""Small pure helpers for the one LLM stage (2026-12-06, user): numbers, dates and names compared the
+"""Small pure helpers for the one LLM stage: numbers, dates and names compared the
 way the answer checks need. Which pages go to the LLM is no longer decided here: each stage writes its
 own flags (``common/llm_flags.py``; thresholds in ``resources/canon/llm_canon.json``).
 """
@@ -42,13 +42,13 @@ _NOT_NAME = frozenset({"patient", "name", "client", "legal", "member", "pt", "do
 
 
 def clean_name(name: str) -> str:
-    """2026-12-13 (user: the LLM gave "Robert B - 1076160"): the name's words only -- no numbers, IDs or
+    """: the name's words only -- no numbers, IDs or
     separators."""
     return " ".join(_NAME_WORD.findall(str(name or "")))
 
 
 def full_name_on_page(name: str, text: str, max_words: int = 5) -> str:
-    """2026-12-13 (user: the LLM gave "King" or "Robert B" for "King Robert B - 1076160"): the whole name
+    """: the whole name
     as printed on the line that holds ``name`` -- the run of name words around it, stopping at a number,
     a separator, a key ("Patient:") or a non-name word; ``name`` when it is not found or the run is longer
     than ``max_words``."""
@@ -62,7 +62,7 @@ def full_name_on_page(name: str, text: str, max_words: int = 5) -> str:
             if words[start:start + len(want)] != want:
                 continue
 
-            # 2026-12-14 (user; 70088443_56513704 page 2: "Tracy has completed"): a lowercase word beside a
+            # : a lowercase word beside a
             # capitalised name is prose, not part of the name.
             cased = any(c.isupper() for c in tokens[start])
 
@@ -80,7 +80,7 @@ def full_name_on_page(name: str, text: str, max_words: int = 5) -> str:
     return name
 
 def first_last(name: str, text: str = "") -> str:
-    """2026-12-14 (user; 52750469_47615993 page 7: "Stephen R Hart rather than Hart, Stephen D"): another person's
+    """: another person's
     name shown first name first. "Hart, Stephen G" (a comma after the last name, in the LLM's value or on the page)
     and "Hart Stephen G" (a trailing middle initial) become "Stephen G Hart"; any other name stays as given."""
     words = _NAME_WORD.findall(str(name or ""))
@@ -105,8 +105,7 @@ def name_on_page(name: str, text: str) -> bool:
 
 
 def date_on_page(value: Any, text: str) -> bool:
-    """The date is written on the page, in any form (2026-12-15, user: the LLM gave the manifest's DOB, not
-    printed on the page)."""
+    """The date is written on the page, in any form."""
     from modules.extraction.util.dates import find_dates
 
     wanted = iso(value)
@@ -115,7 +114,7 @@ def date_on_page(value: Any, text: str) -> bool:
     return any(iso(m.group(1)) == wanted for m in find_dates(text or "", ocr=True))
 
 
-# 2026-12-14 (user; 52745170_48221115 page 9: "Legal name is not needed"): the label of another name of the same
+# : the label of another name of the same
 # patient -- a legal name, AKA, preferred, maiden, former or nickname.
 _ALIAS_LABEL = r"(?:legal\s+name|a\.?\s?k\.?\s?a\.?|also\s+known\s+as|preferred(?:\s+name)?|maiden(?:\s+name)?|former(?:ly|\s+name)?|nick\s*name|alias)"
 

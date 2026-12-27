@@ -68,7 +68,7 @@ function pageWindow(page: number, totalPages: number): number[] {
 const SELF = "self";
 const EVERYONE = "all";
 
-/** Every user's own history of ground-truth saves (2026-10-28, user): chart, page, when
+/** Every user's own history of ground-truth saves: chart, page, when
  * (IST), and the fields changed. Admins can read another user's, or everyone's. */
 export default function ReviewLogView({ onBack, isAdmin, chartHref }: Props) {
   const [who, setWho] = useState<string>(SELF);
@@ -77,7 +77,7 @@ export default function ReviewLogView({ onBack, isAdmin, chartHref }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  // 2026-11-16 (user): filter by the fields a save edited (any one picked).
+  // : filter by the fields a save edited (any one picked).
   const [fieldPick, setFieldPick] = useState<string[]>([]);
   const [reload, setReload] = useState(0);
   const [page, setPage] = useState(1);

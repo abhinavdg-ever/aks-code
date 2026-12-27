@@ -1,16 +1,16 @@
-"""One provider signature per encounter, and the Progress Note signature page (2026-12-05, user).
+"""One provider signature per encounter, and the Progress Note signature page.
 
 1. **A signature in the middle of the page is dropped** (Final signature No) -- unless the page is its
-   encounter's last page or note-end page (2026-12-09, user: it closes the encounter). Key/Value Extract marks it
+   encounter's last page or note-end page. Key/Value Extract marks it
    (``mid_page`` on each signer, ``modules/extraction/results.py``); Extracted keeps what was read.
 2. **One signature per encounter** (a continuity document): the signed one of the document's last page
-   and the note-end page (continuity ``is_note_end``), the later first (2026-12-09, user); else the
-   first (top) page's; else (2b, 2026-12-13, user: "1) Note, End 2) First 3) then backwards middle"):
+   and the note-end page (continuity ``is_note_end``), the later first; else the
+   first (top) page's; else:
    from the last page back,
    the first signed page (mid-page or not) within one page of the note-end page or of the last page,
    so a superbill or admin page after the signed page does not lose it (not a lab page kept in the
    note, not a Non-Codable page); else none. Every other page of the encounter -- middle pages, Additional pages -- reads
-   Signature No (confidence ``conf.not_found()``, 0.90).
+   Signature No (confidence ``conf.not_found``, 0.90).
 3. **The note-end page is the Progress Note's Signature page**: Final ``Progress Note / Signature``
    (``continuation_rule`` ``note_end_signature``). It comes from continuity, not from the page
    classifier: a page the classifier called Signature that is not the note end reads
@@ -19,22 +19,22 @@
    A lab page that ``lab_in_note`` kept in its note sits inside the note by definition, so its
    signature is dropped unless continuity marks it as the note end -- also when continuity started a
    new document at it (a signature on a lab / instructions page in the middle of a Progress Note is
-   never the encounter's (2026-12-09, user: "provider signature in the middle of
+   never the encounter's (: "provider signature in the middle of
    the progress note for labs or instructions - not considered").
 
-4. **A duplicate takes its anchor's Final signature** (2026-12-09, user; imaging_final take_original,
+4. **A duplicate takes its anchor's Final signature** (; imaging_final take_original,
    after this rule); a "Copy of N" page is never filled with its original's (``SIGNATURE_KEYS``).
 
-5. **Shared pages** (2026-12-09, user): a page on which a new note starts partway down (continuity
+5. **Shared pages** : a page on which a new note starts partway down (continuity
    ``is_shared_start``) is read as the previous encounter's last page, and not as the new encounter's
    first page (``_overlapped``).
 
-6. **The Sign Page follows the surviving signature** (2026-12-11, user: "every encounter should have
+6. **The Sign Page follows the surviving signature** (: "every encounter should have
    exactly one sign. End first, first next"): a Progress Note's Signature page is the page whose
    signature rule 2 kept, not continuity's note-end page; an encounter with no surviving signature
    falls back to the note-end page, so it still has exactly one.
 
-7. **A short unsigned Progress Note encounter is Non-Codable** (2026-12-11, user: "upto 5"; 2026-12-13,
+7. **A short unsigned Progress Note encounter is Non-Codable** (: "upto 5",
    user: "Progress Note becoming Summary on no sign - Undo - Keep it Progress Note. Make that encounter
    Non Codable"): an encounter that is mostly Progress Note, has at most ``unsigned_short_note.max_pages``
    (5) content pages and no page signed anywhere (before any rule dropped one) keeps its page types;
@@ -68,7 +68,7 @@ def is_mid_page(row: dict[str, Any]) -> bool:
 
 def _lab_or_instructions(row: dict[str, Any]) -> bool:
     """A lab / results or patient-instructions page, or a lab page kept inside the note (lab_in_note):
-    its signature in the middle of a note is never the encounter's (2026-12-09, user)."""
+    its signature in the middle of a note is never the encounter's."""
     from modules.imaging_final.lab_in_note import RULE as LAB_IN_NOTE
 
     kind = f"{row.get('page_type') or ''} {row.get('page_subtype') or ''}".casefold()
@@ -80,8 +80,7 @@ def signed(row: Optional[dict[str, Any]]) -> bool:
 
 
 def clear(row: dict[str, Any], confidence: Optional[float]) -> None:
-    """Drop the page's signature. Its confidence (2026-12-13, user: "Same drop confidence for pages whose
-    tags are removed"): the signature's own less 30 points (confidence.rule_drop), else ``confidence``."""
+    """Drop the page's signature. Its confidence: the signature's own less 30 points (confidence.rule_drop), else ``confidence``."""
     own = (row.get("confidences") or {}).get("provider", row.get("provider_confidence")) if signed(row) else None
     confidence = conf.rule_drop(own, confidence)
     row.update(signature_present=False, provider_name=None, provider_credentials=None, signers=None)
@@ -115,7 +114,7 @@ def _family(row: dict[str, Any]) -> str:
 
 
 def _overlapped(documents: dict[int, list[int]], continuity: dict[int, dict[str, Any]]) -> dict[int, list[int]]:
-    """The documents as the signature rule reads them (2026-12-09, user): a shared page (continuity
+    """The documents as the signature rule reads them: a shared page (continuity
     ``is_shared_start``: a new note starts partway down it) is the previous document's last page -- its
     signature, above the start, ends that note -- and is left out of its own document, so the new
     encounter never takes it as its first-page signature."""
@@ -142,10 +141,10 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
     # Rule 2b keeps a dropped signature when it is its encounter's only one: each signed page's values.
     original = {pid: ({k: rows[pid].get(k) for k in SIGNATURE_KEYS},
                       (rows[pid].get("confidences") or {}).get("provider")) for pid in signed_at_start}
-    # 2026-12-09 (user: "the sign before the end of the encounter should be considered ... using layout,
-    # not hardcoding"): a mid-page signature on its encounter's last page or note-end page closes the
+    # : a mid-page signature on its encounter's last page or note-end page closes the
     # encounter -- nothing of it comes after; what is below is the note's tail (Additional
     # Documentation, orders) or the next note (a shared page). Only a mid-page signature with more of
+    # its encounter after it is dropped.
     # its encounter after it is dropped.
     closing = {pid for pid, k in continuity.items() if (k or {}).get("is_note_end")}
     for pages in _overlapped(documents, continuity).values():
@@ -155,7 +154,7 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
     for pid, row in rows.items():
         if row.get("blank_junk_flag") in SET_ASIDE:
             continue
-        # 2026-12-09 (user): a page on which a new note starts partway down (note_starts) -- its
+        # : a page on which a new note starts partway down (note_starts) -- its
         # mid-page signature ends the earlier note and stays.
         if signed(row) and is_mid_page(row) and pid not in note_starts and pid not in closing:
             clear(row, not_found)
@@ -174,8 +173,8 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
         pages = [pid for pid in pages if pid in rows and rows[pid].get("blank_junk_flag") not in SET_ASIDE]
         if not pages:
             continue
-        # 2026-12-09 (user: "final has to choose only 1 signature to survive - either the last page or
-        # note end one whichever is later or if not found the first one top one"): the signed one of
+        # : the signed one of
+        # the last page and the note-end page, the later first; else the first page; else none.
         # the last page and the note-end page, the later first; else the first page; else none.
         note_end = next((pid for pid in pages if (continuity.get(pid) or {}).get("is_note_end")), None)
         ends = [pid for pid in dict.fromkeys(p for p in (pages[-1], note_end) if p is not None)
@@ -186,10 +185,10 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
         elif keep is not None:
             counts["kept_first"] += 1
         else:
-            # Rule 2b (2026-12-13, user: "1) Note, End 2) First 3) then backwards middle ... provided its
-            # in 1 page from note end page ... or end page"): with the end and the first page unsigned,
+            # Rule 2b: with the end and the first page unsigned,
             # from the last page back, the first page that was signed (mid-page or not, before any rule
             # here dropped it) within one page of the note-end page or of the last page. Not a lab,
+            # results or instructions page (_lab_or_instructions), nor a Non-Codable page.
             # results or instructions page (_lab_or_instructions), nor a Non-Codable page.
             anchors = {len(pages) - 1} | ({pages.index(note_end)} if note_end is not None else set())
             keep = next((pid for k, pid in reversed(list(enumerate(pages))) if any(abs(k - a) <= 1 for a in anchors)

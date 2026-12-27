@@ -152,7 +152,7 @@ export default function SearchView({ onBack, chartHref }: Props) {
 
   const current = selected ? history.find((h) => h.id === selected) ?? null : null;
   const result = selected ? answers.get(selected) ?? null : null;
-  // Lazy loading (2026-11-16, user): the next chunk when the end of the table comes into view.
+  // Lazy loading: the next chunk when the end of the table comes into view.
   const [loadingMore, setLoadingMore] = useState(false);
   const [, setLoadedChunks] = useState(0);
   const sentinel = useRef<HTMLDivElement | null>(null);

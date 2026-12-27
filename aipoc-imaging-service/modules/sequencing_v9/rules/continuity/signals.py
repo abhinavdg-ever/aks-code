@@ -229,7 +229,7 @@ def clip(value: float) -> float:
     return max(0.0, min(1.0, value))
 
 
-# "<Section> (continued)" / "(contd)" at the top of a page (2026-11-01, user): an EHR print
+# "<Section> (continued)" / "(contd)" at the top of a page: an EHR print
 # repeats the running section's name on each new page ("Problem List (continued)",
 # "Medications (continued)", "Labs (continued)").
 _SECTION_CONTINUED = re.compile(r"([a-z][a-z /&,'-]{1,60}?)\s*\(\s*(?:continued|cont'?d\.?|cont\.)\s*\)", re.I)

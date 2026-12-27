@@ -44,7 +44,7 @@ from app.store.shared import _fmt_dos_display, _normalize_kind
 
 logger = logging.getLogger("review_ui.store")
 
-# A Final DOS imaging_final left empty: Not Found (2026-12-04, user), never the Extracted date.
+# A Final DOS imaging_final left empty: Not Found, never the Extracted date.
 NOT_FOUND = "Not Found"
 
 # API kind → ocr_results.ocr_type
@@ -135,7 +135,7 @@ OVERLAY_SECTIONS = (
     "llm_checked",
 )
 
-# 2026-12-09 (user): the LLM assist answers that count as "the LLM checked this" (an answer kept,
+# : the LLM assist answers that count as "the LLM checked this" (an answer kept,
 # changed, refused or left ambiguous); "extracted" / "dropped" / "non_codable" / none were not asked.
 LLM_CHECKED_METHODS = ("llm", "not_found", "rejected", "ambiguous")
 
@@ -157,10 +157,10 @@ _ENCOUNTER_DISPLAY = {
     "outpatient_tele": "Outpatient (Tele)",
     "inpatient": "Inpatient",
     "home": "Home",
-    "not_applicable": "",  # 2026-11-02 (user): not a visit document -> blank
+    "not_applicable": "",  # : not a visit document -> blank
 }
 
-# "no_ink" (2026-12-06): a page with no ink, not sent to Doc Intel (core-pipeline routing row 0).
+# "no_ink": a page with no ink, not sent to Doc Intel (core-pipeline routing row 0).
 _BLANK_JUNK_SKIPS = {"blank_junk_pass1", "blank_junk", "blank_junk_pass2", "no_ink"}
 
 
@@ -182,10 +182,10 @@ def _blank_junk_ui(flag: str | None, subtype: str | None) -> tuple[str | None, b
     if f == "blank":
         return "Yes (Blank)", False, "Not Available"
     if f == "duplicate":
-        # A duplicate is not junk (2026-10-29, user): Blank / Junk No, Duplicate Yes.
+        # A duplicate is not junk: Blank / Junk No, Duplicate Yes.
         return "No", True, "Not Available"
     if f == "junk":
-        # 2026-12-21 (user: "Yes (Junk) Invoice make it Junk Others"): no junk sub-type Invoice since 2026-12-21;
+        # : no junk sub-type Invoice;
         # older rows show Others.
         if (subtype or "").strip().lower() == "invoice":
             subtype = "Others"
@@ -430,7 +430,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                         fields["handwrittenOrPrinted"] = "Printed"
                 if conf is not None:
                     fields["handwrittenOrPrintedConfidence"] = float(conf)
-                # A blank page has no image quality to grade (2026-11-12, user): its
+                # A blank page has no image quality to grade: its
                 # sharpness and contrast say nothing, so it shows none, not Low.
                 blank_type = str(doc_type or "").strip().lower() == "blank"
                 if qscore is not None and not blank_type:
@@ -444,7 +444,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 if mirrored is not None:
                     fields["mirrored"] = bool(mirrored)
                 fields.update(page_type_fields(doc_type, visible, hw_area))
-                # The OCR match rate the routing ended on (2026-11-19, user): the three engines'
+                # The OCR match rate the routing ended on: the three engines'
                 # when Doc Intel read the page, else Docling vs Tesseract; 0-1.
                 routing = more[0] if more else None
                 if isinstance(routing, str):
@@ -453,7 +453,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     except ValueError:
                         routing = None
                 if isinstance(routing, dict):
-                    # 2026-11-29 (user): a short page (under 20 words read) is not judged on its image
+                    # : a short page (under 20 words read) is not judged on its image
                     # quality -- its Page Quality score is floored at 50 so it is never listed as poor.
                     profile = ((routing.get("readability") or {}).get("profile") or {}) if isinstance(
                         routing.get("readability"), dict) else {}
@@ -464,22 +464,22 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     rate = routing.get("overlap_3") if routing.get("overlap_3") is not None else routing.get("overlap")
                     if isinstance(rate, (int, float)):
                         fields["ocrMatchRate"] = float(rate)
-                    # 2026-11-28 (user): Readability (was Visibility): is_readable, and why not.
+                    # : Readability (was Visibility): is_readable, and why not.
                     if isinstance(routing.get("is_readable"), bool):
                         fields["isReadable"] = routing["is_readable"]
                         fields["readabilityWhy"] = routing.get("readability_why") or ""
-                # The is_readable column (migrations/2026-11-28.sql) wins over the routing copy;
+                # The is_readable column wins over the routing copy;
                 # NULL on an older run: the UI shows its visibility as Yes / No.
                 column = more[1] if len(more) > 1 else None
                 if isinstance(column, str):
                     column = {"true": True, "false": False}.get(column.strip().lower())
                 if isinstance(column, bool):
                     fields["isReadable"] = column
-                # 2026-12-19 (user: "For Spanish show a small S on the page"): page_list.language.
+                # : page_list.language.
                 language = more[3] if len(more) > 3 else None
                 if isinstance(language, str) and language.strip():
                     fields["language"] = language.strip().lower()
-                # Readability v2 (2026-11-28): score, confidence, rule (R0 = Not Applicable), review.
+                # Readability v2: score, confidence, rule (R0 = Not Applicable), review.
                 v2 = more[2] if len(more) > 2 else None
                 if isinstance(v2, str):
                     try:
@@ -493,7 +493,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                         if isinstance(v2.get(key), (int, float, str)) and str(v2.get(key)).strip():
                             fields[name] = float(v2[key])
                     fields["readabilityReview"] = bool(v2.get("readability_review_required"))
-                # 2026-12-06 (user; Overview step 11): the LLM stage's readability answer is the page's
+                # : the LLM stage's readability answer is the page's
                 # Extracted (LLM), shown as Extracted unless the browser picked No LLM. Its review mark
                 # is stored only, never shown.
                 answer = v2.get("readability_llm") if isinstance(v2, dict) else None
@@ -514,11 +514,11 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                         k: float(v) for k, v in measured.items() if isinstance(v, (int, float))
                     }
 
-        # 2026-11-02 (user): a blank / junk page shows only what blank / junk reports, even
+        # : a blank / junk page shows only what blank / junk reports, even
         # when a later stage wrote a row for it (continuity junks a short page contained in a
         # nearby page after page type, DOS and member ran on it).
         junk_pages: set[str] = set()
-        # 2026-12-03 (user): a Junk / Invoice page shows its DOS, as any other page.
+        # : a Junk / Invoice page shows its DOS, as any other page.
         invoice_pages: set[str] = set()
         with _skip_on_error("blank_junk", folder_id):
             # Blank/junk — v7 stamps exactly one final row per page,
@@ -535,9 +535,9 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 blank, dup, page_type = _blank_junk_ui(flag, subtype)
                 fields["blankOrJunk"] = blank
                 fields["isDuplicate"] = dup
-                # "Copy of N" (2026-11-11, user): a 100% text match a hard block kept from
+                # "Copy of N": a 100% text match a hard block kept from
                 # being a duplicate; a Main page. There are no Partials any more.
-                fields["isDuplicateContent"] = False  # no Copy of N / Partial any more (2026-12-21, user)
+                fields["isDuplicateContent"] = False  # no Copy of N / Partial any more
                 fields["isPartialDuplicate"] = False
                 fields["pageType"] = page_type
                 if duplicate_of:
@@ -550,7 +550,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
 
         with _skip_on_error("member", folder_id):
             for page_name, name, dob, mid, conf, member_status, other_names in rows.get("member") or []:
-                # Blank / junk pages are read too since 2026-11-04 (user): shown, not verified.
+                # Blank / junk pages are read too: shown, not verified.
                 if not page_name:
                     continue
                 fields = _ensure(str(page_name))
@@ -590,7 +590,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                                              axes_json.get("l3"), axes_json.get("l3_confidence"))
                     if sub is not None:
                         fields["subtypeConfidence"] = sub
-                    # 2026-12-03 (user): the Extracted codability's own confidence, used when only
+                    # : the Extracted codability's own confidence, used when only
                     # the Extracted value matches the ground truth.
                     cod_conf = axes_json.get("codeability_confidence")
                     if isinstance(cod_conf, (int, float)):
@@ -638,7 +638,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
             # Document continuity, then Final values. A database without
             # these tables yet skips them, not the page.
             if rows.get("continuity"):
-                # The gap scorer's columns (2026-10-20) may not exist yet: read the
+                # The gap scorer's columns may not exist yet: read the
                 # row as JSON so an older database still shows its documents.
                 members: dict[int, list[dict[str, Any]]] = {}
                 for page_name, k in rows.get("continuity") or []:
@@ -648,7 +648,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields = _ensure(str(page_name))
                     fields["documentSeq"] = int(document) if document is not None else None
                     fields["documentPosition"] = position
-                    # The engine's own label (2026-10-25), else rebuilt from position.
+                    # The engine's own label, else rebuilt from position.
                     fields["documentLabel"] = k.get("label") or continuity_label(
                         position, int(document) if document is not None else None,
                         k.get("confidence_level"),
@@ -657,7 +657,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields["continuityDecidedBy"] = k.get("decided_by")
                     fields["continuityEvidence"] = k.get("evidence")
                     fields["noteSection"] = k.get("pn_section")
-                    # 2026-12-09 (user): a new note starts partway down the page -- it also ends the
+                    # : a new note starts partway down the page -- it also ends the
                     # previous encounter (the Encounter tab shows the two overlapping on it).
                     fields["sharedStart"] = bool(k.get("is_shared_start"))
                     fields["isNoteEnd"] = bool(k.get("is_note_end")) if k.get("pn_section") else None
@@ -712,8 +712,8 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     }
                 if isinstance(review, list):
                     fields["reviewFields"] = [str(k) for k in review]
-                # 2026-12-09 (user: "the final UI should just show db values"): Final's own fields,
-                # read as stored; the extraction's (providerName ...) are never overwritten.
+                # : Final's own fields,
+                # read as stored; the extraction's (providerName...) are never overwritten.
                 people = signer_fields(signers, provider, credentials, version)
                 fields["finalProviderName"] = people.get("providerName") or None
                 fields["finalProviderCredentials"] = people.get("providerCredentials") or None
@@ -731,7 +731,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 key = str(encounter_type or "").strip().lower()
                 fields["finalEncounterType"] = (_ENCOUNTER_DISPLAY.get(key, encounter_type) or None) if key else None
                 fields["finalSpecialty"] = final_specialty or None
-                # 2026-12-10 (user): Final's blank / junk and readability, as stored (the browser's
+                # : Final's blank / junk and readability, as stored (the browser's
                 # LLM / No LLM switch never changes them).
                 fields["finalBlankOrJunk"] = _blank_junk_ui(final_flag, None)[0] if final_flag else None
                 readable = str(final_readable).strip().lower() if final_readable is not None else ""
@@ -741,7 +741,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["finalCodeable"] = _CODEABLE_DISPLAY.get(category or "")
                 fields["finalDosFrom"] = _fmt_date(final_from) or NOT_FOUND
                 fields["finalDosTo"] = _fmt_date(final_to) if final_from else NOT_FOUND
-        # 2026-12-12 (user: "Final_LLM -> imaging_final_llm"): Final (LLM), the third layer -- the
+        # : Final (LLM), the third layer -- the
         # fields the LLM answered (llm_detail), read from imaging_final_llm.
         with _skip_on_error("imaging_final_llm", folder_id):
             for (page_name, *values) in rows.get("imaging_final_llm") or []:
@@ -770,22 +770,22 @@ def _truth(value: Any) -> bool | None:
     return True if text in ("true", "t", "1") else False if text in ("false", "f", "0") else None
 
 
-# 2026-12-14 (user; 67991985_56071247 page 16): a document title read as a name ("Consent Form") is not another
+# : a document title read as a name ("Consent Form") is not another
 # patient -- the pipeline's member.stage.NOT_A_PERSON, applied to older runs on display.
 NOT_A_PERSON = re.compile(
     r"\b(?:form|forms|consent|authori[sz]ation|agreement|report|record|records|note|notes|summary|history|"
     r"information|info|instructions?|questionnaire|registration|statement|notice|policy|letter|results?|"
     r"order|orders|plan|list|chart|page|document|education|insurance|signature|portal|request|release|"
     r"assessment|screening|referral|scheduling|schedule|privacy|financial|billing|medication|medications|"
-    # 2026-12-14 (user; 52745170_48221115 page 9, the LLM's "Another Patient"): another patient without a name
+    # : another patient without a name
     r"patient|patients|person|individual|member|unknown|unnamed|unidentified|redacted|anonymous|none|n/?a|"
-    # 2026-12-15 (user; 52752338_46399222 page 2, "Malignant Neoplasm"): a diagnosis is not a person
+    # : a diagnosis is not a person
     r"malignant|benign|neoplasms?|carcinoma|cancer|tumou?r|lymphoma|leukemia|melanoma|sarcoma|disease|disorder|syndrome|"
     r"not\s+(?:provided|stated|given|listed|found)|name\s+(?:not|unknown)|"
-    # 2026-12-14 (user; 70097908_56517826: "post falls"): a place or address read as a name
+    # : a place or address read as a name
     r"falls|springs|heights|beach|harbou?r|county|avenue|ave|street|blvd|boulevard|suite|ste|road|highway|hwy|"
     r"plaza|clinic|hospital|urology|pllc|llc|inc|"
-    # 2026-12-25 (user; 66593523_56318774 page 8, "Cw Historical"): an archive / source label is not a person
+    # : an archive / source label is not a person
     r"historical|archived?|legacy|scanned|imported|documents)\b",
     re.IGNORECASE)
 
@@ -805,7 +805,7 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
                      detail: Any = None, blank_junk_flag: Any = None, readable: Any = None,
                      readability_confidence: Any = None, category: Any = None, member_name: Any = None,
                      member_dob: Any = None, specialty: Any = None, encounter_type: Any = None) -> dict[str, Any] | None:
-    """2026-12-12 (user): a page's Final (LLM) values for Page Details, from imaging_final_llm -- the
+    """: a page's Final (LLM) values for Page Details, from imaging_final_llm -- the
     fields the LLM answered (``llm_detail``: readability, blank / junk, page type, DOS, signature,
     member, the encounter check's page type); None when it answered none. The rest of the row is a
     copy of Final."""
@@ -828,11 +828,11 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
             out["codeable"] = _CODEABLE_DISPLAY.get(str(category))
     if answered("blank_junk"):
         out["blankOrJunk"] = _blank_junk_ui(blank_junk_flag, None)[0] if blank_junk_flag else None
-        # 2026-12-13 (user: "not junked did not take the type of the progress note or of the previous page"):
+        # :
         # a page the LLM made Main again shows what the pipeline gave it (the previous Main page's type,
         # codability, DOS, specialty and encounter type), not Final's junk values.
         if str(blank_junk_flag or "").strip().lower() in ("blank", "junk"):
-            # 2026-12-13 (user: "Non Codable not match"): a page the LLM junked is Non-Codable, scored as such.
+            # : a page the LLM junked is Non-Codable, scored as such.
             out["codeable"] = "Non-Codable"
             out["pageType"] = compose_page_type(page_type or "Others", subtype or "Others") or None
         if str(blank_junk_flag or "").strip().lower() not in ("blank", "junk", "duplicate"):
@@ -847,7 +847,7 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
             out["encounterType"] = (_ENCOUNTER_DISPLAY.get(key, encounter_type) or None) if key else None
     if answered("readability"):
         out["readable"] = _truth(readable)
-    # 2026-12-23 (user: "Duplicates: logic and LLM calls"): the duplicate LLM's verdict, Final (LLM)'s own -- Yes
+    # : the duplicate LLM's verdict, Final (LLM)'s own -- Yes
     # (Duplicate of N, or Junk like a Junk original) or No; greyed where the LLM decided.
     duplicate = detail.get("duplicate") if isinstance(detail.get("duplicate"), dict) else {}
     if answered("duplicate"):
@@ -857,7 +857,7 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
         if duplicate.get("duplicate") and duplicate.get("flag") == "junk":
             out["blankOrJunk"] = _blank_junk_ui("junk", None)[0]
             out["codeable"] = "Non-Codable"
-    # 2026-12-20 (user: "why is the rotation LLM's answer not shown?"): the rotation LLM's turn (llm_detail.rotation,
+    # : the rotation LLM's turn (llm_detail.rotation,
     # written by llm_final from quality_detail.rotation.r1); a turned page is never mirrored in Final (LLM).
     rotation = detail.get("rotation") if isinstance(detail.get("rotation"), dict) else {}
     if answered("rotation") and rotation.get("turn") is not None:
@@ -871,7 +871,7 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
         out["providerSignature"] = None if signed_now is None else "Yes" if signed_now else "No"
         out["providerName"] = provider or None
         out["providerCredentials"] = credentials or None
-    # 2026-12-13 (user: "Anyone else compares final?"): the codability and specialty Final (LLM) holds, also when
+    # : the codability and specialty Final (LLM) holds, also when
     # a rule (not an LLM answer) set them -- a Progress Note always Codable, a type's fixed specialty.
     if category and "codeable" not in out:
         out["codeable"] = _CODEABLE_DISPLAY.get(str(category))
@@ -879,7 +879,7 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
         out["specialty"] = specialty
     member_detail = detail.get("member") if isinstance(detail.get("member"), dict) else {}
     if answered("member"):
-        # 2026-12-15 (user: "If i send 2 and it has 1 - it should do that"): the LLM's own list of other people,
+        # : the LLM's own list of other people,
         # empty too -- Final's other names are never carried into Final (LLM) once the LLM answered.
         out["memberOtherNames"] = person_names(member_detail.get("other_names") or [])
     if answered("member"):
@@ -887,14 +887,14 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
         out["memberMatch"] = None if match is None else "Yes" if match else "No"
         out["memberName"] = member_name or None
         out["memberDob"] = (str(member_dob)[:10] if isinstance(member_dob, str) else _fmt_date(member_dob)) or None
-    # 2026-12-12 (user): the fields sent to the LLM whose answer was not used (rejected, ambiguous,
+    # : the fields sent to the LLM whose answer was not used (rejected, ambiguous,
     # failed) -- shown in a lighter gray than an answer.
     used = {"page_type" if k == "encounter_page_type" else k for k in detail if answered(k)}
     sent = sorted({"page_type" if k == "encounter_page_type" else k for k, v in detail.items()
                    if isinstance(v, dict) and v.get("method") not in (None, "not_sent")} - used)
     if sent:
         out["sent"] = sent
-    # 2026-12-20 (user: "I just want the fields LLM was asked about the page in grey"): the questions whose answer
+    # : the questions whose answer
     # Final (LLM) used, so the page greys those rows only.
     if used:
         out["used"] = sorted(used)
@@ -963,7 +963,7 @@ def imaging_document(
 
 
 def chart_sequence_details(row: dict[str, Any] | None) -> ChartSequence | None:
-    """A chart_sequencing_results row (2026-12-19, user) -> ChartSequence; None when the stage has not written it."""
+    """A chart_sequencing_results row -> ChartSequence; None when the stage has not written it."""
     if not row or not row.get("sequence_method"):
         return None
 

@@ -1,4 +1,4 @@
-"""Text cut at the page edge (2026-12-05, user): a scan that cut off the left or right side of the
+"""Text cut at the page edge: a scan that cut off the left or right side of the
 page. It runs beside the readability rules R1-R6; when the cut is strong it makes the page Not
 readable (rule E1), when it is weak it only sends the page to review.
 
@@ -15,8 +15,7 @@ so the engines agree and most words are still real words. The check therefore re
 4. The image confirms it (when readable): ink in the outer strip of that side on the rows of the
    touching lines.
 
-2026-12-19 overhaul (user; LLM design "read.edge_cut": "2 or more lines run into that edge with a word broken
-there"): a **cut line** is a touching line whose edge word is broken; a word ending in a hyphen on the right is
+2026-12-19 overhaul: a **cut line** is a touching line whose edge word is broken; a word ending in a hyphen on the right is
 hyphenation, never a cut. Any cut (weak or strong) sends the page to the readability LLM (case Q2) and records the
 cut lines' heights (``cut_rows``) and where they sit (``zone``: top / middle / bottom / spread). The image now
 confirms a weak cut too: without ink at the edge on ``image_confirm_share`` of the cut lines it is no cut.

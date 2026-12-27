@@ -16,7 +16,7 @@ type Pan = { x: number; y: number };
  *
  * ``keepHorizontal``: a new resetKey (the next page) keeps the left / right offset and
  * only re-centres vertically, so a reader who moved to one side of a page stays there for
- * the rest of the chart (fullscreen, 2026-10-28, user).
+ * the rest of the chart.
  */
 export function useImagePan(zoom: number, resetKey?: string | number, keepHorizontal = false) {
   const [pan, setPan] = useState<Pan>({ x: 0, y: 0 });

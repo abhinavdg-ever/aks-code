@@ -1,6 +1,4 @@
-"""The running header / footer of an EHR print (2026-11-24, user: a CCD print of four visits, each
-page headed 'Patient Name ... Encounter Id: N  Encounter Date: <date>' and numbered '1', '2', '3'
-at the foot, came back as the wrong documents).
+"""The running header / footer of an EHR print.
 
 Hard rules on two content pages next to each other, in both continuity modes (the engine applies
 them after the clue model's decision):
@@ -9,7 +7,7 @@ them after the clue model's decision):
 2. Else both headers carry a labelled encounter / visit date and they differ -> a new document.
 3. A bare page number in the footer band (a line that is only "2" or "Page 2", no total) that
    restarts at 1 -> a new document; one that follows (n, then n + 1) -> the same document, unless
-   the earlier page is signed (a signed page ends its document, 2026-11-01).
+   the earlier page is signed.
 
 Only lines in the header / footer bands count, and bare numbers only on pages with line positions
 (a medication quantity on the last line of a page without them reads like a page number).

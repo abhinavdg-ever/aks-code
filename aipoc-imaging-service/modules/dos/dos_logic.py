@@ -10,13 +10,13 @@ Per page:
      header / footer dates (the extractor's own). Lab and other pages end with the
      Admit / Discharge pair (a misclassified discharge page). A tier not listed for the kind
      is not a candidate. Within a group the model's highest score wins. Its confidence
-     (2026-11-14, user; CONFIDENCE_LOGIC.md section 12, ``PageDate.reported``): the KV model's
+: the KV model's
      score for the chosen pair (``kv_reported``); a rule that picked another date than the
      model's best -> flipped (0.30); a rules-only pair -> backup (0.40).
   2. No key/value date, or one under ``signature_fallback_below``: the last electronic
      signature's date.
 
-Otherwise the page has no date of service. 2026-12-12 (user): nothing else reads the page
+Otherwise the page has no date of service.: nothing else reads the page
 -- no DOS label search in its first / last words (final or Tesseract text), no keyword
 pass, no dictated / transcribed date, no print-date rule; the extractor is the drop's.
 
@@ -64,7 +64,7 @@ class DosProfile:
     weak_last_keys: frozenset[str]
     # A weak key's date is a candidate only when scored above this; no other tier has a floor.
     weak_min_score: float
-    # 2026-11-01 (user): exam-date keys (group "exam"), the amended words and their reach,
+    # : exam-date keys (group "exam"), the amended words and their reach,
     # Report Date keys a discharge page takes as its discharge date, the page kinds that get
     # the keyword pass, the signature fallback and the neighbour consistency.
     exam_keys: frozenset[str] = frozenset()
@@ -73,16 +73,16 @@ class DosProfile:
     report_as_discharge_keys: frozenset[str] = frozenset()
     keyword_pass_kinds: frozenset[str] = frozenset()
     signature_fallback_below: float = 0.0
-    # 2026-11-23 (user): a date before this year is taken only when nothing recent is strong.
+    # : a date before this year is taken only when nothing recent is strong.
     old_before_year: int = 0
-    # 2026-12-18 (user: "DOS can't be less than 2015 atleast", then "put 2020 then", "Lets do 2015 and make it Not Found"): a date before this year is never a DOS.
+    # : a date before this year is never a DOS.
     floor_year: int = 0
     old_strong_at: float = 0.5
-    # 2026-12-02 (user): a weak date under the floor still counts when KV Extract accepted and
+    # : a weak date under the floor still counts when KV Extract accepted and
     # selected it and the rules scored it at this or more (a footer 'Date: 2-14-25').
     weak_edge_rule_score: float = 0.0
     weak_edge_max_confidence: float = 0.0
-    # 2026-12-09 (user): on these page families (L1, casefolded) a DOS is kept only when its
+    # : on these page families (L1, casefolded) a DOS is kept only when its
     # confidence is above the number (Demographics: a low model probability date is dropped).
     min_confidence_by_family: dict[str, float] = field(default_factory=dict)
 
@@ -251,14 +251,14 @@ class PageDate:
     is_pair: bool = False
     # A key/value date gave it (extraction_method kv).
     kv_backed: bool = False
-    # The stored confidence (2026-11-14, section 12); None -> confidence.backup(). ``confidence``
+    # The stored confidence; None -> confidence.backup. ``confidence``
     # above is the older value the fallbacks decide with.
     reported: Optional[float] = None
-    # 2026-12-06 (user): the key/value priority group a kv date came from (service, weak,
-    # weak_last, keyless ...) and whether the old-date rule picked it -- for the LLM flags D2 / D3.
+    # : the key/value priority group a kv date came from (service, weak,
+    # weak_last, keyless...) and whether the old-date rule picked it -- for the LLM flags D2 / D3.
     tier: str = ""
     old_rule: bool = False
-    # 2026-12-13 (user): two different dates each scored above 0.80 -- (the rival count, the score gap);
+    # : two different dates each scored above 0.80 -- (the rival count, the score gap);
     # the page is flagged D7 (always sent to the LLM) and its confidence cut by the gap.
     strong_rivals: int = 0
     strong_gap: Optional[float] = None
@@ -319,7 +319,7 @@ def kv_dated(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 STRONG_SCORE = 0.80
-# A patient banner line (name, DOB, MRN ...): its date is the chart's, not the note's (2026-12-13, user).
+# A patient banner line (name, DOB, MRN...): its date is the chart's, not the note's.
 _BANNER = re.compile(r"\b(?:DOB|D\.O\.B\.?|date of birth|MRN|medical record (?:number|no))\b", re.IGNORECASE)
 
 
@@ -346,7 +346,7 @@ def is_sticky(item: dict[str, Any]) -> bool:
 
 
 def mark_sticky(kv_dates: dict[str, list[dict[str, Any]]]) -> None:
-    """2026-12-13 (user: "sticky header dates get the last preference"): a header date that is a
+    """: a header date that is a
     patient banner (DOB / MRN on its line) or whose line repeats on ``STICKY_MIN_PAGES`` pages or
     more is marked ``sticky``; ``kv_page_date`` takes it only when the page has no other date."""
     pages_of: dict[str, set[str]] = {}
@@ -364,7 +364,7 @@ def mark_sticky(kv_dates: dict[str, list[dict[str, Any]]]) -> None:
 
 
 def strong_penalty(gap: float) -> float:
-    """2026-12-13 (user: "penalize basis the difference"): the factor on the confidence of a pick
+    """: the factor on the confidence of a pick
     with a rival above 0.80: ``floor`` at no gap, rising by ``slope`` per point of gap, never above 1.
     llm_canon.json flags.D7 floor / slope."""
     from common.llm_flags import threshold
@@ -399,7 +399,7 @@ def kv_page_date(
     ]
     if not dated:
         return None
-    # 2026-12-13 (user): a sticky header date (patient banner, a header line repeated on every page;
+    # : a sticky header date (patient banner, a header line repeated on every page;
     # mark_sticky) gets the last preference: taken only when the page has no other date.
     own = [it for it in dated if not is_sticky(it)]
     item = min(own or dated, key=lambda it: (rank[_group(it, prof, rank)], -score(it)))
@@ -414,7 +414,7 @@ def kv_page_date(
     group = _group(item, prof, rank)
     rivals = [it for it in dated if _group(it, prof, rank) == group and str(it["iso"]) != iso
               and score(it) >= 0.8 * score(item)]
-    # 2026-11-20 (user): the confidence is the row the shown date came from; when several rows
+    # : the confidence is the row the shown date came from; when several rows
     # hold that same date, KV Extract's selected (accepted) one.
     source = next((it for it in dated if it.get("selected") and str(it["iso"]) == iso
                    and str(it.get("iso_to") or "") == iso_to), item)
@@ -431,7 +431,7 @@ def kv_page_date(
         found.reported = (found.reported if found.reported is not None else conf.backup()) * factor
     if (not relaxed and item.get("tier") == "weak" and score(item) <= prof.weak_min_score
             and prof.weak_edge_max_confidence > 0):
-        # 2026-12-02 (user): a weak date kept by weak_edge: its model score (2026-12-04), capped.
+        # : a weak date kept by weak_edge: its model score, capped.
         cap = prof.weak_edge_max_confidence
         found.confidence = min(found.confidence, cap)
         found.reported = min(found.reported, cap) if found.reported is not None else cap
@@ -439,10 +439,10 @@ def kv_page_date(
 
 
 def weak_edge(item: dict[str, Any], prof: Optional[DosProfile] = None) -> bool:
-    """2026-12-02 (user): a weak key's date the model scored under ``weak_min_score`` still
+    """: a weak key's date the model scored under ``weak_min_score`` still
     counts when KV Extract accepted and selected it and the rules scored it at
     ``weak_edge.min_rule_score`` or more, at any model score and anywhere on the page. Its
-    confidence: its model score (2026-12-04), capped at ``weak_edge.max_confidence`` (0.30)."""
+    confidence: its model score, capped at ``weak_edge.max_confidence`` (0.30)."""
     prof = prof or profile()
     if prof.weak_edge_rule_score <= 0 or not item.get("selected"):
         return False
@@ -451,10 +451,7 @@ def weak_edge(item: dict[str, Any], prof: Optional[DosProfile] = None) -> bool:
 
 
 def kv_reported(item: dict[str, Any], dated: Optional[list[dict[str, Any]]] = None) -> float:
-    """A key/value date's stored confidence: the row's own (``kv_confidence`` from staging:
-    model_score alone since 2026-12-04, user; 0.60 with rules only;
-    2026-11-20, user: the winning row's, no longer cut to ``flipped`` when the rules' priority
-    picked another date than the model's best); ``confidence.backup`` when the row has none."""
+    """A key/value date's stored confidence: the row's own; ``confidence.backup`` when the row has none."""
     value = item.get("kv_confidence")
     if value is not None:
         return float(value)
@@ -515,7 +512,7 @@ def admit_discharge_date(
     if admit and discharge and discharge[0] < admit[0]:
         discharge = None
     if admit and discharge is None and reports:
-        # 2026-11-01 (user): no discharge date: the Report Date on or after the admit date.
+        # : no discharge date: the Report Date on or after the admit date.
         later = [it for it in reports if str(it.get("iso") or "") >= admit[0]]
         if later:
             best = max(later, key=lambda it: float(it.get("confidence") or 0))
@@ -530,14 +527,14 @@ def admit_discharge_date(
     # Both ends must be right: the weaker side's.
     kv_scores = [s[1] for s in used if s[1] is not None]
     confidence = min(kv_scores)
-    # Stored: the weaker side's (2026-11-14): its KV model score, a rules-only side a backup.
+    # Stored: the weaker side's: its KV model score, a rules-only side a backup.
     return PageDate(start, end, confidence, "+".join(s[2] for s in used), "admit_discharge",
                     is_pair=end != start, kv_backed=bool(kv_scores),
                     reported=min(reported.values()) if reported else conf.backup())
 
 
 def signature_page_date(signature_dates: list[str], prof: Optional[DosProfile] = None) -> Optional[PageDate]:
-    """2026-11-01 (user): the last electronic signature's date (the main doctor's) on the page."""
+    """: the last electronic signature's date (the main doctor's) on the page."""
     prof = prof or profile()
     dated = [iso for iso in signature_dates if is_iso_date(iso)]
     if not dated:
@@ -550,14 +547,14 @@ def signature_page_date(signature_dates: list[str], prof: Optional[DosProfile] =
 
 
 def is_old(iso: Optional[str], prof: Optional[DosProfile] = None) -> bool:
-    """A date before the profile's old_before_year (2026-11-23, user: 2011 dates read as DOS)."""
+    """A date before the profile's old_before_year."""
     prof = prof or profile()
     match = re.match(r"(\d{4})-", str(iso or ""))
     return bool(prof.old_before_year and match and int(match.group(1)) < prof.old_before_year)
 
 
 def below_floor(iso: Optional[str], prof: Optional[DosProfile] = None) -> bool:
-    """2026-12-18 (user: "how are we getting dates in 1979? ... DOS can't be less than 2015", "put 2020 then"): a date
+    """: a date
     before the profile's floor_year is never a date of service (a birth date, a history date)."""
     prof = prof or profile()
     match = re.match(r"(\d{4})-", str(iso or ""))
@@ -628,7 +625,7 @@ def _row(page: dict, page_date: Optional[PageDate], prof: DosProfile) -> dict:
         "match_type": match_type,
         "final_dos": page_date.dos_from if page_date else "",
         "keyword": page_date.keyword if page_date else None,
-        # 2026-11-14 (section 12): the stored confidence; no DOS -> none.
+        # The stored confidence; no DOS -> none.
         "confidence": round(page_date.stored_confidence, 4) if page_date else None,
         "page_source": page_date.source if page_date else "",
         "kv_backed": bool(page_date and (page_date.source == "kv" or page_date.kv_backed)),
@@ -642,8 +639,7 @@ PROGRESS_NOTE = "Progress Note"
 
 def neighbour_flags(order: list[str], dos: dict[str, Optional[str]], families: dict[str, str],
                     confidence: dict[str, Optional[float]]) -> dict[str, dict[str, Any]]:
-    """D6 (2026-12-09, user: "if DOS extracted in a page marked Progress Note <> 2 neighboring Progress
-    Notes - then flag for LLM"): a Progress Note page whose extracted DOS differs from the DOS of both
+    """D6: a Progress Note page whose extracted DOS differs from the DOS of both
     its neighbours, each a Progress Note with a DOS. ``order``: the chart's pages in order, blank / junk
     pages left out (they are nobody's neighbour); page name -> DOS (ISO), family, confidence."""
     from common.llm_flags import flag
@@ -660,7 +656,7 @@ def neighbour_flags(order: list[str], dos: dict[str, Optional[str]], families: d
 
 def llm_flags(page_text: str, found: Optional[PageDate], candidates: list[dict[str, Any]], kind: str,
               prof: DosProfile) -> list[dict[str, Any]]:
-    """D1-D5 (2026-12-06, user; llm_canon.json flags): the very bad, unsure DOS picks for the LLM
+    """D1-D5: the very bad, unsure DOS picks for the LLM
     stage. Only what the page itself shows (no continuity):
 
     D1 a date was read but its confidence is under 0.40;
@@ -669,8 +665,8 @@ def llm_flags(page_text: str, found: Optional[PageDate], candidates: list[dict[s
     D3 the pick is a date before 2020 taken by the old-date rule;
     D4 a DOS label is on the page but no date was read;
     D5 2+ different dates in the page kind's top key/value priority group and the pick under 0.50;
-    D7 two different dates each scored above 0.80 (2026-12-13, user): always sent.
-    """
+    D7 two different dates each scored above 0.80: always sent.
+"""
     from common.llm_flags import flag, threshold
 
     out: list[dict[str, Any]] = []
@@ -715,13 +711,13 @@ def detect_dos_per_page(
     (``admit_discharge_date``). Then the key/value date chosen by the page kind's priority,
     else (none, or one under ``signature_fallback_below``) the last electronic signature's
     date, else nothing. Only the dates KV Extract read count: no label search at the page's
-    first / last words, no dictated date, no print-date rule (2026-12-12, user).
+    first / last words, no dictated date, no print-date rule.
 
     ``kv_dates`` maps a page name to every key/value date the rules accepted (``iso``,
     optional ``iso_to``, ``tier``, ``keyword``, ``confidence`` = the model's score).
     ``page_families`` maps a page name to its classification L1 (the page kind); a page
     without one is "other". ``signature_dates`` maps a page name to its signature dates.
-    """
+"""
     prof = profile()
     mark_sticky(kv_dates or {})
     pages: list[dict] = []
@@ -737,14 +733,14 @@ def detect_dos_per_page(
         page_name = page.get("page_name") or ""
 
         # The key/value date, by the page kind's priority; a discharge page's stay first.
-        # 2026-12-18 (user): a date before floor_year is no candidate at all.
+        # : a date before floor_year is no candidate at all.
         candidates = [c for c in (kv_dates or {}).get(page_name) or []
                       if not below_floor(str(c.get("iso") or ""), prof)]
         kind = page_kind((page_families or {}).get(page_name, ""), prof)
 
         def choose(cands: list[dict[str, Any]], allow_old: bool) -> Optional[PageDate]:
             """The decision chain; without ``allow_old`` a date before old_before_year is no
-            candidate anywhere in it (2026-11-23, user)."""
+            candidate anywhere in it."""
             def recent(iso: Optional[str]) -> bool:
                 return allow_old or not is_old(iso, prof)
 
@@ -757,7 +753,7 @@ def detect_dos_per_page(
                 found = admit_discharge_date(_kv_stay(dated), prof, reports)
             if found is None:
                 found = kv_page_date(cands, kind, prof)
-            # 2026-11-01 (user): no DOS, or a weak one: the last electronic signature's date.
+            # : no DOS, or a weak one: the last electronic signature's date.
             if found is None or found.confidence < prof.signature_fallback_below:
                 sig = [d for d in (signature_dates or {}).get(page_name) or []
                        if recent(to_iso_date(d) or d) and not below_floor(to_iso_date(d) or d, prof)]
@@ -766,7 +762,7 @@ def detect_dos_per_page(
                     found = signed
             return found
 
-        # 2026-11-23 (user): dates before old_before_year (2020) are deprioritised -- the chain runs
+        # : dates before old_before_year (2020) are deprioritised -- the chain runs
         # without them first; an old date is taken only when nothing recent was found, or only a
         # weak one (under old_strong_at) and the old one is stronger.
         found = choose(candidates, allow_old=not prof.old_before_year)
@@ -778,12 +774,12 @@ def detect_dos_per_page(
                     found.old_rule = True
         floor = prof.min_confidence_by_family.get(((page_families or {}).get(page_name) or "").strip().casefold())
         if found is not None and floor is not None and found.stored_confidence <= floor:
-            # 2026-12-09 (user): "Inside Demographics pages - a low model probability date - drop".
+            # : "Inside Demographics pages - a low model probability date - drop".
             found = None
 
         page["llm_flags"] = llm_flags(page_text, found, candidates, kind, prof)
         pages.append(page)
         founds.append(found)
-    # 2026-12-04 (user): no neighbour step -- a page keeps its own date or none (was: an undated
+    # : no neighbour step -- a page keeps its own date or none (was: an undated
     # or weak page between two agreeing pages took their date; a stray one was dropped).
     return [_row(page, found, prof) for page, found in zip(pages, founds)]

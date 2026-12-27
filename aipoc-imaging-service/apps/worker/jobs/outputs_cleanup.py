@@ -1,4 +1,4 @@
-"""core-pipeline/outputs/ is scratch space (2026-11-07, user).
+"""core-pipeline/outputs/ is scratch space.
 
 Chart working folders live under ``DATA_ROOT`` (default ``core-pipeline/outputs/charts``).
 They are not deleted after every run yet: re-running only some stages
@@ -8,7 +8,7 @@ Until those move into the database, a chart folder nobody has run for
 of each day, with the log purge (orchestrator/run_stats.new_trigger).
 
 Safety: only a ``DATA_ROOT`` inside ``core-pipeline/outputs/`` is ever purged. A
-``DATA_ROOT`` pointed elsewhere (an old .env still naming ``review-ui/data/folders``) is
+``DATA_ROOT`` pointed elsewhere (an old.env still naming ``review-ui/data/folders``) is
 left alone unless ``OUTPUTS_PURGE_ANYWHERE=true``.
 """
 from __future__ import annotations

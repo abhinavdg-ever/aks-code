@@ -46,7 +46,7 @@ def _eligible(settings: Settings) -> list[FolderSummary]:
         params=FolderListParams(sort="filename", sort_dir="asc"),
         metadata_dir=None if production else settings.resolved_metadata_root,
     )
-    # 2026-12-17 (user): Spanish charts were left out here; since 2026-12-18 (user: "an Option for language in the
+    # : Spanish charts were left out here; every chart comes with its language and the Accuracy View filters (Spanish off by default).
     # Chart column") every chart comes with its language and the Accuracy View filters (Spanish off by default).
     return [
         folder
@@ -58,7 +58,7 @@ def _eligible(settings: Settings) -> list[FolderSummary]:
 
 
 def _languages(settings: Settings) -> dict[str, str]:
-    """Each chart's chart_list.language (2026-12-18, user); none when it cannot be read -- a filter, never a reason
+    """Each chart's chart_list.language; none when it cannot be read -- a filter, never a reason
     to fail the report."""
     try:
         return chart_languages()
@@ -84,12 +84,12 @@ def load_report(
     settings: Settings, source: GroundTruthSource = "latest", fresh: bool = False
 ) -> AccuracyReportResponse:
     """The report, from the cache when it is under REPORT_TTL_SEC old and
-    ``fresh`` is not asked for. On Cosmos (2026-11-08) it is built chart by chart from the
+    ``fresh`` is not asked for. On Cosmos it is built chart by chart from the
     same imaging document the chart view reads (_build_report_cosmos)."""
 
     from app.services import extracted_mode
 
-    # Extracted: LLM or No LLM (2026-12-05) builds its own report.
+    # Extracted: LLM or No LLM builds its own report.
     from app.services import final_source
 
     from app.services import tag_archive

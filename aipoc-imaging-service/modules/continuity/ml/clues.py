@@ -3,8 +3,7 @@ clue model is trained on (``build_data.py`` writes the table ``training/continui
 trains on) and the pipeline runs (``model.py``). Change a clue here and rebuild the data and
 retrain; never in a copy.
 
-The ~30 base clues are ported from Training/boundary/boundary_features.py (head = first 6 lines,
-tail = last 10; 2026-11-02). Added 2026-11-22 (Brief 3 section 2.2):
+The ~30 base clues are ported from Training/boundary/boundary_features.py. Added 2026-11-22 (Brief 3 section 2.2):
 
 * **signature types** (2.2a): only a signature that ends the note (``sig_tail_a``) points to a
   break; a signature followed by another section (``sig_before_next_section``, and
@@ -203,7 +202,7 @@ def pair_feats(a, b, fa, fb):
     return f
 
 
-# 2026-11-29 (user): a page that opens mid-sentence ("healthy." under page A's "Diet").
+# : a page that opens mid-sentence ("healthy." under page A's "Diet").
 RE_LOWER_START = re.compile(r'[a-z]{3,}')
 RE_TERMINAL = re.compile(r'[.!?:;)\]"]\s*$')
 RE_DIGITS = re.compile(r'\d+')
@@ -255,7 +254,7 @@ def _opens_continuation(line):
 
 
 # Sections only a visit note prints. A lab / imaging report also heads Exam, Diagnosis, Orders and
-# Impression, so those do not make a page a note (2026-11-22: the reviewed lab pages, as the family
+# Impression, so those do not make a page a note.
 # priority rule's subjective-or-plan condition).
 NOTE_ONLY_SECTIONS = {'Chief complaint', 'History of present illness', 'Review of systems', 'Past medical history',
                       'Past surgical history', 'Family history', 'Social history', 'Vitals',
@@ -285,7 +284,7 @@ def signature_kinds(t):
             kinds.append((i, 'header'))
         elif in_note and any(0 <= i - r <= window for r in result_at):
             # A result block's signature closes the block only on a page of a visit note; on a
-            # stand-alone lab / imaging report it is the report's own end (2026-11-22, reviewer:
+            # stand-alone lab / imaging report it is the report's own end.
             # consecutive Lab Report pages signed by the lab are separate documents).
             kinds.append((i, 'embedded'))
         elif any(_opens_section(x) for x in ls[i + 1:]):
@@ -302,8 +301,8 @@ def signature_kinds(t):
         'sig_embedded': sum(1 for _, k in kinds if k == 'embedded'),
         'sig_header': any(k == 'header' for _, k in kinds),
         # Page n+1 opening a continuation heading (Additional Documentation, Results, Orders
-        # Placed ...): not a Progress Note heading -- a page opening on Chief Complaint after a
-        # signature starts a new note (measured on train + val, 2026-11-22).
+        # Placed...): not a Progress Note heading -- a page opening on Chief Complaint after a
+        # signature starts a new note.
         'opens_section': any(_opens_continuation(l) for l in head[:2]),
         'opens_addendum': bool(add and any(add.search(l) for l in head[:2])),
     }
@@ -345,7 +344,7 @@ FEATURES = (
     'same_L1', 'same_L2', 'same_specialty', 'a_chars', 'b_chars', 'a_short_tail', 'visual_a', 'visual_b',
     'l1_in_top5_b', 'l1_in_top5_a', 'type_change_weak',
     *(f'prev_{c}' for c in NEIGHBOUR), *(f'next_{c}' for c in NEIGHBOUR),
-    # 2026-11-29 (user): appended -- page B starts mid-sentence, page A's last own line is cut off.
+    # : appended -- page B starts mid-sentence, page A's last own line is cut off.
     # The deployed model reads only its settings.json features, so these wait for the next retrain.
     'b_starts_lower', 'a_cut_open',
 )

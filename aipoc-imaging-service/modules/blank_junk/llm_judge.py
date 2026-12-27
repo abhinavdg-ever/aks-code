@@ -1,4 +1,4 @@
-"""The LLM judge for short pages (2026-11-23, user): ``BLANK_JUNK_LLM=true``.
+"""The LLM judge for short pages: ``BLANK_JUNK_LLM=true``.
 
 A short page with some content of its own, after a full page with Progress Note headers, is the
 case the rules find hardest: is it the note carried on (a diagnosis, a plan line, the signing) or a
@@ -8,9 +8,9 @@ answers Main / Junk / Blank with a confidence and a reason.
 
 * Azure OpenAI only (the client's tenant): ``AZURE_OPENAI_ENDPOINT``, ``AZURE_OPENAI_KEY``,
   ``AZURE_OPENAI_DEPLOYMENT``, ``AZURE_OPENAI_API_VERSION``. Off, or not configured: the rules
-  decide, and ``status()`` says why.
+  decide, and ``status`` says why.
 * It overrules only the short page's soft verdicts and the classifier (``REVIEWABLE``); the hard
-  junk rules (RF, RB, SH, SN, R1 ...) decide before it is asked.
+  junk rules (RF, RB, SH, SN, R1...) decide before it is asked.
 * Every call's tokens go to ``run_usage`` and the page's ``page_usage`` row
   (``apps.worker.usage.add_llm_call``), priced by ``resources/canon/price_canon.json``.
 * A failed call keeps the rules' verdict and records the error in the page's votes.
@@ -29,12 +29,12 @@ from typing import Any, Optional
 logger = logging.getLogger(__name__)
 
 # Short-page verdicts the judge may overrule (the classifier's R5 included).
-# 2026-11-28 (user): the short route's soft checks S7-S15 (were S1, S1S, S2-S7) and the model (O1, was R5).
+# : the short route's soft checks S7-S15 (were S1, S1S, S2-S7) and the model (O1, was R5).
 REVIEWABLE = ("S7", "S8", "S9", "S11", "S12", "S13", "S14", "S15", "O1")
 PREVIOUS_CHARS = 4000
 PAGE_CHARS = 2500
 TIMEOUT_SECONDS = 60
-ATTEMPTS = 1  # 2026-12-12 (user): one try, no retries
+ATTEMPTS = 1  # : one try, no retries
 
 SYSTEM = (
     "You review pages of scanned medical records. You are given the PREVIOUS page (a full clinical "
@@ -57,7 +57,7 @@ def settings() -> dict[str, Any]:
     from common import config
 
     return {
-        # 2026-12-05 (user): LLM_ENABLED is the master switch over every LLM module.
+        # : LLM_ENABLED is the master switch over every LLM module.
         "enabled": bool(getattr(config, "LLM_ENABLED", True)) and bool(getattr(config, "BLANK_JUNK_LLM", False)),
         "endpoint": (getattr(config, "AZURE_OPENAI_ENDPOINT", "") or "").rstrip("/"),
         "key": getattr(config, "AZURE_OPENAI_KEY", "") or "",
@@ -68,7 +68,7 @@ def settings() -> dict[str, Any]:
 
 
 def reasoning_model(deployment: str) -> bool:
-    """GPT-5 and later / o-series (2026-11-23, user: gpt-5-mini; 2026-12-19, user: gpt-6-luna): no
+    """GPT-5 and later / o-series: no
     temperature, max_completion_tokens with the reasoning tokens in it, and a reasoning effort. Told by the
     deployment name: gpt-N (or gptN) with N >= 5."""
     name = (deployment or "").lower()
@@ -76,7 +76,7 @@ def reasoning_model(deployment: str) -> bool:
     return bool(found and int(found.group(1)) >= 5) or name.startswith(("o1", "o3", "o4"))
 
 
-# 2026-12-20 (user, VM: gpt-6-luna answered HTTP 400 "'reasoning_effort' does not support 'minimal' ... Supported
+# 2026-12-20 (user, VM: gpt-6-luna answered HTTP 400 "'reasoning_effort' does not support 'minimal'... Supported
 # values are: 'none', 'low', 'medium', 'high', and 'xhigh'"): GPT-6 and later have no "minimal"; its nearest is "none".
 GPT6_EFFORTS = ("none", "low", "medium", "high", "xhigh")
 
@@ -188,7 +188,7 @@ def judge(chart_id: Optional[int], messages: list[dict[str, str]], page_id: Opti
             content = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
             from common.llm_usage import tokens_of
 
-            # 2026-12-05 (user): the tokens go with the answer, for staging/llm_usage.csv.
+            # : the tokens go with the answer, for staging/llm_usage.csv.
             answer = parse(content) or {"error": "the answer was not the JSON asked for"}
             answer["tokens"] = tokens_of(data.get("usage"))
             answer["model"] = s["deployment"]
@@ -201,8 +201,7 @@ def judge(chart_id: Optional[int], messages: list[dict[str, str]], page_id: Opti
 def record_usage(chart_id: Optional[int], deployment: str, used: dict[str, Any], *,
                  page_id: Optional[int] = None, modules: tuple[str, ...] = (), cases: tuple[str, ...] = (),
                  tokens: Optional[dict[str, int]] = None, outcome: str = "ok") -> None:
-    """The call's tokens on the chart's run_usage row and the page's page_usage row (2026-11-23,
-    user: record the usage; per page 2026-12-06). ``tokens``: already read with
+    """The call's tokens on the chart's run_usage row and the page's page_usage row. ``tokens``: already read with
     ``common.llm_usage.tokens_of`` (then ``used`` is ignored)."""
     if chart_id is None:
         return

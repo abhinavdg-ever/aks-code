@@ -77,8 +77,8 @@ const DEFAULT_SECTIONS: ImagingSectionsProcessed = {
 /** The DOS of a page with no date (DOS_DEFAULT_DATE in dos_canon.json). A business rule,
  * not a reading: it carries no confidence. */
 export const DEFAULT_DOS = "2222-02-02";
-/** The Final DOS of a stand-alone non-visit document (Demographics, Problem List ...):
- * DOS_NON_VISIT_DATE in dos_canon.json (2026-10-27, user). */
+/** The Final DOS of a stand-alone non-visit document (Demographics, Problem List...):
+ * DOS_NON_VISIT_DATE in dos_canon.json. */
 export const NON_VISIT_DOS = "2222-02-22";
 
 function text(value: string | null | undefined): string | null {
@@ -159,7 +159,7 @@ type Props = {
   compact?: boolean;
   /** Admins: the current page from both X-Extracted modes, for Extracted and Extracted (LLM). */
   extractedPages?: ExtractedPages | null;
-  /** The full-screen Results drawer: the same panel as the side one (2026-12-16, user), keys only while full screen. */
+  /** The full-screen Results drawer: the same panel as the side one, keys only while full screen. */
   fullView?: boolean;
 };
 
@@ -168,7 +168,7 @@ export type GroundTruthLeave = {
   dirty: boolean;
   accept: () => Promise<boolean>;
   discard: () => void;
-  /** Saves the page as shown when the reviewer moves to another page (2026-12-16); unset when they may not save. */
+  /** Saves the page as shown when the reviewer moves to another page; unset when they may not save. */
   autoSave?: () => Promise<boolean>;
 };
 
@@ -217,7 +217,7 @@ function finalDosValue(
 ): string {
   // imaging_final's Final DOS: the document's first dated page's date.
   const carried = side === "from" ? page.finalDosFrom : page.finalDosTo ?? page.finalDosFrom;
-  // 2026-12-01 (user): no 2222-02-22 -- a non-visit page (Demographics ...) shows its own date, or
+  // : no 2222-02-22 -- a non-visit page (Demographics...) shows its own date, or
   // Not Found (runs from before still store the placeholder).
   if (carried && carried.trim().startsWith(NON_VISIT_DOS)) return extracted;
   if (carried) return displayIsoDates(carried);
@@ -228,8 +228,8 @@ function finalDosValue(
   return date;
 }
 
-/** A ground-truth DOS of 2222-02-22 (a non-visit page, as entered before 2026-12-01) matches
- * whatever the page shows, its own date or Not Found (2026-12-01, user). */
+/** A ground-truth DOS of 2222-02-22 matches
+ * whatever the page shows, its own date or Not Found. */
 function nonVisitTruth(truth: string): boolean {
   return truth.trim().startsWith(NON_VISIT_DOS);
 }
@@ -240,7 +240,7 @@ function notFoundValue(value: string): boolean {
 }
 
 
-/** Member fields on a blank / junk page: the values read are shown (2026-11-04, user); Skipped
+/** Member fields on a blank / junk page: the values read are shown; Skipped
  * only when nothing was read. Scored the same way (accuracy.ts). */
 function memberSkip(page: ImagingPageResult): { skipped: true } | undefined {
   if (!isSkippedBlankPage(page)) return undefined;
@@ -285,7 +285,7 @@ function fmtConfidence(
   return `${pct.toFixed(1)}%`;
 }
 
-/** The image quality score (2026-11-14, user: a measurement, not a confidence): "Score: 85/100",
+/** The image quality score: "Score: 85/100",
  * never in the confidence colours (ConfidenceCell only colours "NN.N%"). */
 function fmtMeasurement(
   value: number | null | undefined,
@@ -301,14 +301,14 @@ function fmtMeasurement(
 /** A Final value's confidence when the run stored one, else the Extracted value's. */
 const MEMBER_CONF_KEYS = ["member_name", "member_dob", "member_id"];
 
-/** A member field's confidence (2026-11-23, user: a Not Found DOB showed the page's 55.7%): its own
+/** A member field's confidence: its own
  * Final confidence; a field not found reads MEMBER_NOT_FOUND (90%); a field read without
  * one shows the page's one member confidence only on rows from before the per-field confidences. */
 function memberFieldConfidence(page: ImagingPageResult, key: string, value: string | null | undefined): number | null {
   const found = (value ?? "").trim() !== "" && (value ?? "").trim().toLowerCase() !== "not found";
   const stored = page.finalConfidences?.[key];
   if (found && typeof stored === "number") return stored;
-  // 2026-11-23 (user): not found -> 80%; 2026-12-01 (user): 90%, whatever an older run stored.
+  // : not found -> 80%: 90%, whatever an older run stored.
   if (!found) return MEMBER_NOT_FOUND;
   if (MEMBER_CONF_KEYS.some((k) => typeof page.finalConfidences?.[k] === "number")) return null;
   return page.memberConfidence ?? null;
@@ -326,8 +326,7 @@ const ROW_METRIC: Record<string, string> = {
   "Provider Signature": "provider", "Text Orientation": "orientation",
 };
 
-/** A confidence cell coloured by its metric's own score (2026-12-13, user: "I dont want a blanket 80,
- * and 50 ... personalized on metric"): High 5, Medium 4 / 3, Low 2 / 1, with the score in the tooltip.
+/** A confidence cell coloured by its metric's own score: High 5, Medium 4 / 3, Low 2 / 1, with the score in the tooltip.
  * A row that is not one of the seven metrics is not coloured. */
 function ConfidenceCell({ text, label }: { text: string; label?: string }) {
   const match = /^(\d+(?:\.\d+)?)%$/.exec(text.trim());
@@ -343,7 +342,7 @@ function ConfidenceCell({ text, label }: { text: string; label?: string }) {
   );
 }
 
-/** The stored Blank / Junk verdict. A duplicate is not junk (2026-10-29, user): it
+/** The stored Blank / Junk verdict. A duplicate is not junk: it
  * reads as sent, "No" unless its original is blank or junk. */
 function fmtBlankOrJunk(
   value: string | boolean | null | undefined,
@@ -356,8 +355,7 @@ function fmtBlankOrJunk(
   return String(value);
 }
 
-/** A Duplicate label or ground-truth entry as yes / partial / no ("Duplicate of 4" and
- * "Copy of 4" are the labels before 2026-11-13). */
+/** A Duplicate label or ground-truth entry as yes / partial / no. */
 function duplicateSide(value: string | null | undefined): "yes" | "partial" | "no" | null {
   const folded = (value ?? "").trim().toLowerCase();
   if (folded.startsWith("yes") || folded.startsWith("duplicate")) return "yes";
@@ -405,9 +403,9 @@ function fmtHandwriting(
 // two-class model the page was classified but these were never measured.
 const NOT_MEASURED = "Not Available";
 
-/** Is Readable (2026-11-28, user; was Visibility): Yes / No from the is_readable column
+/** Is Readable: Yes / No from the is_readable column
  * (core-pipeline modules/ocr/readability.py). A page of an older run has none: its page-tag
- * visibility is shown as Yes / No (2026-11-29, user; was Visible / Not visible). */
+ * visibility is shown as Yes / No. */
 /** A page whose Blank / Junk verdict is Blank ("Yes (Blank)"). */
 function isBlankPage(page: Pick<ImagingPageResult, "blankOrJunk">): boolean {
   return /\bblank\b/i.test(String(page.blankOrJunk ?? ""));
@@ -418,14 +416,14 @@ function fmtReadability(
   processed = true,
 ): string {
   if (!processed) return YET_TO_PROCESS;
-  // 2026-11-29 (user): a Blank page is Not Applicable, whatever stage 5 measured.
+  // : a Blank page is Not Applicable, whatever stage 5 measured.
   if (isBlankPage(page)) return "Not Applicable";
-  // Readability v2 (2026-11-28): R0 = a blank page, Not Applicable. Plain Yes / No, no review mark
-  // (2026-11-29, user).
+  // Readability v2: R0 = a blank page, Not Applicable. Plain Yes / No, no review mark
+  // .
   if (page.readabilityRule === "R0") return "Not Applicable";
   if (page.isReadable === true || page.isReadable === false) return page.isReadable ? "Yes" : "No";
   if (page.isVisible === null || page.isVisible === undefined) return NOT_MEASURED;
-  // 2026-11-29 (user): an older run's visibility reads Yes / No too.
+  // : an older run's visibility reads Yes / No too.
   return page.isVisible ? "Yes" : "No";
 }
 
@@ -452,7 +450,7 @@ function fmtQualityTag(value: string | null | undefined, processed = true): stri
   return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
 }
 
-/** The L1s that carry a specialty (2026-11-01, user); every other page shows Not
+/** The L1s that carry a specialty; every other page shows Not
  * Applicable. Mirrors SPECIALTY_FAMILIES in core-pipeline imaging_final. */
 const SPECIALTY_FAMILIES = new Set([
   "progress note", "lab report", "discharge summary", "operative note", "procedure note",
@@ -476,7 +474,7 @@ export function splitPageType(value: string | null | undefined): {
   if (!match) return { family: raw, subtype: raw };
   const family = match[1].trim();
   // "Lab Report (Diagnostic Study) (Others)": the lazy split leaves "Diagnostic Study) (Others";
-  // read it back as "Diagnostic Study (Others)" (2026-11-15).
+  // read it back as "Diagnostic Study (Others)" .
   let subtype = match[2].trim();
   if (subtype.includes(") (")) subtype = `${subtype.replace(/\)\s*\(/g, " (")})`;
   if (!family || !subtype) return { family: raw, subtype: raw };
@@ -492,7 +490,7 @@ function fmtDocument(page: ImagingPageResult): string {
   return page.documentLabel || `${position} (Doc ${page.documentSeq})`;
 }
 
-/** The page's place in its encounter (2026-12-11, user): Start / Continue / End, counted over the
+/** The page's place in its encounter: Start / Continue / End, counted over the
  * encounter's own pages -- an Additional page (after the note end) has none, so a note's End is its
  * last main page, not a trailing Additional page. A one-page encounter is "Start and End". */
 export function encounterRole(
@@ -512,8 +510,7 @@ export function encounterRole(
   return first ? "Start" : last ? "End" : "Continue";
 }
 
-/** The encounter's one Sign Page (2026-12-11, user: "every encounter should have exactly one sign.
- * End first, first next"): the page whose Final signature survived (imaging_final keeps one per
+/** The encounter's one Sign Page: the page whose Final signature survived (imaging_final keeps one per
  * encounter, the end first, else the first page); with none, continuity's note-end page. */
 function isSignPage(page: ImagingPageResult, pages: readonly ImagingPageResult[]): boolean {
   if (page.documentSeq == null) return Boolean(page.isNoteEnd);
@@ -524,7 +521,7 @@ function isSignPage(page: ImagingPageResult, pages: readonly ImagingPageResult[]
 }
 
 /** Inside a Progress Note (or Operative Note) encounter: Main Section, Sign Page (the encounter's one
- * signed page, isSignPage) or Additional (2026-12-11, user). Null outside one. The Sign Page wins over
+ * signed page, isSignPage) or Additional. Null outside one. The Sign Page wins over
  * Additional: the signature that survives may sit on the encounter's last page. */
 export function encounterSection(page: ImagingPageResult, pages: readonly ImagingPageResult[] = []): string | null {
   const section = (page.noteSection ?? "").trim().toLowerCase();
@@ -533,8 +530,8 @@ export function encounterSection(page: ImagingPageResult, pages: readonly Imagin
   return section === "additional" ? "Additional" : "Main Section";
 }
 
-/** Additional Details' Continuation (2026-12-11, user): "Encounter #3 – Start · Main Section ·
- * Progress Note (CC/HPI)"; an Additional page reads "Encounter #3 · Additional · ..." with no
+/** Additional Details' Continuation: "Encounter #3 – Start · Main Section ·
+ * Progress Note (CC/HPI)"; an Additional page reads "Encounter #3 · Additional ·..." with no
  * Start / Continue / End. A junk group keeps its own label ("New (Junk 4)"). */
 function fmtContinuation(page: ImagingPageResult, pages: readonly ImagingPageResult[] = []): string {
   const doc = fmtDocument(page);
@@ -551,7 +548,7 @@ function fmtContinuation(page: ImagingPageResult, pages: readonly ImagingPageRes
   return text;
 }
 
-/** 2026-12-13 (user): a three-level type shows its L1 / L2 as the Page Type and the part in
+/**: a three-level type shows its L1 / L2 as the Page Type and the part in
  * brackets as the Subtype -- "Lab Report" + "Diagnostic Study (Echocardiogram Report)" reads
  * "Lab Report / Diagnostic Study" + "Echocardiogram Report". Display only: matching reads the stored
  * parts. */
@@ -563,7 +560,7 @@ function shownParts(
   const inner = /^(.+?)\s*\((.+)\)\s*$/.exec((subtype ?? "").trim());
   if (!family || !inner) return { family: family ?? null, subtype: subtype ?? null };
   const leaf = inner[2].trim();
-  // 2026-12-20 (user: "Visual EKG Report - Can the frontend show as Graph instead of Report"): a Visual page's
+  // : a Visual page's
   // Diagnostic Study report shows as its graph. Display only: the stored type and the GT match keep "Report"
   // (a GT "EKG Graph" already matches the EKG Report).
   const graph =
@@ -596,13 +593,13 @@ type CompareRow = {
   id: string;
   label: string;
   extracted: string;
-  /** Admins (2026-12-09, user): Extracted as each X-Extracted mode returns it, shown as
+  /** Admins: Extracted as each X-Extracted mode returns it, shown as
    * Extracted (raw) and Extracted (LLM). Display only: ``extracted`` stays what the marks read. */
   extractedModes?: { raw: string; llm: string; llmChecked: boolean };
   /** 2026-12-12 (overhaul): Final (LLM) -- the row's value with the LLM's Final answers; ``checked``
    * when the LLM answered this row's question (else the Final value, plain). */
   finalLlm?: { value: string; checked: boolean; sent?: boolean; grey?: boolean; greySent?: boolean };
-  /** 2026-12-13 (user: "match and tick on Final (LLM)"): the value the marks score -- the Final (LLM)
+  /**: the value the marks score -- the Final (LLM)
    * value where the LLM answered the row, else Final (``processed``). */
   scored?: string;
   processed: string;
@@ -626,7 +623,7 @@ type CompareRow = {
   noMark?: boolean;
   /** No algorithm value is offered in the Ground Truth cell (a Page Subtype that does not fit the Page Type). */
   noOffer?: boolean;
-  /** 2026-12-17 (user): the page is a Duplicate (Yes) on both sides -- not scored, every field ticked. */
+  /**: the page is a Duplicate (Yes) on both sides -- not scored, every field ticked. */
   bothDuplicate?: boolean;
   /** A required label. Shown solid. Other empty labels stay faint. */
   key?: boolean;
@@ -658,7 +655,7 @@ const JUNK_PAGE_TYPES = new Set(
 
 /** Blank / Junk on the page view: any Yes against any Yes is a tick (Yes (Junk) against Yes
  * (Blank) included), No against No a tick; otherwise a cross. The tick reads the Final value
- * alone (2026-12-09, user: "put a tick basis the final"; was "!" when only Extracted was right). */
+ * alone. */
 function blankJunkCompare(_extracted: string, final: string) {
   const side = (value: string): "yes" | "no" | null => {
     const text = value.trim().toLowerCase();
@@ -675,18 +672,17 @@ function blankJunkCompare(_extracted: string, final: string) {
 }
 /** The merged Page Type / Page Subtype ground truth takes either kind of name. */
 const PAGE_TYPE_AND_SUBTYPE_CHOICES = [...new Set([...PAGE_TYPE_CHOICES, ...PAGE_SUBTYPE_CHOICES])];
-// 2026-12-16 (user): Is Duplicate is Yes / No / Not Found (Partial dropped from the choices; a stored Partial still
+// : Is Duplicate is Yes / No / Not Found (Partial dropped from the choices; a stored Partial still
 // reads as No, and Not Found scores as No, as in the accuracy report).
 const DUPLICATE_CHOICES = ["Yes", "No", "Not Found"] as const;
-// Codable or Non-Codable only (2026-10-27, user): no Not Sure, no Discharge.
+// Codable or Non-Codable only: no Not Sure, no Discharge.
 const CODEABLE_CHOICES = ["Codable", "Non-Codable"] as const;
 const TYPE_CHOICES = ["Printed", "Handwritten", "Form", "Visual", "Blank"] as const;
 /** The page quality grades (ocr_quality_results.quality_tag). */
 const QUALITY_CHOICES = ["High", "Medium", "Low"] as const;
 
 /** Page type; a page classified before document type existed shows its old label. Stage 1's
- * Blank on a page the Final verdict does not call Blank reads Printed (2026-11-20, user: the
- * page has text, so it is not blank). */
+ * Blank on a page the Final verdict does not call Blank reads Printed. */
 function pageTypeOf(page: ImagingPageResult): string | null {
   const type = page.documentType || page.handwrittenOrPrinted || null;
   if (type && type.trim().toLowerCase() === "blank" && !/blank/i.test(page.blankOrJunk ?? "")) return "Printed";
@@ -700,16 +696,16 @@ const PLACEHOLDER_ENTRY = new Set(["yet to process"]);
 const NOT_AVAILABLE_ENTRY = "Not Available";
 const ORIENTATION_CHOICES = ["0°", "90°", "180°", "270°"] as const;
 /** Lists shorter than this show every option under the input; longer ones drop down
- * and narrow as you type (2026-10-26, user). */
+ * and narrow as you type. */
 const INLINE_OPTIONS_BELOW = 10;
-/** A ground truth every Page Details cell takes (2026-10-26, user): the pipeline rightly
+/** A ground truth every Page Details cell takes: the pipeline rightly
  * skipped the field on this page (a blank page has no DOS, a junk page no provider). */
 const SKIPPED_ENTRY = "Skipped";
 /** Labels, not values: an empty one reads Not Available, every other Not Found
- * (2026-10-27, user). */
+ *. */
 const NOT_AVAILABLE_FIELDS = new Set(["page_type", "page_subtype", "specialty", "encounter", "quality"]);
 
-/** Yes or No; no signature found is No (2026-10-27, user). */
+/** Yes or No; no signature found is No. */
 const SIGNATURE_FIELDS = new Set(["electronic_signature"]);
 
 function emptyLabel(fieldId: string): string {
@@ -718,7 +714,7 @@ function emptyLabel(fieldId: string): string {
 }
 
 /** "New Type" / "New Subtype" / "New Specialty" for a typed value none of the listed
- * ones match; it is still saved (2026-10-27, user). */
+ * ones match; it is still saved. */
 function newEntryWarning(fieldId: string, value: string, options: readonly string[]): string | null {
   const open = ENTRY_RULES[fieldId]?.open;
   const text = value.trim();
@@ -769,7 +765,7 @@ type EntryRule = {
   /** Several values, comma-separated: the matches are for the one being typed. */
   multi?: boolean;
   choices?: readonly string[];
-  /** Any text is taken; one not in ``choices`` shows this warning (2026-10-27, user). */
+  /** Any text is taken; one not in ``choices`` shows this warning. */
   open?: string;
   kind?: "date" | "degrees" | "text";
 };
@@ -794,16 +790,16 @@ const ENTRY_RULES: Record<string, EntryRule> = {
   dos_from: { kind: "date" },
   dos_to: { kind: "date" },
   orientation: { kind: "degrees" },
-  // Any text (2026-10-27, user).
+  // Any text.
   tilt: { kind: "text" },
   handwritten_area: { choices: HW_AREA_CHOICES },
   provider_name: { kind: "text" },
-  // The master list after one letter; several credentials, any text (2026-10-27, user).
+  // The master list after one letter; several credentials, any text.
   provider_credentials: { kind: "text", choices: CREDENTIAL_CHOICES, open: "New Credential", minChars: 1, multi: true },
 };
 
 /** A listed choice, a real date, angle, or percent. Blank clears the cell. */
-/** Yes / No / Not Found are three answers here (2026-10-28, user). */
+/** Yes / No / Not Found are three answers here. */
 const MEMBER_FIELDS = new Set(["name", "dob", "member_id"]);
 
 function normalizeEntry(id: string, value: string): string | null {
@@ -814,7 +810,7 @@ function normalizeEntry(id: string, value: string): string | null {
     // No Skipped on the Member / Provider rows: a member field is Not Found, the signature No.
     if (MEMBER_FIELDS.has(id)) return NOT_FOUND;
     if (SIGNATURE_FIELDS.has(id)) return "No";
-    // No Skipped anywhere (2026-11-14, user): an empty cell.
+    // No Skipped anywhere: an empty cell.
     return "";
   }
   const rule = ENTRY_RULES[id];
@@ -826,7 +822,7 @@ function normalizeEntry(id: string, value: string): string | null {
   return canonicalLabel(value);
 }
 
-/** 2026-11-06 (user): no validation in the ground-truth entry -- it blocked reviewers. A value
+/**: no validation in the ground-truth entry -- it blocked reviewers. A value
  * the rules do not recognise is saved as typed; Page Subtype is optional. */
 
 function saveErrorMessage(err: unknown): string {
@@ -857,7 +853,7 @@ function yesNo(value: string | null | undefined): "yes" | "no" | null {
 }
 
 /** page_ground_truth.is_visible holds Yes / No; the cell offers Is Readable Yes / No
- * (2026-11-28, user: was Visible / Not visible). */
+ *. */
 function visibilityLabel(value: string | null | undefined): string {
   const side = yesNo(value);
   if (side === "yes") return "Yes";
@@ -880,7 +876,7 @@ function rotationLabel(value: string | null | undefined): string {
   return /^-?\d+(\.\d+)?$/.test(text) ? `${text}°` : text;
 }
 
-/** The form's Is Blank or Junk: an invoice is a Main page, not Junk (2026-11-14). */
+/** The form's Is Blank or Junk: an invoice is a Main page, not Junk. */
 function blankJunkLabel(gt: PageGroundTruth | null | undefined): string {
   return gt ? blankJunkTruth(gt) ?? "" : "";
 }
@@ -903,7 +899,7 @@ function storedGroundTruth(gt: PageGroundTruth | null | undefined): Record<strin
     name: presenceStored(gt?.memberName),
     dob: presenceStored(gt?.memberDob),
     member_id: presenceStored(gt?.memberId),
-    // Several values (stored comma separated) show as "1. A" / "2. B" (2026-11-14, user).
+    // Several values (stored comma separated) show as "1. A" / "2. B".
     provider_name: numberedList(gt?.renderingProvider),
     provider_credentials: numberedList(gtCredentials(gt)),
     electronic_signature: gtSignature(gt),
@@ -937,17 +933,17 @@ function groundTruthBody(
   return {
     pageNumber: page.pageNumber,
     sourcePageId: page.fileName,
-    // Skipped and an empty cell are saved as Not Found for the member fields (2026-11-14, user).
+    // Skipped and an empty cell are saved as Not Found for the member fields.
     memberName: memberStored(values.name) || null,
     memberDob: memberStored(values.dob) || null,
     memberId: memberStored(values.member_id) || null,
-    // Free text, not matched; several signers' "1. Dr A" / "2. Dr B" as "Dr A, Dr B" (2026-11-14).
+    // Free text, not matched; several signers' "1. Dr A" / "2. Dr B" as "Dr A, Dr B".
     renderingProvider: signerList(values.provider_name) || null,
-    // Yes / No only (2026-11-14, user): an old Skipped is saved as No.
+    // Yes / No only: an old Skipped is saved as No.
     providerSignature: presenceStored(values.electronic_signature) === SKIPPED_ENTRY
       ? "No"
       : presenceStored(values.electronic_signature) || null,
-    // The credentials, or Not Found (2026-11-14, user); "1. MD" / "2. NP" lines as "MD, NP".
+    // The credentials, or Not Found; "1. MD" / "2. NP" lines as "MD, NP".
     providerCredentials: credentialList(values.provider_credentials),
     isVisible: visibilityStored(values.visibility ?? ""),
     handwrittenPct: cleanGt(values.handwritten_area),
@@ -964,7 +960,7 @@ function groundTruthBody(
     dosFrom: cleanGt(values.dos_from),
     dosTo: cleanGt(values.dos_to),
     ...blankJunkStored(values.blank_junk ?? ""),
-    // Page Type Invoice is an invoice (2026-11-14, user).
+    // Page Type Invoice is an invoice.
     ...(/^invoice\b/i.test(pageType ?? "") ? { isInvoice: "Yes" } : {}),
     // The client sheet's Page Type column is Accept / Unaccept, not a page type: kept as
     // loaded. A page with none gets the page type, as before.
@@ -983,7 +979,7 @@ function qaStoredValues(qa: QaPage | null | undefined): Record<string, string> {
   );
 }
 
-/** 2026-11-25 (user): a page's QA entry as its ground truth, for the Accuracy view's QA
+/**: a page's QA entry as its ground truth, for the Accuracy view's QA
  * scoring -- the same conversion a Ground Truth save makes. A member name / DOB / ID the QA
  * gave as a value (not Yes / No) means "found on the page": Yes. */
 export function qaGroundTruth(page: ImagingPageResult, qa: QaPage): PageGroundTruth {
@@ -1028,11 +1024,11 @@ const UNCOMPARED = new Set(["", "na", "n/a", "not found", "not available", "yet 
 /** What an unsaved ground-truth cell shows and saves by default: the algorithm's value ("" for its Not Found). */
 function defaultTruth(row: CompareRow): string {
   if (row.noOffer) return "";
-  // 2026-12-21 (user: "why tick if final no match?"): the value the view scores (Final (LLM) / Client), not Final's.
+  // : the value the view scores (Final (LLM) / Client), not Final's.
   const shown = row.scored ?? row.processed;
   const memberSide = /\((yes|no)\)$/i.exec(shown.trim())?.[1];
   const processedSide = memberSide ? yesNo(memberSide) : yesNo(shown);
-  // A member field the algorithm found nothing for is Not Found, not No (2026-10-28 rule; 2026-12-16).
+  // A member field the algorithm found nothing for is Not Found, not No.
   if (row.presence && MEMBER_FIELDS.has(row.id) && !processedSide && !valueFound(shown)) return NOT_FOUND;
   return row.presence
     ? (processedSide ? processedSide === "yes" : valueFound(shown)) ? "Yes" : "No"
@@ -1042,7 +1038,7 @@ function defaultTruth(row: CompareRow): string {
 function confirmedValue(processed: string): string {
   // "Yes (to page 4)" is offered as the ground-truth choice "Yes".
   // A member value's "(Yes)" / "(No)" (is it the manifest member) is not part of it: the QA
-  // column offers "Brown Scott", not "Brown Scott (Yes)" (2026-11-25).
+  // column offers "Brown Scott", not "Brown Scott (Yes)".
   const text = processed.trim().replace(/\s*\(to page [^)]*\)$/i, "").replace(/\s*\((yes|no)\)$/i, "");
   if (!text || text === YET_TO_PROCESS || text === SKIPPED || text === NOT_FOUND) return "";
   return text;
@@ -1053,14 +1049,14 @@ function presenceStored(value: string | null | undefined): string {
   if (side === "yes") return "Yes";
   if (side === "no") return "No";
   // Member Name / DOB / ID: Not Found (none on the page) is its own answer, not No
-  // (2026-10-28, user); Skipped is kept too.
+  // ; Skipped is kept too.
   const folded = (value ?? "").trim().toLowerCase();
   if (folded === "not found") return NOT_FOUND;
   if (folded === "skipped") return SKIPPED_ENTRY;
   return "";
 }
 
-/** Provider Credentials as stored (2026-11-14, user): several signers' numbered lines
+/** Provider Credentials as stored: several signers' numbered lines
  * ("1. MD", "2. NP") become one list "MD, NP"; none is Not Found. The backend does the same. */
 /** "A, B" (as stored) shown as "1. A" / "2. B", one per line; a single value as it is. */
 function numberedList(value: string | null | undefined): string {
@@ -1086,7 +1082,7 @@ function signerList(value: string | null | undefined): string {
 }
 
 /** Member Name / DOB / ID: Yes / No / Not Found. Skipped and an empty cell are Not Found
- * (2026-11-14, user). */
+ *. */
 function memberStored(value: string | null | undefined): string {
   const stored = presenceStored(value);
   return stored === SKIPPED_ENTRY || !stored ? NOT_FOUND : stored;
@@ -1108,7 +1104,7 @@ function groundTruthMark(
 ): "match" | "mismatch" | null {
   const skipped = (raw: string) => raw.trim().toLowerCase() === "skipped";
   if (skipped(truth)) return skipped(processed) ? "match" : "mismatch";
-  // 2026-12-16 (user: "For member id it is not changing value of x, tick accordingly.. always showing tick"):
+  // :
   // Member Name / DOB / ID are Yes (the member's), No (someone else's) or Not Found (none), as the accuracy
   // report scores them (accuracy.ts memberTruth / memberPipeline) -- Not Found was not compared at all.
   if (presence && member) {
@@ -1126,7 +1122,7 @@ function groundTruthMark(
     const side = yesNo(truth);
     if (!side) return null;
     const processedSide = yesNo(processed);
-    // 2026-12-12 (user): a member value carries its own mark -- "(Yes)" the manifest member's,
+    // : a member value carries its own mark -- "(Yes)" the manifest member's,
     // "(No)" someone else's. Values all marked "(No)" are No, as accuracy.ts scores them
     // (Member ID "Account Number: 1414591 (No) / Payer ID: 95202 (No)" against No is a match).
     const marks = [...processed.matchAll(/\((yes|no)\)/gi)].map((m) => m[1].toLowerCase());
@@ -1145,7 +1141,7 @@ function groundTruthMark(
   return entered === final ? "match" : "mismatch";
 }
 
-/** 2026-11-25 (user): the QA Ground Truth's tick / cross. A QA sheet writes values its own way,
+/**: the QA Ground Truth's tick / cross. A QA sheet writes values its own way,
  * so each side is folded first: a member's "(Yes)" / "(No)" dropped, a date as YYYY-MM-DD
  * (9/3/1942 = 1942-09-03), a name as its words in any order, an ID by its letters and digits
  * (35895257 matches "MRN: 35895257"). Final or Extracted matching is a match, as for Ground
@@ -1194,25 +1190,24 @@ function enteredMark(
   presence: boolean,
   member = false,
 ): "match" | "partial" | "mismatch" | null {
-  // Either the Final or the Extracted value matching is a match (2026-10-26, user); the
-  // client's copy scores the Final alone (2026-10-27, user).
-  // 2026-11-30 (user): Only E -- the Extracted value alone.
+  // Either the Final or the Extracted value matching is a match; the
+  // client's copy scores the Final alone.
+  // : Only E -- the Extracted value alone.
   if (scoreExtractedOnly()) return groundTruthMark(extracted, truth, presence, member);
   const againstFinal = groundTruthMark(final, truth, presence, member);
   if (againstFinal !== "mismatch" || scoreFinalOnly()) return againstFinal;
   return groundTruthMark(extracted, truth, presence, member) === "match" ? "match" : "mismatch";
 }
 
-/** Rows still marked on a page both sides call Blank / Junk (2026-11-19, user): the verdict
+/** Rows still marked on a page both sides call Blank / Junk: the verdict
  * itself and Codability (a Blank / Junk page is Non-Codable). */
-// 2026-12-23 (user: "For orientation show a tick even in blank junk pages"; "only Blank junk and orientation. rest
-// can be shown in page details"): Blank / Junk and Text Orientation only -- the values still show, unmarked.
+// : Blank / Junk and Text Orientation only -- the values still show, unmarked.
 const MARKED_ON_BLANK_JUNK = new Set(["blank_junk", "orientation"]);
-/** 2026-12-24 (user: "Invoice pages only Page type, DOS and Orientation to be compared"). */
+/**. */
 const MARKED_ON_INVOICE = new Set(["page_type", "dos_from", "dos_to", "orientation"]);
 
 /** Text Orientation's mark: the ground truth and the page's angle as quarter turns (0 / 90 / 180 / 270); 90 against
- * 270 is "!" here, a match in accuracy and confidence analysis (2026-12-23, user). A ground truth that is no quarter turn (a typo, a tilt) gets no mark. */
+ * 270 is "!" here, a match in accuracy and confidence analysis. A ground truth that is no quarter turn (a typo, a tilt) gets no mark. */
 function orientationCompare(angle: number | null | undefined): (truth: string) => "match" | "partial" | "mismatch" | null {
   const turn = (value: number) => ((Math.round(value / 90) * 90 % 360) + 360) % 360;
   return (truth: string) => {
@@ -1224,7 +1219,7 @@ function orientationCompare(angle: number | null | undefined): (truth: string) =
     const a = turn(expected);
     const b = turn(angle ?? 0);
     const sideways = (t: number) => t === 90 || t === 270;
-    // 2026-12-23 (user: "In page detail 90 and 270 show with ! and not tick"; accuracy still scores them a match).
+    // .
     return a === b ? "match" : sideways(a) && sideways(b) ? "partial" : "mismatch";
   };
 }
@@ -1260,16 +1255,16 @@ function CompareSection({
 }: {
   title: string;
   rows: CompareRow[];
-  /** The testing user (2026-11-25): Ground Truth read only (``truthValues``), and the editable
+  /** The testing user: Ground Truth read only (``truthValues``), and the editable
    * column is QA Ground Truth (``values`` are the page's QA values). */
   qaMode?: boolean;
   truthValues?: Record<string, string>;
   /** The page is Blank / Junk on both sides: no marks but on the Blank / Junk row. */
   marksOff?: boolean;
-  /** 2026-12-24 (user): a page the algorithm tagged Invoice is marked on Page Type, DOS and Orientation only. */
+  /**: a page the algorithm tagged Invoice is marked on Page Type, DOS and Orientation only. */
   invoiceMarks?: boolean;
   editingId: string | null;
-  /** 2026-12-15 (user): the field the keys are on, not open (Tab / arrows move it, Enter opens it). */
+  /**: the field the keys are on, not open (Tab / arrows move it, Enter opens it). */
   focusId?: string | null;
   values: Record<string, string>;
   onCommit: (id: string, value: string) => void;
@@ -1277,13 +1272,13 @@ function CompareSection({
   onCancel: () => void;
   onDraft: (value: string) => void;
   onStartEdit: (id: string) => void;
-  /** Tab / Shift+Tab in an editor (2026-12-15, user): keep the change, edit the next / previous field. */
+  /** Tab / Shift+Tab in an editor: keep the change, edit the next / previous field. */
   onMove?: (id: string, value: string | null, dir: 1 | -1, open?: boolean) => void;
   saving: boolean;
   verdicts: Record<string, "accept" | "enter">;
   toolbar?: ReactNode;
   /** The fullscreen pane: Field / Extracted / Final / Ground Truth side by side, no gap.
-   * Editable like the side pane (2026-10-28, user). */
+   * Editable like the side pane. */
   compact?: boolean;
   /** Compact and read only: false drops the Ground Truth column (the page has none). */
   withTruth?: boolean;
@@ -1295,17 +1290,17 @@ function CompareSection({
   problems?: Record<string, string>;
 }) {
   const truthColumn = !compact || withTruth || !readOnly;
-  // 2026-11-25 (user): the testing user's QA Ground Truth, read only, after Ground Truth.
+  // : the testing user's QA Ground Truth, read only, after Ground Truth.
   const qa = useContext(QaTruthContext);
   // The client's copy: no Extracted column, and Final is headed Algorithm.
   const finalOnly = useContext(ClientViewContext);
   const finalHeading = finalOnly ? "Algorithm" : "Final";
-  // Admins only (2026-12-09, user): Extracted (raw) and Extracted (LLM) side by side, before
+  // Admins only: Extracted (raw) and Extracted (LLM) side by side, before
   // Final. The tick reads Final.
   const modes = !finalOnly && rows.some((row) => row.extractedModes);
-  // 2026-12-12 (user): Final (LLM) after Final on every page (admins; the client's Final is it).
+  // : Final (LLM) after Final on every page (admins; the client's Final is it).
   const llmFinal = !finalOnly;
-  // 2026-12-16 (user): from the Accuracy page's Client view the LLM column is Client (only DOS and Blank / Junk).
+  // : from the Accuracy page's Client view the LLM column is Client (only DOS and Blank / Junk).
   const llmHeading = chartViewIsClient() ? "Client" : "Final (LLM)";
   const extractedHeads = modes ? (
     <>
@@ -1393,7 +1388,7 @@ function CompareSection({
                     <ValueWithNote value={shownOf(row, row.extractedModes?.raw ?? row.extracted)} note={row.note} />
                   </td>
                   <td
-                    // 2026-12-09 (user): the fields sent to the LLM are highlighted, the rest plain white.
+                    // : the fields sent to the LLM are highlighted, the rest plain white.
                     className={row.extractedModes?.llmChecked ? "llm-checked" : undefined}
                     title={row.extractedModes?.llmChecked ? "Sent to the LLM on this run" : undefined}
                   >
@@ -1551,7 +1546,7 @@ function GroundTruthCell({
   // The column shows only the ground truth: an empty cell (blank, NA, Not Found) reads
   // Not Found and is not compared; nothing is copied in from the pipeline's value.
   const stored = row.presence ? presenceStored(value) : value.trim();
-  // 2026-12-16 (user: "by default copy and show tick. on wrong becomes x"): every field with no saved ground truth
+  // : every field with no saved ground truth
   // shows the algorithm's value, ticked -- on any page, not only one nobody has labelled. An algorithm Not Found
   // shows Not Found, ticked.
   const copied = defaultTruth(row);
@@ -1559,13 +1554,13 @@ function GroundTruthCell({
   // A blank label on a row that expects none (DOS): no date is a match, a date is wrong.
   // The 2222-02-02 placeholder is not a date.
   const truthBlank = noValue(stored);
-  // 2026-11-14 (user): on a labelled page a blank Member Name / DOB / ID is Not Found, and
+  // : on a labelled page a blank Member Name / DOB / ID is Not Found, and
   // Not Found = Not Found is a match: a tick when the pipeline found none, a cross when it did.
-  // Provider Credentials too (2026-11-14, user): blank is Not Found. Provider Name is free
+  // Provider Credentials too: blank is Not Found. Provider Name is free
   // text and not matched.
   const memberBlank = (MEMBER_FIELDS.has(row.id) || row.id === "provider_credentials") && noValue(stored) && !suggest && !verdict;
   const blankNone = (truthBlank && Boolean(row.blankIsNone)) || memberBlank;
-  // 2026-12-04 (user): Not Found matches Not Found by mode: Only E the Extracted DOS, Final only
+  // : Not Found matches Not Found by mode: Only E the Extracted DOS, Final only
   // the Final, both either side (a cross only when both show a date).
   const dated = (value: string) => valueFound(value) && !value.includes("2222");
   const scored = row.scored ?? row.processed;
@@ -1579,7 +1574,7 @@ function GroundTruthCell({
   // A blank the ground-truth rules read as Not Found (a labelled page's member fields, a DOS with no labelled date)
   // keeps its own tick / cross; everything else unsaved is the algorithm's value, ticked.
   const offer = !stored && !verdict && !blankNone && !row.noOffer;
-  // 2026-11-04 / 11-05 (user): a field with no ground truth and no change takes its Final
+  // 2026-11-04 / 11-05: a field with no ground truth and no change takes its Final
   // value when the reviewer saves another field, instead of an empty (Not Found) entry --
   // also on a page that already has ground truth for other fields.
   if (offered) {
@@ -1589,7 +1584,7 @@ function GroundTruthCell({
     else delete offered.current[row.id];
   }
   const fromStore = !verdict && Boolean(stored);
-  // 2026-12-15 (user): a page with no ground truth shows the algorithm's values as its ground truth,
+  // : a page with no ground truth shows the algorithm's values as its ground truth,
   // ticked; the reviewer edits only the ones that differ (an edit that differs turns the tick into a cross).
   const prefilled = offer && (Boolean(copied) || algoNone);
   const effective = verdict ?? (fromStore ? "enter" : prefilled ? "accept" : undefined);
@@ -1600,8 +1595,8 @@ function GroundTruthCell({
         : enteredMark(row.extracted, row.scored ?? row.processed, stored, Boolean(row.presence),
             Boolean(row.presence) && MEMBER_FIELDS.has(row.id))
       : null;
-  // The tick / cross against the ground truth: admins only since 2026-11-29; everyone again since 2026-12-16
-  // (user: "in non admin on filling and saving tick x not shown"). The Accuracy page and the page-level marks
+  // The tick / cross against the ground truth: admins only; everyone again
+  // . The Accuracy page and the page-level marks
   // stay admin-only.
   const mark = row.bothDuplicate && (stored || effective === "accept") ? (
     <span className="imaging-gt-mark" aria-label="Not scored: duplicate on both sides" title="Duplicate on both sides: not scored">✓</span>
@@ -1645,7 +1640,7 @@ function GroundTruthCell({
     const raw = row.truthShown ?? shownAs(row, stored || (offer ? copied : "") || emptyLabel(row.id));
     // Provider Name / Credentials: several values show 1. / 2. / 3., also right after an edit.
     const shown = MULTI_ENTRY_FIELDS.has(row.id) ? numberedList(signerList(raw) || raw) : raw;
-    // 2026-12-16 (user: "show it in same font - some of it is like lightened"): one style for every value.
+    // : one style for every value.
     return (
       <span className="imaging-gt-slot">
         <span className="imaging-gt-text" title={shown}>{shown}</span>
@@ -1657,13 +1652,13 @@ function GroundTruthCell({
 
   // Every cell: its listed values, then the "no value" entry that fits it -- Not Found
   // for a date, a name or a Yes / No, Not Available for a label -- and Skipped
-  // (2026-10-26, 2026-10-27, user).
+  // .
   const kind = ENTRY_RULES[row.id]?.kind;
   const listed = row.presence
     ? ["Yes", "No"]
     : row.choices ?? (kind === "degrees" && row.id === "orientation" ? ORIENTATION_CHOICES : []);
   const yesNoRow = row.presence || listed.every((option) => yesNo(option) != null);
-  // Provider Signature: Yes or No; Not Found is No (2026-10-27, user).
+  // Provider Signature: Yes or No; Not Found is No.
   const none = SIGNATURE_FIELDS.has(row.id)
     ? []
     : NOT_AVAILABLE_FIELDS.has(row.id)
@@ -1672,7 +1667,7 @@ function GroundTruthCell({
         ? [NOT_FOUND]
         : [];
   const values = listed.filter((option) => option !== SKIPPED_ENTRY && !none.includes(option));
-  // No Skipped choice on any row (2026-11-14, user).
+  // No Skipped choice on any row.
   const extras = [...none];
   // A long list puts them first, so they are not lost under its values.
   const options =
@@ -1680,7 +1675,7 @@ function GroundTruthCell({
   const known = stored && !options.includes(stored) ? [stored, ...options] : options;
   const draft = row.presence || row.choices ? spellCodeable(stored) : stored || (offer ? copied : "");
   if (MULTI_ENTRY_FIELDS.has(row.id)) {
-    // Several providers / credentials: one box each, + for another (2026-11-14, user).
+    // Several providers / credentials: one box each, + for another.
     return (
       <span className="imaging-gt-slot is-editing">
         <MultiEntry
@@ -1712,7 +1707,7 @@ function GroundTruthCell({
   );
 }
 
-/** Provider Name and Credentials take several values (2026-11-14, user). */
+/** Provider Name and Credentials take several values. */
 const MULTI_ENTRY_FIELDS = new Set(["provider_name", "provider_credentials"]);
 
 /** One box per value, a + button for another and an x to drop one. The boxes join as
@@ -1734,7 +1729,7 @@ function MultiEntry({
   onCommit: (value: string) => void;
   onCancel: () => void;
   onDraft: (value: string) => void;
-  /** 2026-12-15 (user: "Tab down getting stuck after provider"): leave for the next / previous field. */
+  /**: leave for the next / previous field. */
   onMove?: (value: string | null, dir: 1 | -1, open?: boolean) => void;
 }) {
   const initial = (() => {
@@ -1742,8 +1737,7 @@ function MultiEntry({
     return list ? list.split(",").map((part) => part.trim()).filter(Boolean) : [""];
   })();
   const [entries, setEntries] = useState<string[]>(initial);
-  // The box being typed in: its matches drop down as in the single-value menu (2026-11-16,
-  // user: the same searchable list as Page Type, not the browser's own suggestions).
+  // The box being typed in: its matches drop down as in the single-value menu.
   const [active, setActive] = useState<number | null>(null);
   const joined = (list: string[]) => list.map((entry) => entry.trim()).filter(Boolean).join(", ");
   const minChars = ENTRY_RULES[fieldId]?.minChars ?? 2;
@@ -1886,7 +1880,7 @@ function ChoiceMenu({
   const head = text.slice(0, cut);
   const folded = text.slice(cut).trim().toLowerCase();
   // A short list shows every option under the input; a long one is searched: its matches
-  // drop down once two letters are typed (one for credentials, 2026-10-27, user), those
+  // drop down once two letters are typed, those
   // that start with them first.
   const inline = isDate || options.length < INLINE_OPTIONS_BELOW;
   const recos = inline
@@ -1897,7 +1891,7 @@ function ChoiceMenu({
           ...options.filter((option) => !option.toLowerCase().startsWith(folded) && option.toLowerCase().includes(folded)),
         ].slice(0, 30)
       : [];
-  // 2026-12-15 (user): the arrow keys walk the options; the one they are on is outlined and
+  // : the arrow keys walk the options; the one they are on is outlined and
   // scrolled into view, Enter takes it.
   const [cursor, setCursor] = useState(-1);
   const listRef = useRef<HTMLElement | null>(null);
@@ -1923,7 +1917,7 @@ function ChoiceMenu({
       onCancel();
       return;
     }
-    // 2026-12-15 (user: "up down should show the options too"): Up / Down walk the field's options; with none to
+    // : Up / Down walk the field's options; with none to
     // walk they go to the previous / next field.
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && onMove && recos.length === 0) {
       event.preventDefault();
@@ -1938,8 +1932,7 @@ function ChoiceMenu({
       return;
     }
     if (event.key === "Tab" && onMove) {
-      // Keep a change, then highlight the next (Shift: previous) field (2026-12-15, user: "tab should move it
-      // down"); an unchanged cell stays as it was.
+      // Keep a change, then highlight the next (Shift: previous) field; an unchanged cell stays as it was.
       event.preventDefault();
       const chosen = cursor >= 0 && recos[cursor] != null ? (cut ? `${head.trimEnd()} ${recos[cursor]}` : recos[cursor]) : text;
       onMove(chosen !== initial ? (normalizeEntry(fieldId, chosen) ?? chosen.trim()) : null, event.shiftKey ? -1 : 1);
@@ -2041,7 +2034,7 @@ function isoDay(year: number, month: number, day: number): string {
 }
 
 /** A month calendar for a DOS cell, fixed to the window and kept inside it: below the
- * cell, or above it when there is no room (2026-10-27, user). Picks YYYY-MM-DD. */
+ * cell, or above it when there is no room. Picks YYYY-MM-DD. */
 function DateCalendar({
   value,
   onPick,
@@ -2186,7 +2179,7 @@ function markTitle(mark: GtBit["mark"]): string {
 }
 
 function GtMarks({ bits }: { bits: GtBit[] }) {
-  // 2026-11-29 (user): page-level accuracy marks are for admins only.
+  // : page-level accuracy marks are for admins only.
   if (bits.length === 0 || !isScoringAdmin()) return null;
   return (
     <span className="gt-marks">
@@ -2221,7 +2214,7 @@ function GtCell({ text, bits }: { text: string; bits: GtBit[] }) {
   );
 }
 
-/** Ground-truth marks for a page. 2026-12-12 (user: "match and tick on Final (LLM) by default"):
+/** Ground-truth marks for a page.:
  * every scored field is marked against Final (LLM) -- the LLM's answer where it gave one, else
  * Final (Final (LLM) is a copy of Final there), else the Extracted value. Extracted on the Accuracy
  * page's switch marks the Extracted values. */
@@ -2288,7 +2281,7 @@ function extractedInput(page: ImagingPageResult, sections: ImagingSectionsProces
   };
 }
 
-/** "Yes (to page 12)" / "Partial (to page 12)" with 12 linking to page 12's row (2026-11-13, user). */
+/** "Yes (to page 12)" / "Partial (to page 12)" with 12 linking to page 12's row. */
 function DuplicateLink({ label }: { label: string }) {
   const match = /^(Yes|Partial) \(to page (.+)\)$/.exec(label);
   if (!match) return <>{label}</>;
@@ -2327,13 +2320,13 @@ function shownAs(row: CompareRow, value: string): string {
   return row.shown ? row.shown(value) : value;
 }
 
-/** 2026-11-16 (user): a Duplicate No reads Not Found on screen, on both sides; it is still
+/**: a Duplicate No reads Not Found on screen, on both sides; it is still
  * stored and scored as No. */
 function duplicateShown(value: string): string {
   return duplicateSide(value) === "no" ? NOT_FOUND : value;
 }
 
-/** Progress Note section choices (2026-12-06, Overview step 11): Signature = the note-end page. */
+/** Progress Note section choices: Signature = the note-end page. */
 const NOTE_SECTION_CHOICES = ["Main Note", "Signature", "Additional"];
 
 /** The page's Progress Note section tag: Note / Additional, Signature for the note-end page; Not
@@ -2345,7 +2338,7 @@ export function noteSectionLabel(page: Pick<ImagingPageResult, "noteSection" | "
   return section === "additional" ? "Additional" : "Main Note";
 }
 
-/** A Note Section answer folded for comparing: "Note" (before 2026-12-13) is "Main Note". */
+/** A Note Section answer folded for comparing: "Note" is "Main Note". */
 const foldNoteSection = (v: string) => { const t = v.trim().toLowerCase(); return t === "note" ? "main note" : t; };
 
 function sameValue(
@@ -2386,7 +2379,7 @@ function dosCompareRow(
     extracted === SKIPPED || extracted === YET_TO_PROCESS
       ? extracted
       : finalDosValue(page, extracted, side, processed, skipped);
-  // 2026-12-01 (user): Not Found reads NOT_FOUND_CONFIDENCE (90%).
+  // : Not Found reads NOT_FOUND_CONFIDENCE (90%).
   const confidence = fmtConfidence(
     // A Not Found reads the confidence imaging_final stored for it, else 90%.
     notFoundValue(final) ? finalOr(page, "dos", NOT_FOUND_CONFIDENCE) : finalOr(page, "dos", page.dosConfidence),
@@ -2397,7 +2390,7 @@ function dosCompareRow(
     id: side === "from" ? "dos_from" : "dos_to",
     label: side === "from" ? "DOS From" : "DOS To",
     extracted,
-    // 2026-11-14 (user): the Final date only, no "(E: date)" beside it.
+    // : the Final date only, no "(E: date)" beside it.
     processed: final,
     confidence,
     truth,
@@ -2426,7 +2419,7 @@ function idKey(value: string): string {
 }
 
 /** Two ID keys are one ID when equal, or when one is the other plus a "00" suffix
- * (2026-11-10, user: 968645600-00 = 968645600 = 96864560000). */
+ *. */
 function sameIdKey(a: string, b: string): boolean {
   if (!a || !b) return false;
   if (a === b) return true;
@@ -2435,7 +2428,7 @@ function sameIdKey(a: string, b: string): boolean {
 }
 
 /** The staged Member ID list ("Key: Value" per line) against the manifest's Member ID
- * (2026-11-01, user): the matching IDs first with "(Yes)", the rest after with "(No)".
+ *: the matching IDs first with "(Yes)", the rest after with "(No)".
  * When no listed ID matches but the member stage found the manifest's ID on the page
  * (``found``, read from any sentence), that ID leads with "(Yes)". Without a manifest
  * Member ID the list is shown as it is. */
@@ -2448,7 +2441,7 @@ export function memberIdList(
     const at = line.lastIndexOf(": ");
     return at >= 0 ? line.slice(at + 2) : line;
   };
-  // One line per ID (2026-11-03, user): two keys that read the same ID ("Account Number" and
+  // One line per ID: two keys that read the same ID ("Account Number" and
   // "ACCOUNT NO.") show once, and a key's own colon is not doubled ("Account Number::").
   const seen: string[] = [];
   const lines = list
@@ -2464,7 +2457,7 @@ export function memberIdList(
   const want = idKey(manifestId ?? "");
   if (!want) return lines.join("\n");
   const matches = (line: string) => sameIdKey(idKey(value(line)), want);
-  // A matching ID with no key of its own reads "Member ID: ..." (2026-11-10, user).
+  // A matching ID with no key of its own reads "Member ID:...".
   const labelled = (line: string) => (line.includes(": ") ? line : `Member ID: ${line}`);
   const yes = lines.filter(matches).map(labelled);
   if (!yes.length && found && sameIdKey(idKey(found), want)) yes.push(labelled(found.trim()));
@@ -2495,7 +2488,7 @@ const LLM_MODULE_OF_ROW: Record<string, string> = {
   page_type: "page_type", page_subtype: "page_type", codeable: "page_type",
   electronic_signature: "provider", provider_name: "provider", provider_credentials: "provider",
   visibility: "readability",
-  // 2026-12-14 (user: "add grey for rotation"): Text Orientation follows the rotation LLM.
+  // : Text Orientation follows the rotation LLM.
   orientation: "rotation",
 };
 
@@ -2506,7 +2499,7 @@ const FINAL_FROM_DB = new Set([
   "provider_name", "provider_credentials", "electronic_signature",
 ]);
 
-/** 2026-12-09 (user: "the final UI should just show db values"): the Final and Confidence cells of
+/**: the Final and Confidence cells of
  * the member, encounter type and provider rows are the rows built from the page's Final values
  * (``finalRows``, from ``finalView``); Extracted stays the page's own. */
 function withFinalFromDb(rows: PageRows, finalRows: PageRows): PageRows {
@@ -2523,7 +2516,7 @@ function withFinalFromDb(rows: PageRows, finalRows: PageRows): PageRows {
 
 /** The Final (LLM) value of each row a Blank / Junk answer clears. */
 const JUNK_CLEARED: Record<string, string> = {
-  // 2026-12-13 (user: "make it others"): the type of a junk page is Others / Others, as Final's own.
+  // : the type of a junk page is Others / Others, as Final's own.
   page_type: "Others", page_subtype: "Others", note_section: NOT_APPLICABLE, specialty: NOT_APPLICABLE,
   encounter: NOT_APPLICABLE, dos_from: NOT_FOUND, dos_to: NOT_FOUND, codeable: "Non-Codable",
 };
@@ -2539,14 +2532,14 @@ function withFinalLlm(
 ): PageRows {
   const answered = finalLlmAnswered(page);
   const sent = finalLlmSent(page);
-  // 2026-12-20 (user): grey = the questions the LLM answered and Final (LLM) used; Client: only those it takes.
+  // : grey = the questions the LLM answered and Final (LLM) used; Client: only those it takes.
   const client = chartViewIsClient();
   const used = llmUsed(page, client);
   const grey = (id: string) => Boolean(LLM_ASKED_ROWS[id] && used.has(LLM_ASKED_ROWS[id]));
   const greySent = (id: string) => !client && !grey(id) && Boolean(LLM_ASKED_ROWS[id] && sent.has(LLM_ASKED_ROWS[id]));
   if (!page.finalLlm) return rows;
   const llmRows = pageCompareRows(withManifestName(finalLlmView(page), manifest), sections, manifest, extraction);
-  // 2026-12-13 (user: "in Final LLM should clear others"): a page the LLM calls Blank or Junk shows no
+  // : a page the LLM calls Blank or Junk shows no
   // page type, sub-type, note section, specialty, encounter type or DOS in Final (LLM), and is
   // Non-Codable -- as Final shows its own Blank / Junk pages (the pipeline writes them so).
   const llmJunk = answered.has("blank_junk") && /^\s*yes/i.test(String(page.finalLlm?.blankOrJunk ?? ""))
@@ -2556,7 +2549,7 @@ function withFinalLlm(
     out[key] = rows[key].map((row) => {
       const llmRow = llmRows[key].find((each) => each.id === row.id);
       if (llmJunk && JUNK_CLEARED[row.id] !== undefined) {
-        // 2026-12-13 (user: "Non Codable not match"): the codability row scores Final (LLM)'s Non-Codable, not
+        // : the codability row scores Final (LLM)'s Non-Codable, not
         // Final's value.
         const scoredJunk = !scoreExtractedOnly()
           ? { scored: JUNK_CLEARED[row.id], compare: llmRow?.compare ?? row.compare } : {};
@@ -2566,15 +2559,15 @@ function withFinalLlm(
       const checked = Boolean(kind && answered.has(kind));
       // As withFinalFromDb: provider / member rows read the view's own values, the rest its final* fields.
       const value = (FINAL_FROM_DB.has(row.id) ? llmRow?.extracted : llmRow?.processed) ?? row.processed;
-      // 2026-12-13 (user): no "(LLM: member match ...)" after the member rows' value.
+      // : no "(LLM: member match...)" after the member rows' value.
       const scored = value;
       return { ...row, finalLlm: { value: checked ? value : llmRow?.processed ?? row.processed, checked,
                                    sent: !checked && Boolean(kind && sent.has(kind)),
                                    grey: grey(row.id), greySent: greySent(row.id) },
                // The marks score Final (LLM): its value, and its own comparison (page type, DOS).
-               // 2026-12-13 (user: "Yes Junk is not matching with Yes Blank"): Blank / Junk scores the
+               // : Blank / Junk scores the
                // Final (LLM) verdict itself (any Yes against any Yes), not the stored one its row was built on.
-               // 2026-12-13 (user: "Anyone else compares final?"): every row scores Final (LLM) -- also a value
+               // : every row scores Final (LLM) -- also a value
                // Final (LLM) changed without an LLM answer (Progress Note codability, a type's specialty); a
                // field it left alone is Final's there, so its mark is unchanged.
                ...(llmRow && !scoreExtractedOnly()
@@ -2586,7 +2579,7 @@ function withFinalLlm(
   return out;
 }
 
-/** Admins (2026-12-09, user): Extracted, Extracted (LLM) and Final. Each Extracted is the row
+/** Admins: Extracted, Extracted (LLM) and Final. Each Extracted is the row
  * built from that mode's copy of the page, so review-ui adds no rule of its own; Final,
  * Confidence and the marks stay the shown page's. */
 function withExtractedModes(
@@ -2606,7 +2599,7 @@ function withExtractedModes(
       extractedModes: {
         raw: raw[key].find((each) => each.id === row.id)?.extracted ?? row.extracted,
         llm: llm[key].find((each) => each.id === row.id)?.extracted ?? row.extracted,
-        // 2026-12-09 (user): a value the LLM did not check shows light gray.
+        // : a value the LLM did not check shows light gray.
         llmChecked: Boolean(LLM_MODULE_OF_ROW[row.id] && (pages.llm.llmChecked ?? []).includes(LLM_MODULE_OF_ROW[row.id])),
       },
     }));
@@ -2622,29 +2615,29 @@ function pageCompareRows(
   manifest: ImagingManifestDetails | null | undefined,
   extraction: ExtractionReviewResponse | null,
 ): Record<"member" | "quality" | "encounter" | "classification" | "provider", CompareRow[]> {
-  // 2026-12-19 (user: "Dont skip anything except for Blank"): a junk page shows its values.
+  // : a junk page shows its values.
   const skipped = isSkippedBlankPage(page);
   const skip = skipped ? { skipped: true } : undefined;
   const memberShownSkip = memberSkip(page);
-  // 2026-11-14 (user): name, DOB and member ID each carry their own confidence (Final);
+  // : name, DOB and member ID each carry their own confidence (Final);
   // rows written before that show the page's one member confidence on all three.
   const memberConfOf = (key: string) =>
     fmtConfidence(memberFieldConfidence(page, key,
       key === "member_name" ? page.memberName : key === "member_dob" ? page.memberDob : page.memberId),
     sections.member, memberShownSkip);
   // Scored against the manifest: a name or DOB that is not the member's counts as none
-  // (2026-10-27, user). The values shown stay as read.
+  // . The values shown stay as read.
   const scoredPage = asManifestMember(page, manifest);
-  // 2026-12-02 (user): the member and the model's other person, both shown; scored as No.
+  // : the member and the model's other person, both shown; scored as No.
   const nameConflict = memberShownSkip ? null : memberNameConflict(page, manifest);
   const bits = pageBits(scoredPage, sections);
   // A value read is followed by whether it is the manifest member's: "Carl Rogers (Yes)",
-  // "Trelegy Ellipta (No)" (2026-10-27, user). Nothing is added to Not Found / Skipped.
+  // "Trelegy Ellipta (No)". Nothing is added to Not Found / Skipped.
   const withMemberMatch = (shown: string, read: string | null | undefined, member: string | null | undefined) =>
     (read ?? "").trim() && (manifest?.member || manifest?.dob) && valueFound(shown)
       ? `${shown} (${(member ?? "").trim() ? "Yes" : "No"})`
       : shown;
-  // Yes / No / Not Found against the page as read (2026-10-28, user).
+  // Yes / No / Not Found against the page as read.
   const memberMark = (member: string | null | undefined, read: string | null | undefined) =>
     (truth: string): "match" | "mismatch" | null => {
       const side = memberTruth(truth);
@@ -2657,7 +2650,7 @@ function pageCompareRows(
   const pageTypeKnown = Boolean(sections.junk || sections.codeable);
   const pageParts = splitPageType(page.pageType);
   const typeOut = pageTypeOut(page);
-  // 2026-11-29 (user): a duplicate shows its original page's Page Type and Subtype (Extracted and
+  // : a duplicate shows its original page's Page Type and Subtype (Extracted and
   // Final; the backend copies them) -- no longer Not Found.
   const pipelineDup = false;
   // Final: the document's first-page type; a page outside any document keeps its own.
@@ -2668,7 +2661,7 @@ function pageCompareRows(
   const qualityKnown = sections.quality ?? sections.hw;
   const stagedMemberIds = stagedField(extraction, "member_id")?.value;
   // No staged list: the member stage's own ID, still marked against the manifest's
-  // (2026-11-19, user: a matching Member ID showed no "(Yes)").
+  // .
   const memberIdShown = stagedMemberIds
     ? memberIdList(stagedMemberIds, manifest?.memberId, page.memberId)
     : text(page.memberId) && idKey(manifest?.memberId ?? "")
@@ -2710,7 +2703,7 @@ function pageCompareRows(
           key: true,
           compare: memberMark(scoredPage.memberDob, page.memberDob),
         }),
-        // 2026-11-01 (user): every accepted, selected Member ID scored above 0.9 in
+        // : every accepted, selected Member ID scored above 0.9 in
         // extraction.json, "Key: Value" one per line; else the member stage's own.
         sameValue(fmt(memberIdShown, sections.member, memberShownSkip), memberConfOf("member_id"), {
           id: "member_id",
@@ -2737,7 +2730,7 @@ function pageCompareRows(
             label: "Is Readable?",
             choices: VISIBILITY_CHOICES,
           }),
-          // 2026-12-10 (user): Final is imaging_final's, else the page's own (LLM, else Extracted).
+          // : Final is imaging_final's, else the page's own (LLM, else Extracted).
           ...(page.finalReadable === true || page.finalReadable === false
             ? { processed: fmtReadability({ ...page, isReadable: page.finalReadable,
                                             readabilityRule: page.finalReadabilityRule ?? page.readabilityRule }, sections.hw) }
@@ -2754,10 +2747,10 @@ function pageCompareRows(
           id: "orientation",
           label: "Text Orientation",
           truth: bits.rotation,
-          // 2026-12-23 (user): compared as quarter turns -- 90 against 270 shows "!" (a match in accuracy); an empty /
+          // : compared as quarter turns -- 90 against 270 shows "!" (a match in accuracy); an empty /
           // NA ground truth is upright (0°), as accuracy scores it.
           compare: sections.rotation ? orientationCompare(page.orientationAngle) : undefined,
-          // Shown solid like DOS / Member Name (2026-11-16, user).
+          // Shown solid like DOS / Member Name.
           key: true,
         }),
         sameValue(fmtDegrees(page.tiltAngle, sections.rotation), fmtConfidence(page.measuredConfidences?.tilt, sections.rotation), {
@@ -2773,7 +2766,7 @@ function pageCompareRows(
     ],
     encounter: [
         sameValue(fmt(page.encounterType, encounterKnown, skip), fmtConfidence(
-          // 2026-12-01 (user): Not Found reads 90%.
+          // : Not Found reads 90%.
           notFoundValue(fmt(page.encounterType, encounterKnown, skip)) ? NOT_FOUND_CONFIDENCE
             : finalOr(page, "encounter_type", page.encounterConfidence),
           Boolean(sections.encounter), skip), {
@@ -2795,11 +2788,10 @@ function pageCompareRows(
             key: true,
           });
           // Scored on the stored verdict, as the accuracy report does. A duplicate is not part of
-          // Blank / Junk (2026-11-15, user): it is scored on the Is Duplicate row only.
-          // 2026-12-10 (user): Final is imaging_final's, else the page's own (LLM, else Extracted).
+          // Blank / Junk: it is scored on the Is Duplicate row only.
+          // : Final is imaging_final's, else the page's own (LLM, else Extracted).
           const final = page.finalBlankOrJunk ? fmtBlankOrJunk(page.finalBlankOrJunk, sections.junk) : row.processed;
-          // 2026-12-21 (user: "Why no match?"; Final / Client Junk, ground truth Junk, ticked against Extracted's
-          // No): the tick is against the value the view shows (Final, Final (LLM) or Client), as the accuracy report
+          // : the tick is against the value the view shows (Final, Final (LLM) or Client), as the accuracy report
           // scores it.
           return { ...row, processed: final, compare: blankJunkCompare(stored, final) };
         })(),
@@ -2808,13 +2800,13 @@ function pageCompareRows(
           label: "Is Duplicate",
           choices: DUPLICATE_CHOICES,
           shown: duplicateShown,
-          // 2026-11-16 (user): only Yes is a duplicate, as in the accuracy report; Partial
+          // : only Yes is a duplicate, as in the accuracy report; Partial
           // counts as No on both sides.
           compare: (truth: string) => {
             const expected = duplicateSide(truth);
             const actual = duplicateSide(fmtDuplicate(page.isDuplicate, page.pageTypeConfidence, sections.junk, page.duplicateOf, page.isPartialDuplicate, page.isDuplicateContent));
             if (!expected || !actual) return null;
-            // 2026-12-21 (user): a ground-truth Partial matches Yes, No or Partial.
+            // : a ground-truth Partial matches Yes, No or Partial.
             if (expected === "partial") return "match";
             return (expected === "yes") === (actual === "yes") ? "match" : "mismatch";
           },
@@ -2829,16 +2821,16 @@ function pageCompareRows(
           }),
           processed: pipelineDup ? NOT_FOUND : fmtPageType(shownParts(finalParts.family, finalParts.subtype, page.documentType).family, pageTypeKnown),
           // A page Blank / Junk or Duplicate (Yes) on both sides is a Match whatever its type;
-          // on one side only, the types are compared (2026-12-02, user; pageTypeOut).
+          // on one side only, the types are compared.
           // Not Found only while empty: the reviewer can still type a type over it.
-          // Page Type / Subtype offer the Final value like every other row (2026-11-16, user);
+          // Page Type / Subtype offer the Final value like every other row;
           // a duplicate (Yes) reads Not Found while empty.
           // Our L1 (an older client label still scores, gtPageTypeCanon.json), with
           // the accuracy report's rules: the better of Final and Extracted. Page
           // Subtype lists the L2s of the L1 picked, not saved yet; Specialty has no
-          // entry yet (2026-10-26, user).
+          // entry yet.
           compare: (truth: string) => {
-            // 2026-12-02 (user): both sides out = Match; one side only: compared as any page.
+            // : both sides out = Match; one side only: compared as any page.
             if (typeOut.gt && typeOut.pipeline && pageTypeKnown) return "match";
             if (!truth.trim() || !pageTypeKnown) return null;
             const final = pageTypeVerdict(truth, finalParts.family, finalParts.subtype, page.pageTypeSemantic, page.finalSpecialty ?? page.specialty);
@@ -2880,8 +2872,8 @@ function pageCompareRows(
           ...(page.finalCodeable ? { processed: displayCodeable(page.finalCodeable) } : {}),
         },
         ...(isScoringAdmin() ? [
-        // 2026-12-13 (user): below Codability, Main Note / Signature / Additional, admins only.
-        // 2026-12-06 (Overview step 11): Note / Additional / Signature (the note-end page) in a
+        // : below Codability, Main Note / Signature / Additional, admins only.
+        // Note / Additional / Signature (the note-end page) in a
         // Progress Note document; the reviewer's answer is the note-end ground truth.
         sameValue(noteSectionLabel(page), page.isNoteEnd ? fmtConfidence(page.noteEndConfidence, true) : "", {
           id: "note_section",
@@ -2949,7 +2941,7 @@ function PageDetails({
   /** Admins: the page from both X-Extracted modes (Extracted and Extracted (LLM) columns). */
   extractedPages?: ExtractedPages | null;
   manifest?: ImagingManifestDetails | null;
-  /** Staged key/value extraction: the Member ID list (2026-11-01, user). */
+  /** Staged key/value extraction: the Member ID list. */
   extraction?: ExtractionReviewResponse | null;
   sections: ImagingSectionsProcessed;
   onSaved: (groundTruth: PageGroundTruth) => void;
@@ -2957,7 +2949,7 @@ function PageDetails({
   groundTruthLeave?: MutableRefObject<GroundTruthLeave | null>;
 }) {
   const frozen = useChartFrozen();
-  // 2026-11-25 (user): the testing user sees the chart's QA ground truth beside Ground Truth
+  // : the testing user sees the chart's QA ground truth beside Ground Truth
   // (a column only when the chart has any).
   const [qaPages, keepQaPage] = useQaPages(folderId);
   const qaPage: QaPage | null = qaPages ? (qaPages[String(page.pageNumber)] ?? {}) : null;
@@ -2994,10 +2986,9 @@ function PageDetails({
   const values = { ...stored, ...edits };
   const dupBoth = page.isDuplicate === true && /^(yes|y|1|true)\b/i.test((values.duplicate ?? "").trim());
   const rows = Object.fromEntries(Object.entries(rawRows).map(([section, list]) => [section, list.map((row) => {
-    // 2026-12-20 (user: "In the GT clear the speciality and Subtype. Give them option to enter. But copy the L1 and
-    // keep"): Page Subtype and Specialty are never prefilled from the algorithm -- the reviewer enters them; Page Type
+    // : Page Subtype and Specialty are never prefilled from the algorithm -- the reviewer enters them; Page Type
     // (L1) is still copied.
-    // 2026-12-20 (user: "In GT dont show the Subtype and Specialty for existing if it agrees"): a saved value that only
+    // : a saved value that only
     // repeats the algorithm's (the old default copy) is not shown, nor marked.
     const fold = (value: string) => value.trim().toLowerCase();
     const repeats = (row.id === "specialty" || row.id === "page_subtype") && !edits[row.id]
@@ -3006,9 +2997,9 @@ function PageDetails({
       ? { ...row, noOffer: true, ...(repeats ? { truthShown: "", noMark: true } : {}) } : row;
     return dupBoth && row.id !== "duplicate" ? { ...fitted, bothDuplicate: true } : fitted;
   })])) as typeof rawRows;
-  // 2026-11-06 (user): nothing is checked across fields; Save never waits.
+  // : nothing is checked across fields; Save never waits.
   const problems: Record<string, string> = {};
-  // 2026-12-16 (user: "save button only when something changed"): a change is against what the cell shows -- its
+  // : a change is against what the cell shows -- its
   // saved value, else the algorithm's value it was prefilled with (Not Found = empty) -- so opening a cell or tabbing
   // through one without changing it shows no Save.
   const defaults = Object.fromEntries(Object.values(rows).flat().map((row) => [row.id, defaultTruth(row)]));
@@ -3035,24 +3026,24 @@ function PageDetails({
     if (qaMode) return saveQa();
 
     // Every field with no ground truth that the reviewer did not touch takes its Final value
-    // (2026-11-04 / 11-05, user), as if each had been accepted.
+    // , as if each had been accepted.
     // (storedGroundTruth lists every field, "" when empty: an empty one must not hide the
     // Final value, so the Final values fill in after the merge, not under it.)
     const merged = { ...stored, ...edits };
     // Every untouched field with nothing saved stores what its cell shows -- the algorithm's value -- on any page
-    // (2026-12-16, user: default copy with a tick; was the page's first save only, 2026-11-05).
+    // .
     for (const [id, value] of Object.entries(offered.current)) {
       if (edits[id] === undefined && !(merged[id] ?? "").trim()) merged[id] = value;
     }
     if (editingId && draft != null) {
       merged[editingId] = normalizeEntry(editingId, draft) ?? draft.trim();
     }
-    // 2026-11-06 (user): a Page Subtype that does not belong to the Page Type is cleared.
+    // : a Page Subtype that does not belong to the Page Type is cleared.
     if (!subtypeFitsType(merged.page_type, merged.page_subtype)) merged.page_subtype = "";
     const persistedChanged = [...PERSISTED_GT].some(
       (id) => (merged[id] ?? "") !== (stored[id] ?? ""),
     );
-    // force (moving to another page, 2026-12-16): saved even unchanged, so Last Updated shows who went through it.
+    // force: saved even unchanged, so Last Updated shows who went through it.
     if (!persistedChanged && !force) {
       if (editingId && draft != null && !PERSISTED_GT.has(editingId)) {
         setEdits((current) => ({ ...current, [editingId]: draft }));
@@ -3062,7 +3053,7 @@ function PageDetails({
     }
     setSaving(true);
     setSaveError(null);
-    // The page shows "Saving ground truth…" for every save, side pane or full screen (2026-12-16).
+    // The page shows "Saving ground truth…" for every save, side pane or full screen.
     window.dispatchEvent(new CustomEvent(GT_SAVING, { detail: true }));
     try {
       const saved = await savePageGroundTruth(folderId, groundTruthBody(page, merged));
@@ -3084,11 +3075,11 @@ function PageDetails({
     }
   }
 
-  // 2026-12-16 (user): moving to another page saves this one as it stands -- every field as shown (the algorithm's
+  // : moving to another page saves this one as it stands -- every field as shown (the algorithm's
   // value, else the reviewer's entry) -- under the signed-in user's name. Not for a viewer, a signed-out user,
   // a chart marked Reviewed, or the testing user's QA mode.
   const sessionUser = readSession()?.user;
-  // 2026-12-16 (user): reviewers only -- an admin moves between pages without saving.
+  // : reviewers only -- an admin moves between pages without saving.
   const canAutoSave = sessionUser?.role === "reviewer" && !frozen && !qaMode;
 
   if (groundTruthLeave) {
@@ -3119,7 +3110,7 @@ function PageDetails({
   // QA mode: "labelled" means the page has any QA value (else the pipeline's values are offered).
   const withTruth = qaMode ? Object.values(stored).some((value) => value.trim() !== "") : gtWithTruth;
 
-  /** QA mode's Save (2026-11-25, user): the QA fields changed -- and, on a page with no QA yet,
+  /** QA mode's Save: the QA fields changed -- and, on a page with no QA yet,
    * the untouched ones' offered pipeline values, as Ground Truth's first save does -- to
    * qa_ground_truth. */
   async function saveQa(): Promise<boolean> {
@@ -3155,7 +3146,7 @@ function PageDetails({
       setSaving(false);
     }
   }
-  /** Set a field. 2026-11-06 (user): a Page Type change clears the Page Subtype, and the
+  /** Set a field.: a Page Type change clears the Page Subtype, and the
    * reviewer is not asked for one. The cleared subtype is marked entered: an empty cell with no
    * mark would offer the Final subtype again (and take it on Save). */
   function setField(id: string, next: string, how: "accept" | "enter") {
@@ -3174,10 +3165,9 @@ function PageDetails({
       ...(typed ? { page_type: typed.type, page_subtype: typed.subtype } : {}),
     }));
   }
-  /** 2026-11-16 (user): picking Blank / Junk or Duplicate sets the Page Type and Subtype to
+  /**: picking Blank / Junk or Duplicate sets the Page Type and Subtype to
    * match, still editable: Yes (Blank) -> Blank, Yes (Junk) -> Others (the pipeline's junk
-   * default; change it to Letter/Fax, Cover Page ...). Duplicate Yes leaves them alone (2026-12-02,
-   * user; was none). Back to No clears a type that was set this way. null: leave them alone. */
+   * default; change it to Letter/Fax, Cover Page...). Duplicate Yes leaves them alone. Back to No clears a type that was set this way. null: leave them alone. */
   function typeFor(id: string, next: string): { type: string; subtype: string } | null {
     const value = next.trim().toLowerCase();
     const current = shownPageType().trim().toLowerCase();
@@ -3188,29 +3178,27 @@ function PageDetails({
       if (value === "no" && (current === "blank" || current === "others")) return { type: "", subtype: "" };
       return null;
     }
-    // 2026-12-02 (user): marking Duplicate Yes no longer clears the other metrics (Page Type /
+    // : marking Duplicate Yes no longer clears the other metrics (Page Type /
     // Subtype stay as entered or offered).
     return null;
   }
   // The Page Type the reviewer sees: the ground truth, else the Final value offered.
   const shownPageType = () => (values.page_type ?? "").trim() || (offered.current.page_type ?? "");
-  // 2026-11-19 (user): a page both the ground truth and the pipeline call Blank / Junk is not
+  // : a page both the ground truth and the pipeline call Blank / Junk is not
   // compared: no tick or cross on any row but Is Blank or Junk and Codability.
   const bothBlankJunk =
     page.isDuplicate !== true &&
-    // 2026-12-02 (user): an Invoice page is compared as any other page. 2026-12-23 (user: "shouldn't show as x
-    // against invoice since it is junk"): not when both sides call it Blank / Junk (a real invoice is Main).
+    // : an Invoice page is compared as any other page.: not when both sides call it Blank / Junk (a real invoice is Main).
     lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes") &&
     (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "").toLowerCase().startsWith("yes") : false);
-  // 2026-12-15 (user: "tab should focus the first cell of the member name and unedit it.. then down down should
-  // work"): with no field open, Tab (or Down) puts the keys on the first ground-truth field without opening it,
+  // : with no field open, Tab (or Down) puts the keys on the first ground-truth field without opening it,
   // Shift+Tab / Up on the last; then Tab / Down and Shift+Tab / Up move it, Enter opens it, Esc lets go. The pane
   // in view: the full-screen drawer while full screen, else the side pane.
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
       const key = event.key;
       if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Tab" && key !== "Enter" && key !== "Escape") return;
-      // 2026-12-16 (user): Escape while a field is being edited closes that edit only; the next Escape leaves the
+      // : Escape while a field is being edited closes that edit only; the next Escape leaves the
       // full view. (The field's own box may already have taken it.)
       const inBox = event.target instanceof HTMLElement
         && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName));
@@ -3228,11 +3216,11 @@ function PageDetails({
       const order = editableOrder();
       if (!order.length) return;
       const at = focusId != null ? order.indexOf(focusId) : -1;
-      // Tab / arrows move the highlight, Enter opens it (2026-12-15, user: "tab should move it down").
+      // Tab / arrows move the highlight, Enter opens it.
       const opens = key === "Enter";
       if (opens || key === "Escape") {
         if (at < 0) return;
-        // In the full view Escape lets go of the highlight and leaves the view in one press (2026-12-16).
+        // In the full view Escape lets go of the highlight and leaves the view in one press.
         if (!(key === "Escape" && fullView)) event.preventDefault();
         if (key === "Escape") {
           setFocusId(null);
@@ -3247,7 +3235,7 @@ function PageDetails({
       const next = at < 0 ? (back ? order.length - 1 : 0) : Math.min(order.length - 1, Math.max(0, at + (back ? -1 : 1)));
       setFocusId(order[next]);
     }
-    // Capture: a highlighted field takes Escape before the full view would close (2026-12-16).
+    // Capture: a highlighted field takes Escape before the full view would close.
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   });
@@ -3289,7 +3277,7 @@ function PageDetails({
       setField(id, next, "accept");
     },
     onCommit: (id: string, next: string) => {
-      // Saved: the highlight goes on to the next field (2026-12-15, user: "Enter should also move to the next field").
+      // Saved: the highlight goes on to the next field.
       const order = editableOrder();
       setEditingId(null);
       setFocusId(order[order.indexOf(id) + 1] ?? id);
@@ -3316,7 +3304,7 @@ function PageDetails({
       if (next != null) setField(id, next, "enter");
       setSaveError(null);
       // Keep the change and put the keys on the next / previous field: Down / Up only highlight it, Tab opens it
-      // as before (2026-12-15, user: "Tab should still work").
+      // as before.
       const order = editableOrder();
       const to = order[order.indexOf(id) + dir];
       setFocusId(to ?? id);
@@ -3325,7 +3313,7 @@ function PageDetails({
     },
   };
   // Save / Discard show once something was changed; saving then stores the untouched fields'
-  // offered Final values too (2026-11-04, user). (An always-shown Save was dropped 2026-11-05.)
+  // offered Final values too.
   const saveBar = dirty ? (
     <span className="imaging-gt-savebar">
       <button
@@ -3403,19 +3391,18 @@ function pageList(numbers: number[]): string {
   return parts.join(", ");
 }
 
-/** Member verification as the rejection rule reads it (2026-10-27, user): the manifest
+/** Member verification as the rejection rule reads it: the manifest
  * member -- the pages its name was found on and the pages that verified (name with DOB or
- * Member ID) -- then every other name the pages carry, and the chart's verdict (2026-11-29, the
- * client's workbook): 5 wrong-member pages allowed at 50+ pages, else 10% rounded up; more
+ * Member ID) -- then every other name the pages carry, and the chart's verdict: 5 wrong-member pages allowed at 50+ pages, else 10% rounded up; more
  * rejects, or splits when they are all in the first / last 5 pages. */
-/** Member Verification (its own tab, 2026-10-27, user), with the manifest matching of the
+/** Member Verification, with the manifest matching of the
  * accuracy and Page Details' (Yes) / (No) (memberMatch.ts) on the values the member stage
  * extracted: one row per name -- the manifest member, then every other name -- with its
  * pages, the pages whose name, DOB and Member ID match the manifest, and the pages that
  * match overall (the member's name with the DOB or the Member ID). Then the decision:
  * 5 pages naming someone else allowed at 50+ pages, else 10% rounded up; more rejects or splits. */
 /** The reviewer's Accept / Reject for the member, saved as chart ground truth
- * (chart_ground_truth, 2026-10-28, user). Like the other ground-truth cells: pick Accept or
+ *. Like the other ground-truth cells: pick Accept or
  * Reject, it reads "Accept ✓", then Save (floppy) or Discard; a tick when the saved answer
  * agrees with the decision. Once saved it is read only until the pen opens it again. */
 function MemberDecisionGroundTruth({ folderId, decision }: { folderId: string; decision: string }) {
@@ -3537,8 +3524,8 @@ function MemberDecisionGroundTruth({ folderId, decision }: { folderId: string; d
 
 type RejectionTab = "member" | "quality" | "service" | "duplicate";
 
-/** Rejection Rules (2026-11-01, user): Member Verification, Image Quality, Service Date,
- * Duplicates (2026-12-05, user). */
+/** Rejection Rules: Member Verification, Image Quality, Service Date,
+ * Duplicates. */
 function RejectionRules({
   member,
   pages,
@@ -3588,7 +3575,7 @@ export function algorithmQuality(score: number | null | undefined): string | nul
 
 type QualityRow = { page: ImagingPageResult; quality: string | null; reasons: string[] };
 
-/** Why a page is Not readable, by its rule, in a few words (2026-11-29, user). */
+/** Why a page is Not readable, by its rule, in a few words. */
 function notReadableReason(page: ImagingPageResult): string {
   const rate = page.ocrMatchRate;
   switch ((page.readabilityRule ?? "").toUpperCase()) {
@@ -3607,10 +3594,10 @@ function notReadableReason(page: ImagingPageResult): string {
   }
 }
 
-/** Page Quality scores under this (0-1) are listed in Image Quality (2026-11-29, user: 40/100). */
+/** Page Quality scores under this (0-1) are listed in Image Quality. */
 export const IMAGE_QUALITY_SCORE_BELOW = 0.4;
 
-/** Image Quality in Rejection Rules (2026-11-29, user): a page that is not Blank and either Is
+/** Image Quality in Rejection Rules: a page that is not Blank and either Is
  * Readable? No (an older run: its visibility No), or its Page Quality score under 40/100. */
 export function imageQualityRows(pages: ImagingPageResult[]): QualityRow[] {
   const out: QualityRow[] = [];
@@ -3618,7 +3605,7 @@ export function imageQualityRows(pages: ImagingPageResult[]): QualityRow[] {
     if (isBlankPage(page)) continue;
     const quality = algorithmQuality(page.pageQualityConfidence);
     const reasons: string[] = [];
-    // Sharp reasons (2026-11-29, user): what made the page unreadable, in a few words.
+    // Sharp reasons: what made the page unreadable, in a few words.
     if (page.isReadable === false) reasons.push(notReadableReason(page));
     else if (page.isReadable == null && page.isVisible === false) reasons.push("Not visible (page-tag model)");
     const raw = page.pageQualityConfidence;
@@ -3682,7 +3669,7 @@ type DuplicateRow = {
   kind: "duplicate" | "copy";
 };
 
-/** Duplicates in Rejection Rules (2026-12-05, user: "show pages and which it is duplicate of"):
+/** Duplicates in Rejection Rules:
  * every page the blank / junk stage marked a duplicate, with its original, then the "Copy of N"
  * pages (same text, kept by a hard block). Display only: the verdicts are the pipeline's
  * (modules/blank_junk/dup_rules.py). */
@@ -3769,7 +3756,7 @@ type ServiceReview = {
   verdict: "in" | "out_of_time_frame" | "requested_dos_missing" | "no_window";
 };
 
-/** Service Date (2026-11-01, user; per encounter 2026-11-03): each encounter of Main pages
+/** Service Date: each encounter of Main pages
  * (its continuity document; a Main page in none stands alone) against the requested window
  * the service note gives. The encounter's DOS is its Final DOS, else its first dated page's
  * (Final, then Extracted). Out of Time Frame: encounters are dated but none is inside;
@@ -3801,7 +3788,7 @@ export function serviceDateReview(pages: ImagingPageResult[], manifest?: Imaging
     const startPage = members[0].pageNumber;
     const endPage = members[members.length - 1].pageNumber;
     if (!start) return { encounter, startPage, endPage, from: "", to: "", status: "none" };
-    // No requested window (2026-11-01, user): Not Available, every encounter passes.
+    // No requested window: Not Available, every encounter passes.
     const inside = !from || !to || (end >= from && start <= to);
     return { encounter, startPage, endPage, from: start, to: end, status: inside ? "in" : "out" };
   });
@@ -3895,7 +3882,7 @@ function MemberVerificationTable({
   const dobMatch = (p: ImagingPageResult) => dobMatchesManifest(p.memberDob, manifest?.dob);
   const idMatch = (p: ImagingPageResult) =>
     Boolean(read(p.memberId)) && Boolean(manifest?.memberId) && folded(read(p.memberId)) === folded(manifest?.memberId ?? "");
-  // 2026-12-02 (user): a page whose model picked another person (accepted, selected, model_score
+  // : a page whose model picked another person (accepted, selected, model_score
   // > 0.9) is that person's: a wrong-member page, a candidate for rejection.
   const conflictOf = (p: ImagingPageResult) => memberNameConflict(p, manifest);
   const nameMatch = (p: ImagingPageResult) => isMember(read(p.memberName)) && !conflictOf(p);
@@ -3904,7 +3891,7 @@ function MemberVerificationTable({
   type NameRow = { name: string; member: boolean; pages: ImagingPageResult[] };
   const member: NameRow = { name: memberName, member: true, pages: checked.filter(nameMatch) };
   // Every name is the one Page Details shows for the page (its final Member Name), nothing
-  // else (2026-10-27, user): a page showing someone else is that name's, and a wrong-member
+  // else: a page showing someone else is that name's, and a wrong-member
   // page.
   const others = new Map<string, NameRow>();
   for (const page of checked) {
@@ -3918,7 +3905,7 @@ function MemberVerificationTable({
   const nameRows = [member, ...[...others.values()].sort((x, y) => y.pages.length - x.pages.length)];
   const wrongPages = new Set([...others.values()].flatMap((row) => row.pages.map((p) => p.pageNumber)));
   const matched = checked.filter(overall);
-  // As the member stage (what_if_rules, 2026-11-29, user; the client's workbook): 5 wrong-member
+  // As the member stage: 5 wrong-member
   // pages allowed in a chart of 50+ pages, else 10% rounded up; one more rejects, or splits when every
   // such page is in the first or last 5 pages. No page naming the member: Reject.
   const allowed = pages.length >= 50 ? 5 : Math.ceil(pages.length * 0.1);
@@ -4010,7 +3997,7 @@ type DocumentRow = {
   dosTo: string | null;
   /** Every page is junk: a junk group (shares the document numbering), no visit. */
   junk: boolean;
-  /** 2026-12-09 (user): the first page is shared with the encounter before (a new note starts
+  /**: the first page is shared with the encounter before (a new note starts
    * partway down it) / the last page is shared with the encounter after. */
   sharedStart?: boolean;
   sharedEnd?: boolean;
@@ -4041,9 +4028,9 @@ function documentRows(pages: ImagingPageResult[], encounters: StagedEncounter[] 
       seq,
       startPage: first.pageNumber,
       endPage: members[members.length - 1].pageNumber,
-      // The main type only, no "(Subtype)" (2026-10-27, user).
+      // The main type only, no "(Subtype)".
       pageType: text(splitPageType(text(first.finalPageType) ?? text(first.pageType)).family),
-      // 2026-12-21 (user: "encounter not changing"): the Final (LLM) encounter type when Final (LLM) gave one (a
+      // : the Final (LLM) encounter type when Final (LLM) gave one (a
       // page it re-typed to a non-visit page has none), else continuity's label.
       encounterType:
         first.finalLlm?.encounterType !== undefined
@@ -4058,7 +4045,7 @@ function documentRows(pages: ImagingPageResult[], encounters: StagedEncounter[] 
     });
   }
   rows.sort((a, b) => a.startPage - b.startPage);
-  // 2026-12-09 (user: "1-2, 2-3"): a shared page also ends the encounter before it.
+  // : a shared page also ends the encounter before it.
   for (let i = 1; i < rows.length; i += 1) {
     const before = rows[i - 1];
     if (rows[i].sharedStart && !before.junk && before.endPage < rows[i].startPage) {
@@ -4241,7 +4228,7 @@ function DocSummary({
             const bits = pageBits(p, sections);
             const pageParts = splitPageType(p.pageType);
             const typeKnown = Boolean(sections.junk || sections.codeable);
-            // 2026-11-29 (user): a duplicate shows its original's Page Type / Subtype.
+            // : a duplicate shows its original's Page Type / Subtype.
             const typeOutShown = false;
             return (
             <tr key={`${p.pageNumber}-${p.fileName}`} id={pageRowId(p.fileName)}>
@@ -4338,15 +4325,15 @@ function DocSummary({
   );
 }
 
-/** Page Confidence (2026-11-19, user): the page's level from its fields' High / Medium / Low
+/** Page Confidence: the page's level from its fields' High / Medium / Low
  * (confidenceLevel.ts), at the top of Page Details. High pages can skip review. */
 function PageConfidenceStrip({ page, inline = false }: { page: ImagingPageResult; inline?: boolean }) {
-  // 2026-11-19 (user): a small strip like the member bar above it; no "check" hint.
+  // : a small strip like the member bar above it; no "check" hint.
   const finalOnly = useContext(ClientViewContext);
   const pc = pageConfidence(page);
-  // 2026-11-29 (user): the page confidence strip is for admins only.
+  // : the page confidence strip is for admins only.
   if (!pc.level || !isScoringAdmin()) return null;
-  // 2026-12-13 (user): each metric's score 1-5 from its confidence; the page's points over the most.
+  // : each metric's score 1-5 from its confidence; the page's points over the most.
   const detail = pc.fields.map((f) => `${f.label}: ${Math.round(f.value * 100)}% -> ${f.score}/5 (${levelLabel(f.level)})`).join("\n");
   return (
     <div className={`confidence-strip level-${pc.level}${finalOnly ? " is-final-only" : ""}${inline ? " is-inline" : ""}`} title={detail}>
@@ -4487,7 +4474,7 @@ export default function ImagingPanel({
         <EncounterIdentification
           key={document.folder_id}
           folderId={document.folder_id}
-          // 2026-12-21 (user: "encounter not changing"): the encounters as Final (LLM) / Client shows the pages.
+          // : the encounters as Final (LLM) / Client shows the pages.
           pages={encounterPages}
           sections={sections}
           encounters={document.encounters ?? []}
@@ -4589,7 +4576,7 @@ function PageShare({ same, of }: { same: number; of: number }) {
   );
 }
 
-/** The chart's sequencing (chart_sequencing_results, 2026-12-19, user: "Chart level sequencing - add or averaged"):
+/** The chart's sequencing:
  * v9's average and lowest page confidence, its out-of-order estimate and the pages it moved. */
 function ChartSequenceLine({ summary }: { summary: ChartSequence | null }) {
   if (!summary?.method) return null;
@@ -4648,7 +4635,7 @@ function originalSequences(pages: ImagingPageResult[]): Map<number, string> {
 }
 
 
-/** The ground-truth sequences after one page's entry, renumbered (2026-10-26, user):
+/** The ground-truth sequences after one page's entry, renumbered:
  * entering 2 puts the page 2nd in its series (Main 1, 2, 3 … or J1, J2 …) and the
  * pages from 2 on move down one; clearing a page closes the gap (the rest move up one);
  * moving a page between Main and J renumbers both. A value that is not a sequence
@@ -4735,7 +4722,7 @@ function SequencingTable({
     setEditing(true);
   };
   const drafted = (p: ImagingPageResult) => normalizeSequence(draft[p.pageNumber]);
-  // 2026-12-22 (user): against what is shown as well as what is stored. A page that Page Details calls
+  // : against what is shown as well as what is stored. A page that Page Details calls
   // Blank / Junk / Invoice / Duplicate shows as J whatever its stored number, so typing the stored number
   // back changed nothing against the store and Save stayed off.
   const changed = editing ? pages.filter((p) => drafted(p) !== stored(p) || drafted(p) !== shown(p)) : [];
@@ -4770,7 +4757,7 @@ function SequencingTable({
     return seriesProblem(values, "") ?? seriesProblem(values, "J");
   })();
   const { breaks, compared } = sequenceBreaks(pages, (p) => sequenceNumber(shown(p)));
-  /** Exact match in order (2026-10-27, user): a Main page is a tick only when its Algo.
+  /** Exact match in order: a Main page is a tick only when its Algo.
    * sequence is the ground truth's number, so once the two part, every page after is a
    * cross. A J page agrees when the Algo. also has it blank / junk. */
   const verdict = (p: ImagingPageResult): "match" | "break" | "mismatch" | null => {
@@ -4784,13 +4771,13 @@ function SequencingTable({
     return own === sequenceNumber(value) ? "match" : "break";
   };
   const marks = editing ? [] : pages.map(verdict).filter((mark) => mark != null);
-  // The chart (2026-10-27, user): in order only when every page matches; Break Rate =
+  // The chart: in order only when every page matches; Break Rate =
   // breaks / (Main pages − 1), the joins the Algo. got wrong; Accuracy = 1 − Break Rate.
   const inOrder = marks.every((mark) => mark === "match");
   const breakRate = compared > 1 ? Math.min(1, breaks.size / (compared - 1)) : breaks.size ? 1 : 0;
 
   async function save() {
-    // 2026-12-22 (user): Save is never off while editing. With nothing changed (Copy Algo. or Copy Original
+    // : Save is never off while editing. With nothing changed (Copy Algo. or Copy Original
     // giving the saved values back) every page is saved again: the sequence is confirmed and Last Updated By set.
     const toSave = changed.length ? changed : pages;
     setSaving(true);
@@ -4838,8 +4825,8 @@ function SequencingTable({
                 type="button"
                 className="imaging-gt-save"
                 onClick={() => void save()}
-                // 2026-12-18 (user: "no hard stopping user in any case"): a gap, repeat or odd value is a warning only;
-                // 2026-12-22 (user): nothing changed is not a stop either.
+                // : a gap, repeat or odd value is a warning only;
+                // : nothing changed is not a stop either.
                 disabled={saving}
                 title={changed.length ? undefined : "No change: saves the sequence as it is, to confirm it"}
               >

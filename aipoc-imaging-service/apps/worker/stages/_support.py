@@ -28,24 +28,24 @@ logger = logging.getLogger(__name__)
 
 # A page classified blank, junk or duplicate is excluded from downstream work.
 BJ_EXCLUDE = frozenset({"blank", "junk", "duplicate"})
-# 2026-12-19 (user: "Irrespective of Blank Junk - Show the Member or whatever ... Dont skip anything except for
-# Blank"): the extraction stages (member, DOS) skip only these; a junk page is read as any page. Grouping
+# : the extraction stages (member, DOS) skip only these; a junk page is read as any page. Grouping
+# (continuity, sequencing, the document rules in Final) still sets junk aside (BJ_EXCLUDE).
 # (continuity, sequencing, the document rules in Final) still sets junk aside (BJ_EXCLUDE).
 EXTRACT_SKIP = frozenset({"blank", "duplicate"})
 
-# Starts the reason of a pass-1 junk verdict DistilBERT was sure of (p(junk) above
-# ``pass1_final_junk_above``, 2026-10-22): final, so pass 2 does not judge it again.
+# Starts the reason of a pass-1 junk verdict DistilBERT was sure of: final, so pass 2 does not judge it again.
+# ``pass1_final_junk_above``): final, so pass 2 does not judge it again.
 FINAL_JUNK = "R5 junk (final)"
-# 2026-11-05 (user): a Junk / Invoice page is Main (Blank/Junk "No") with page type
+# : a Junk / Invoice page is Main (Blank/Junk "No") with page type
 # Invoice / Invoice Page. Blank / junk writes INVOICE_MARK in its reason; page_classify
 # and imaging_final read it.
 INVOICE_MARK = "invoice_page_kept"
 INVOICE_PAGE_TYPE = "Invoice"
 INVOICE_PAGE_SUBTYPE = "Invoice Page"
 INVOICE_DECIDED_BY = "invoice_page"
-# 2026-12-21 (user: "Page classification - main can't make a page Invoice. It can do Billing and Invoices but not
-# Invoice"): only blank / junk's invoice step (and its LLM check on a junked page) makes Page Type Invoice; a page
+# : only blank / junk's invoice step (and its LLM check on a junked page) makes Page Type Invoice; a page
 # typed any other way -- a carried type, the LLM calling a kept page an invoice -- is Administrative / Billing &
+# Invoices.
 # Invoices.
 BILLING_PAGE_TYPE = "Administrative"
 BILLING_PAGE_SUBTYPE = "Billing & Invoices"
@@ -56,10 +56,10 @@ def not_invoice(page_type: Any, page_subtype: Any) -> tuple[Any, Any]:
     if str(page_type or "") == INVOICE_PAGE_TYPE:
         return BILLING_PAGE_TYPE, BILLING_PAGE_SUBTYPE
     return page_type, page_subtype
-# 2026-11-28 (user): a page headed "Signature Log" with Medium or High handwriting (>= 20%,
+# : a page headed "Signature Log" with Medium or High handwriting (>= 20%,
 # the review UI's Medium band) is not junk: Main, Page Type Signature Page / Signature Log
-# (2026-11-28, user; Accuracy scores it as Progress Note > Signature, the ground truth's
-# "Signature page"), Non-Codable. Blank / junk writes SIGNATURE_LOG_MARK in
+# , Non-Codable. Blank / junk writes SIGNATURE_LOG_MARK in
+# its reason; page_classify and imaging_final read it.
 # its reason; page_classify and imaging_final read it.
 SIGNATURE_LOG_MARK = "signature_log_kept"
 SIGNATURE_LOG_PAGE_TYPE = "Signature Page"
@@ -231,7 +231,7 @@ def mark_skipped(
 
 
 # Display names for log lines and the run's progress message: the 14-stage flow's names, the same
-# as pipeline_stage.label (2026-12-08, user: the loading message showed the old stages).
+# as pipeline_stage.label.
 STAGE_LABELS = {
     "rotation": "Rotation",
     "ocr_quality": "Quality + Page Kind",
@@ -256,7 +256,7 @@ STAGE_LABELS = {
     "encounter_type": "Encounter Type (retired)",
     "download_blob": "Download",
 }
-# One pass each since 2026-12-06: blank / junk is stored as pass 2 but is no "pass 2" to a reader.
+# One pass each: blank / junk is stored as pass 2 but is no "pass 2" to a reader.
 ONE_PASS = frozenset({"blank_junk"})
 
 

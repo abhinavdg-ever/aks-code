@@ -1,4 +1,4 @@
-"""Stage: encounter type -- retired 2026-12-06 (user; Imaging Pipeline Overview stages 8 and 10).
+"""Stage: encounter type -- retired.
 
 The encounter model now runs per page in the page-type stage (``axes.encounter_model``) and continuity
 decides each document's encounter type (``modules/continuity/encounter.py``), writing

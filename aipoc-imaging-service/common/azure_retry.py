@@ -65,7 +65,7 @@ def is_transient_azure_error(exc: BaseException) -> bool:
     module = type(exc).__module__ or ""
 
     # A transfer cut off midway: azure-core reports it with no status code (IncompleteReadError,
-    # "Unable to stream download"). Another attempt usually succeeds (2026-11-10).
+    # "Unable to stream download"). Another attempt usually succeeds.
     text = str(exc).lower()
     if name in {"IncompleteReadError", "DecodeError"} or any(
             t in text for t in ("stream download", "incompleteread", "ended prematurely", "connection broken")):

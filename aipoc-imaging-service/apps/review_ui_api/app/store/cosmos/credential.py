@@ -1,13 +1,13 @@
 """How review-ui signs in to Cosmos, as core-pipeline (common/db/cosmos_store.py). COSMOS_AUTH:
 
-  key (default)       the account key
-  managed_identity    the host's managed identity (2026-11-11, user); COSMOS_CLIENT_ID, else
+  key (default) the account key
+  managed_identity the host's managed identity; COSMOS_CLIENT_ID, else
                       AZURE_CLIENT_ID, names a user-assigned one, blank = system-assigned
-  service_principal   an Entra ID app registration (2026-11-14, user): COSMOS_TENANT_ID,
+  service_principal an Entra ID app registration: COSMOS_TENANT_ID,
                       COSMOS_CLIENT_ID, COSMOS_CLIENT_SECRET (else the AZURE_* ones)
-  entra               Entra ID through DefaultAzureCredential (2026-11-14, user): environment
+  entra Entra ID through DefaultAzureCredential: environment
                       variables, the managed identity, or `az login`
-  entra_interactive   (2026-11-19, user) the managed identity, then `az login`, then a browser
+  entra_interactive the managed identity, then `az login`, then a browser
                       prompt as the last resort; the sign-in is remembered in ~/.advantmed/ and
                       shared with core-pipeline (the same token cache and record)
 
@@ -83,7 +83,7 @@ def credential(key: str | None, auth: str | None, client_id: str | None = None,
 
 
 def interactive_chain(client_id: str = "") -> Any:
-    """Managed identity, then the Azure CLI, then a browser prompt (2026-11-19, user). The silent
+    """Managed identity, then the Azure CLI, then a browser prompt. The silent
     ones first, so a VM never prompts. The browser sign-in is remembered (token cache + record)
     so a laptop is asked once, for review-ui and core-pipeline alike."""
     from pathlib import Path

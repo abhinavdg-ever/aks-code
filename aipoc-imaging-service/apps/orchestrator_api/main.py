@@ -112,7 +112,7 @@ async def _require_api_key(request: Request, call_next):
     return await call_next(request)
 
 
-# The emergency lane (2026-12-26, user): a POST whose X-Urgent-Key matches URGENT_API_KEY queues its charts on
+# The emergency lane: a POST whose X-Urgent-Key matches URGENT_API_KEY queues its charts on
 # SERVICEBUS_QUEUE_URGENT, which every worker reads first. No header = the normal queues, as before.
 _URGENT: ContextVar[bool] = ContextVar("urgent_run", default=False)
 
@@ -145,8 +145,7 @@ FAST_LANE_PATHS = frozenset({
 
 
 def _openapi() -> dict[str, Any]:
-    """Swagger shows the two header keys (2026-12-27, user: "if I pass the fast key it runs with the fast lane in
-    individual apis rather than authorizing at top"): every run API has its own optional X-Urgent-Key field (fill
+    """Swagger shows the two header keys: every run API has its own optional X-Urgent-Key field (fill
     it on that call only), and Authorize holds X-API-Key for every POST. The middleware above does the checking."""
     if app.openapi_schema:
         return app.openapi_schema
@@ -210,7 +209,7 @@ def _probe_queue() -> dict[str, Any]:
         }
     except Exception as exc:  # a status probe must never stop the server
         first = str(exc).splitlines()[0][:300]
-    # 2026-11-10: the management read needs a Manage key; a Send + Listen key (all the
+    # : the management read needs a Manage key; a Send + Listen key (all the
     # pipeline needs) is refused there. Open a send link instead: that needs Send only.
     try:
         with q.get_client() as client:
@@ -254,7 +253,7 @@ def _startup() -> None:
 
     if hasattr(signal, "SIGUSR1"):
         faulthandler.register(signal.SIGUSR1, all_threads=True)
-    # The banner (2026-11-10, user): pipeline change, database, Blob, how charts run, then the
+    # The banner: pipeline change, database, Blob, how charts run, then the
     # models in the order the stages run.
     from common import resources as _resources
     from common.capabilities import all_capabilities, blob_line, probe_blob, startup_lines
@@ -615,7 +614,7 @@ def _chart_source(req: RunRequest) -> str:
 
 
 def _page_counts(requests: list[RunRequest], chart_ids: dict[str, Any]) -> dict[str, Optional[int]]:
-    """Each chart's page count for the queue choice (2026-11-19, user), only when a large-chart
+    """Each chart's page count for the queue choice, only when a large-chart
     queue is set: chart_list.page_count from an earlier run, else the images in its folder
     (Blob listing, or the local folder). A count that fails stays unknown (normal queue)."""
     from common.config import SERVICEBUS_QUEUE_LARGE
@@ -724,7 +723,7 @@ def _enqueue_charts(
         logger.error(error)
         raise HTTPException(status_code=503, detail=error) from exc
     out = [{k: v for k, v in item.items() if k != "req"} for item in queued]
-    # The API's own log names the worker that took each chart and when it finished (2026-11-10).
+    # The API's own log names the worker that took each chart and when it finished.
     from apps.orchestrator_api.run_watch import watch
 
     watch(out)
@@ -974,14 +973,14 @@ def tag_run_requests(rows: list[dict[str, Any]], body: Any) -> tuple[list[RunReq
 
 @app.post("/api/charts/batch-run-tag", status_code=202, tags=["charts"])
 def batch_run_tag(body: TagBatchRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
-    """Every chart carrying the tag(s), across runs and batches (2026-11-21, user).
+    """Every chart carrying the tag(s), across runs and batches.
 
     Each chart is read from the Blob folder it was read from before and written to its own
     Processed folder (chart_list.blob_container / blob_path / output_path). Charts with no
     recorded Blob source (local runs) are listed in ``charts_no_source`` and not run. Queue
     mode: charts sharing a source folder are queued together, one message per chart (the
     large-chart queue still applies). Inline mode: run one after another in the background.
-    """
+"""
     from common.db import charts_with_tags
 
     _require_db()
@@ -995,8 +994,7 @@ def batch_run_tag(body: TagBatchRequest, background_tasks: BackgroundTasks) -> d
 
 @app.post("/api/charts/batch-run-cluster", status_code=202, tags=["charts"])
 def batch_run_cluster(body: ClusterBatchRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
-    """Every chart in the cluster(s) (chart_list.chart_cluster; 2026-12-09, user: "like tag ... trigger
-    all with cluster"). As batch-run-tag: each chart from its recorded Blob folder into its own
+    """Every chart in the cluster(s). As batch-run-tag: each chart from its recorded Blob folder into its own
     Processed folder; charts with no recorded Blob source are listed and not run."""
     from common.db import charts_by
 
@@ -1011,10 +1009,9 @@ def batch_run_cluster(body: ClusterBatchRequest, background_tasks: BackgroundTas
 
 @app.post("/api/charts/rerun", status_code=202, tags=["charts"])
 def rerun_charts(body: RerunChartsRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
-    """Rerun charts by name only, running the minimum (2026-12-09, user): each chart from its recorded
+    """Rerun charts by name only, running the minimum: each chart from its recorded
     Blob folder into its own Processed folder, OCR reused (``skip_ocr``: no Azure bill), page images
-    reused, and the stages ``from_stage`` .. ``through`` (default the whole chain, rotation ..
-    member_decision, every LLM call included; 2026-12-13, user). Unknown chart names are listed in ``charts_unknown`` and not run."""
+    reused, and the stages ``from_stage``.. ``through``. Unknown chart names are listed in ``charts_unknown`` and not run."""
     from apps.worker.stage_names import STAGE_NAMES, resolve_stage
     from common.db import charts_by
 
@@ -1031,7 +1028,7 @@ def rerun_charts(body: RerunChartsRequest, background_tasks: BackgroundTasks) ->
     unknown = [name for name in body.chart_names if name not in known]
     if not rows:
         raise HTTPException(status_code=404, detail=f"No such chart: {', '.join(unknown)}")
-    # 2026-12-13 (user): the whole chain runs as a plain skip_ocr run (no `only`): the chart is cleared
+    # : the whole chain runs as a plain skip_ocr run (no `only`): the chart is cleared
     # but its OCR, every stage runs, and the chart ends completed like any batch run.
     whole = first == 0 and last == len(STAGE_NAMES) - 1
     carrier = ClusterBatchRequest(clusters=["-"], only=None if whole else STAGE_NAMES[first:last + 1],
@@ -1051,11 +1048,11 @@ async def register_charts(
     batch_id: Optional[str] = Query(None),
     filename: str = Query("", description="The file's name (.xlsx is read as a workbook; else CSV)."),
 ) -> dict[str, Any]:
-    """Register charts and their manifest members from a CSV / .xlsx sent as the request body (2026-12-26, user):
+    """Register charts and their manifest members from a CSV /.xlsx sent as the request body:
     ``curl -X POST 'localhost:8001/api/charts/register?container_name=imaging-pipeline' -H 'Content-Type: text/csv'
     --data-binary @charts.csv``. Columns: chart_name (or recordId), container_name, input_path, output_path, run_id,
     batch_id, and the manifest template's DummyFirstName / DummyMiddleName / DummyLastName (or member_name),
-    DummyDOB, MemberID, ClientID ... (apps/orchestrator_api/register.py). Nothing runs: then
+    DummyDOB, MemberID, ClientID... (apps/orchestrator_api/register.py). Nothing runs: then
     ``POST /api/charts/first-run`` with the chart names."""
     from apps.orchestrator_api import register
 
@@ -1082,7 +1079,7 @@ async def register_charts(
 
 @app.post("/api/charts/first-run", status_code=202, tags=["charts"])
 def first_run_charts(body: FirstRunRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
-    """Run registered charts by name, the whole chain with fresh OCR (2026-12-26, user): each chart from its
+    """Run registered charts by name, the whole chain with fresh OCR: each chart from its
     recorded Blob folder into its own Processed folder. skip_ocr / only / run_through / skip_completed as batch-run.
     Unknown names are listed in ``charts_unknown``; charts with no recorded Blob folder in ``charts_no_source``."""
     from common.db import charts_by
@@ -1369,7 +1366,7 @@ def rerun_chart(chart_id: int) -> dict[str, Any]:
 @app.get("/api/manifest/{record_id}", tags=["manifest"])
 def get_manifest(record_id: str) -> dict[str, Any]:
     """Manifest rows for one record id (= chart folder name), from manifest_member_list.
-    Manifests are loaded by db-utilities (2026-11-07), not by core-pipeline."""
+    Manifests are loaded by db-utilities, not by core-pipeline."""
     rid = (record_id or "").strip()
     if not rid:
         raise HTTPException(status_code=400, detail="record_id is required")

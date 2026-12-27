@@ -1,4 +1,4 @@
-"""Stage ``llm_final`` (2026-12-12, user; overhaul doc stage 8): Final (LLM), the third value layer.
+"""Stage ``llm_final``: Final (LLM), the third value layer.
 
 After imaging_final set the Final values, the pages still in doubt go to the LLM: ONE call per page
 holding all its questions -- the cart kv_extract's stages held (``staging/llm_flags.csv``: member M*,
@@ -15,7 +15,7 @@ Junk pages and very bad pages (readability Sure No) are never sent. At most ``fi
 page's text, or its image when it is handwritten, mixed, a form, visual or read Low; with the previous
 page's Final type, DOS, signature and last lines (context only: no value is taken from it).
 
-2026-12-12 (user: "Extracted do the tables. Final -> imaging_final, Final_LLM -> imaging_final_llm"):
+:
 the stage first copies every page's imaging_final row into imaging_final_llm (a page the LLM is not
 asked about keeps Final's values), then applies the answers the stages already got (readability from
 ``quality_detail.readability_llm``; blank / junk and page type from ``staging/llm_answers.json``), and
@@ -86,14 +86,11 @@ def _encounter_type(types: list[str]) -> Optional[str]:
 
 
 def _signed_or_sign_page(row: dict[str, Any], kind: Optional[dict[str, Any]] = None) -> bool:
-    """The page carries a provider signature in Final, is a Demographics page, is a Progress Note / Signature page (in Final or as
-    classified: 2026-12-14, user, 52744658_48213586 page 6 -- Final made it Physical Exam, the LLM junked the
-    signer's page as a fax cover), or an Invoice page (2026-12-14, user: "Invoice page - please dont junk or
-    send to LLM")."""
+    """The page carries a provider signature in Final, is a Demographics page, is a Progress Note / Signature page, or an Invoice page."""
     if row.get("signature_present"):
         return True
-    # 2026-12-14 (user: "Blank Junk LLM is making big demographics page as Junk"): patient information
-    # (Demographics: face sheet, registration ...) in Final or as classified is never junked.
+    # : patient information
+    # (Demographics: face sheet, registration...) in Final or as classified is never junked.
     if path_of(row.get("page_type"), row.get("page_subtype"))[0] == "Demographics":
         return True
     if kind and path_of(kind.get("page_type"), kind.get("page_subtype"))[0] == "Demographics":
@@ -115,7 +112,7 @@ def _previous_main(pid: int, order: list[int], finals: dict[int, dict[str, Any]]
         return None
     for q in reversed(order[:order.index(pid)]):
         if str((finals.get(q) or {}).get("blank_junk_flag") or "") not in ("blank", "junk", "duplicate"):
-            # 2026-12-21 (user: "Invoice pages have no continue logic"): an Invoice page gives nothing on.
+            # : an Invoice page gives nothing on.
             if str((finals.get(q) or {}).get("page_type") or "") == "Invoice":
                 return None
             return q if q in finals else None
@@ -133,11 +130,11 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
 
     blank_junk = llm_answers.read(chart_name, "blank_junk")
     page_type = llm_answers.read(chart_name, "llm_page_type")
-    # 2026-12-23 (user: "Duplicates: logic and LLM calls"): the duplicate LLM's verdicts change Final (LLM) only.
+    # : the duplicate LLM's verdicts change Final (LLM) only.
     duplicates = llm_answers.read(chart_name, "duplicates")
-    # 2026-12-13 (user: "the LLM is supposed to maintain the order"; "it can change if the page type of
-    # the encounter is not consistent"): a page in a multi-page document whose pages all share one
+    # : a page in a multi-page document whose pages all share one
     # Final type (L1) keeps that type -- the LLM's answer changes only the sub-type under it, and an
+    # answer of another type is kept in detail only. A document whose pages disagree takes the answer.
     # answer of another type is kept in detail only. A document whose pages disagree takes the answer.
     groups = page_type_groups(finals, cont)
     out: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
@@ -145,10 +142,10 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         values: dict[str, Any] = {}
         detail: dict[str, Any] = {}
         flag = str(row.get("blank_junk_flag") or "")
-        # 2026-12-19 (user): rotation's LLM answer -- Extracted and Final keep the algorithm's turn, Final (LLM)
+        # : rotation's LLM answer -- Extracted and Final keep the algorithm's turn, Final (LLM)
         # takes the LLM's (the image OCR read already follows it).
         r1 = (_quality_detail(quality.get(pid)).get("rotation") or {}).get("r1") or {}
-        # 2026-12-23 (user): a Blank page keeps Final's 0 degrees.
+        # : a Blank page keeps Final's 0 degrees.
         if isinstance(r1, dict) and r1.get("llm_turn") is not None and flag != "blank":
             llm_turn = float(int(r1["llm_turn"]) % 360)
             confidences = row.get("confidences") if isinstance(row.get("confidences"), dict) else {}
@@ -164,13 +161,13 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         raw_readable = _quality_detail(quality.get(pid)).get("readability_llm") or {}
         if not readable and isinstance(raw_readable, dict) and raw_readable.get("method") == "rejected":
             detail["readability"] = {"method": "rejected", "error": raw_readable.get("error")}
-        # 2026-12-14 (user): an EKG / Holter graph Final made readable stays readable.
+        # : an EKG / Holter graph Final made readable stays readable.
         if readable and flag != "blank" and row.get("readability_rule") != "EKG":
             values.update(is_readable=readable["is_readable"], readability_confidence=readable.get("confidence"),
                           readability_rule="LLM")
             detail["readability"] = {"method": "llm", **readable}
         bj = blank_junk.get(pid)
-        # 2026-12-19 (user; LLM design: "readability's blank sets the blank / junk verdict to Blank"): a readability
+        # : a readability
         # answer that the page is blank, at confidence 0.90 or more, when the blank / junk LLM said nothing.
         if (not bj and isinstance(raw_readable, dict) and raw_readable.get("blank") is True
                 and float(raw_readable.get("confidence") or 0) >= 0.90 and flag not in ("blank", "duplicate")):
@@ -179,10 +176,10 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         if bj and bj.get("method") == "rejected":
             detail["blank_junk"] = {"method": "rejected", "task": bj.get("task"), "error": bj.get("error")}
             bj = None
-        # 2026-12-13 (user: "Progress Note Signature Page junked ... have some post processing to get it back"): the
+        # : the
         # LLM never junks a page Final keeps signed, or a Progress Note / Signature page -- unless it is a
-        # placeholder for a record not in the chart (bj_placeholder), or a page whose body is empty (a banner and a
-        # title over nothing, 2026-12-15, user).
+        # placeholder for a record not in the chart (bj_placeholder), or a page whose body is empty.
+        # title over nothing).
         if (bj and str(bj.get("flag") or "") in ("blank", "junk") and flag not in ("blank", "junk", "duplicate")
                 and bj.get("task") not in ("bj_placeholder", "bj_card", "bj_contents") and not bj.get("empty_body")
                 and _signed_or_sign_page(row, kinds.get(pid))):
@@ -193,19 +190,19 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
             new = str(bj["flag"])
             values["blank_junk_flag"] = new
             if new in ("blank", "junk"):
-                # 2026-12-13 (user: "in Final LLM should clear others"): as Final's own Blank / Junk pages --
+                # : as Final's own Blank / Junk pages --
                 # no page type, sub-type, DOS, encounter type or specialty, Non-Codable.
-                # 2026-12-13 (user: "What's not applicable.. make it others"): the type is Others / Others,
+                # : the type is Others / Others,
                 # as Final's own junk pages.
                 values.update(codability="Non-Codable", classification_category=CATEGORY.get("Non-Codable"),
                               page_type="Others", page_subtype="Others", dos_from=None,
                               dos_to=None, encounter_type=None, specialty=None)
             elif flag in ("blank", "junk") and bj.get("task") == "bj_invoice" and bj.get("invoice"):
-                # 2026-12-21 (user: "Invoice related also can it be sent to LLM?"): the LLM's invoice is the
+                # : the LLM's invoice is the
                 # Invoice page Final's invoice step makes -- Page Type Invoice / Invoice Page, Non-Codable.
                 from apps.worker.stages._support import INVOICE_PAGE_SUBTYPE, INVOICE_PAGE_TYPE
 
-                # 2026-12-23 (user: "if invoice is confirmed - then get the invoice date too"): the LLM's invoice date
+                # : the LLM's invoice date
                 # (checked on the page), else the date the DOS stage read off the page.
                 date_row = dos.get(pid) or {}
                 when = bj.get("invoice_date") or cases.iso(date_row.get("date_of_service_from"))
@@ -217,7 +214,7 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
             elif flag in ("blank", "junk"):
                 previous = _previous_main(pid, order or [], finals)
                 if previous is not None:
-                    # 2026-12-13 (user: "Please build"; 65240069_55025546 page 10): a page the LLM made
+                    # : a page the LLM made
                     # Main again carries its note on -- the previous Main page's Final type, codability,
                     # encounter type, DOS and specialty (its own classification read it as junk).
                     from apps.worker.stages._support import not_invoice
@@ -253,7 +250,7 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
                                   encounter_type=None, specialty=None)
                 flag = new
             detail["duplicate"] = dict(dup)
-        # 2026-12-23 (user: "Dont give permission to overturn later"): an invoice the blank / junk LLM confirmed keeps
+        # : an invoice the blank / junk LLM confirmed keeps
         # its type -- the page type LLM's answer is not used.
         if detail.get("invoice_locked"):
             if page_type.get(pid):
@@ -280,7 +277,7 @@ def page_type_groups(finals: dict[int, dict[str, Any]], cont: Optional[dict[int,
     doc_size: dict[Any, int] = {}
     doc_types: dict[Any, set[str]] = {}
     doc_types_list: dict[Any, list[str]] = {}
-    # 2026-12-13 (user): the encounter is its Main section; Additional pages (after the note's
+    # : the encounter is its Main section; Additional pages (after the note's
     # signature, pn_section 'additional') can take their own type. A page not known to be Additional
     # counts as Main (the grouping holds).
     def additional(c: dict[str, Any]) -> bool:
@@ -301,7 +298,7 @@ def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]]
                      ) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
     """The page type LLM's answer as a change to the page's row: (values, llm_detail.page_type or None). An answer of
     another type is placed in its encounter; a page whose multi-page document has one type keeps it. Used by Final
-    (imaging_final, 2026-12-20) and Final (LLM)."""
+ and Final (LLM)."""
     doc_size, doc_types, doc_types_list = groups
     values: dict[str, Any] = {}
     entry: Optional[dict[str, Any]] = None
@@ -312,7 +309,7 @@ def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]]
     if pt and pt.get("method") == "rejected":
         entry = {"method": "rejected", "error": (pt.get("detail") or {}).get("error")}
         pt = None
-    # 2026-12-21 (user: "It can make a page junk also!"): the invoice check's junk -- as Final's own junk pages.
+    # : the invoice check's junk -- as Final's own junk pages.
     if pt and pt.get("junk") and flag not in SET_ASIDE:
         values.update(blank_junk_flag="junk", page_type="Others", page_subtype="Others", codability="Non-Codable",
                       classification_category=CATEGORY.get("Non-Codable"), dos_from=None, dos_to=None,
@@ -324,11 +321,11 @@ def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]]
     if additional((cont or {}).get(pid) or {}):
         seq = None  # an Additional page: the LLM's answer as given
     final_l1 = str(row.get("page_type") or "").strip()
-    # 2026-12-13 (user: "a medication list or problem list under a progress note also becomes a
-    # subtype"): an answer of another type is placed in its encounter as Final places pages
+    # : an answer of another type is placed in its encounter as Final places pages
     # (final_placement: Medication Record -> Progress Note > Medication List, Problem List ->
     # Problem List, Lab Report -> Lab and Imaging Results).
-    # The invoice check's answer is the page's own (2026-12-21, user): not placed in its encounter, not held to it.
+    # The invoice check's answer is the page's own: not placed in its encounter, not held to it.
+    # The invoice check's answer is the page's own: not placed in its encounter, not held to it.
     if pt and pt.get("invoice_check"):
         seq = None
     encounter_l1 = _encounter_type(doc_types_list.get(seq) or [])
@@ -351,7 +348,7 @@ def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]]
         pt = None
     if pt and flag not in SET_ASIDE:
         values.update(page_type=pt.get("page_type"), page_subtype=pt.get("page_subtype"))
-        # 2026-12-21 (user: "encounter not changing"): a one-page encounter the LLM re-types follows the encounter rule
+        # : a one-page encounter the LLM re-types follows the encounter rule
         # (continuity/encounter.py): only a Progress Note or Discharge Summary carries an encounter type.
         if ((cont or {}).get(pid) or {}).get("position") == "single" and str(pt.get("page_type") or "").strip() \
                 not in _encounter_families() and str(pt.get("page_type") or "").strip() != final_l1:
@@ -421,7 +418,7 @@ def questions(pid: int, final_row: dict[str, Any], cont: dict[int, dict[str, Any
     return out
 
 
-# Member flags whose pages always go (2026-12-13, user): M2 two or more people, M4 two or more DOBs
+# Member flags whose pages always go: M2 two or more people, M4 two or more DOBs
 # among the direct match and the key / value rows above 0.95.
 ALWAYS_MEMBER = frozenset({"M2", "M4"})
 MEMBER_FLAG_TEXT = {"M1": "low confidence", "M2": "two different people read as the patient with high scores",
@@ -472,17 +469,17 @@ def facts(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dic
         })
     if "member" in blocks:
         out.update({
-            # 2026-12-15 (user: "let's not pass manifest to member. it is biasing"): no manifest name / DOB.
+            # : no manifest name / DOB.
             "name_candidates": candidates(staged_rows("name"), "key", "value") or "none",
-            # "accepted": the extractor approved it (2026-12-15, user: a DOB at the page's bottom counts then).
+            # "accepted": the extractor approved it.
             "dob_candidates": candidates(staged_rows("dob"), "key", "value", "accepted") or "none",
-            # Why the page was sent, in words (2026-12-13).
+            # Why the page was sent, in words.
             "member_flag": "; ".join(dict.fromkeys(MEMBER_FLAG_TEXT.get(c, "low confidence") for c in blocks["member"])),
         })
     return out
 
 
-# --- 2026-12-19 (user; LLM design stage 5): member, signature and DOS on the scenario registry ---------------------
+# -: member, signature and DOS on the scenario registry ---------------------
 # Each page's reasons (``questions`` + the stages' cart codes) become scenarios; one reason per page per metric, the
 # metric's budget (``caps.choose``: member / signature 40%, DOS 60%, Always first); one batched call per group
 # (member 5, signature 6, DOS 7). The answers keep the old blocks' shape, so ``_apply`` and its checks are unchanged.
@@ -567,8 +564,7 @@ DIAGNOSTIC_STUDY = "Lab Report > Diagnostic Study"
 
 
 def dos_from_image(kind: str, final_row: dict[str, Any]) -> bool:
-    """2026-12-20 (user: "For EKG and all - please ensure Date is fetched from the chart ... for visual charts
-    shouldn't happen"): a visual / handwritten / uncertain page, or a Diagnostic Study (EKG, echo, ...), takes the
+    """: a visual / handwritten / uncertain page, or a Diagnostic Study (EKG, echo,...), takes the
     LLM's DOS read off the page without a date-of-service key beside it (a tracing's date has none)."""
     page_type = str(final_row.get("page_type") or "")
     return kind.strip().lower() in READ_FROM_IMAGE_KINDS or page_type.startswith(DIAGNOSTIC_STUDY)
@@ -590,16 +586,16 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
     out: dict[str, list[str]] = {}
     sig = [SIG_REASON[r] for r in blocks.get("signature") or () if r in SIG_REASON]
     hw = _hw_share(final_row)
-    # 2026-12-20 (user: "Handwritten page DOS not found -> LLM not sent? ... same with provider and member"): any
+    # : any
     # handwritten page with no provider signature (was only a closing page), no DOS, or no name or no DOB.
-    # 2026-12-20 (user: "Handwriten % > 25 or Visual/Handwritten/Uncertain pages"): the page kind counts too.
+    # : the page kind counts too.
     handwritten = (hw is not None and hw > HANDWRITTEN_OVER) or page_kind.strip().lower() in READ_FROM_IMAGE_KINDS
-    # 2026-12-20 (user: "All handwritten pages goes for verification on member, provider and DOS for sure").
+    # .
     if handwritten and not non_codable(final_row):
         sig.append("sig.handwritten")
     if closes_document and not non_codable(final_row) and weak_credential(final_row, credential_rows or []):
         sig.append("sig.weak_credential")
-    # 2026-12-20 (user: "If you find the word Signature in the page but no electronic signature derived - another
+    # : S8.
     # case for Provider signature llm"): S8.
     if (not final_row.get("signature_present") and not non_codable(final_row)
             and re.search(r"\bsignature\b", page_text or "", re.IGNORECASE)):
@@ -615,7 +611,7 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
     no_name, no_dob = not final_row.get("member_name"), not final_row.get("member_dob")
     if encounter_first and (no_name or no_dob):
         mem.append("mem.missed_first")
-    # 2026-12-20 (user: "handwritten page - member should also be called"): every handwritten page, found or not.
+    # : every handwritten page, found or not.
     if handwritten:
         mem.append("mem.scan_name")
     for metric, found in (("signature", sig), ("dos", dos), ("member", mem)):
@@ -687,11 +683,11 @@ def check_dos(found: Any, final_row: dict[str, Any], page_text: str, numbered: l
         return {"method": "rejected", "reason": (got or {}).get("refused") or (got or {}).get("no_proof") or "not a date on the page"}
     confidence = conf.after_llm(_conf(final_row, "dos"), found.get("confidence"))
     if got.get("not_found") and own_from is not None and str(final_row.get("page_type") or "").strip() == "Invoice":
-        # 2026-12-23 (user: "Invoice page invoice date should be kept by llm"): an Invoice page's own date (the
+        # : an Invoice page's own date (the
         # invoice date) is its DOS; the LLM's Not Found does not take it away.
         return {"method": "rejected", "reason": "an Invoice page keeps its invoice date"}
     if got.get("not_found"):
-        # 2026-12-20 (user: "member case not tagged no agree disagree"): Not Found agrees when Final has no date.
+        # : Not Found agrees when Final has no date.
         return {"method": "not_found", "from": None, "to": None, "confidence": confidence,
                 "wrong_because": got.get("wrong_because"), "agrees": own_from is None, "reason": reason}
     return {"method": "llm", "from": got["from"], "to": got["to"], "confidence": confidence,
@@ -726,67 +722,67 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     """The member match: Yes only when the LLM says so AND a patient name on the page is the member's,
     the page's DOB (when it shows one) is the member's, and no second patient name / DOB is given
     (two -> No). Names that sound the same are one
-    person, kept as the spelling closest to the member's (2026-12-13, user)."""
+    person, kept as the spelling closest to the member's."""
     from modules import confidence as conf
     from modules.member.engine import distinct_people, names_conflict
 
     if not isinstance(found, dict):
         return {"method": "rejected", "reason": "no member answer"}
-    # 2026-12-13 (user): the name's words only (no numbers / IDs), widened to the whole name printed
+    # : the name's words only (no numbers / IDs), widened to the whole name printed
     # on its line ("King" -> "King Robert B").
-    # 2026-12-15 (user: "remove the redundant info"): names / dobs are plain strings; the old {"value", "line"}
+    # : names / dobs are plain strings; the old {"value", "line"}
     # objects are still read.
     def _text(item: Any) -> str:
         return str((item.get("value") if isinstance(item, dict) else item) or "")
 
     raw = [_text(n) for n in found.get("names") or [] if isinstance(n, (dict, str))]
     names = [cases.clean_name(n) for n in raw]
-    # 2026-12-14 (user; 52750469_47615993 page 2: "Anderson Stephen" twice -> two people): a name that is already
+    # : a name that is already
     # the member's is kept as the LLM gave it; only another name is widened to its whole printed run.
     provided = str(member_row.get("provided_name") or "")
-    # 2026-12-14: the member's name is widened too ("King" -> "King Robert B") unless the widened run is no
+    # : the member's name is widened too ("King" -> "King Robert B") unless the widened run is no
     # longer the member's ("Deceased Anderson Stephen Result type").
     def widened(n: str) -> str:
         wide = cases.full_name_on_page(n, page_text)
         return n if provided and not names_conflict(n, provided) and names_conflict(wide, provided) else wide
 
-    # 2026-12-20 (user: "Member changes/suggestions not reflecting"; page 8, handwritten "Wilson Clark", DOB "Jul. 14 -
-    # 47"): on a page the OCR cannot read (handwritten, mixed, scanned for a name) the LLM reads the image, so its
+    # : on a page the OCR cannot read (handwritten, mixed, scanned for a name) the LLM reads the image, so its
+    # name and DOB are not required to be in the OCR text.
     # name and DOB are not required to be in the OCR text.
     names = [n if read_from_image and not cases.name_on_page(n, page_text) else widened(n)
              for n in names if n and (read_from_image or cases.name_on_page(n, page_text))]
     names = list(dict.fromkeys(names))
     dobs = {cases.iso(_text(d)) for d in found.get("dobs") or [] if isinstance(d, (dict, str))}
     dobs.discard(None)
-    # 2026-12-15 (user; 65247466_55368226 page 7: "Picking up DOB not in text"): a DOB counts only when printed.
+    # : a DOB counts only when printed.
     dobs = {d for d in dobs if read_from_image or cases.date_on_page(d, page_text)}
     member_name, member_dob = member_row.get("provided_name") or "", cases.iso(member_row.get("provided_dob"))
-    # 2026-12-14 (user; 52745170_48221115 page 9: "Legal name is not needed"): a name printed as the patient's
+    # : a name printed as the patient's
     # legal name / AKA / preferred / maiden / former name is the same patient, never another one.
     member_name = member_row.get("provided_name") or ""
     names = [n for n in names if not (cases.alias_name(n, page_text) and member_name and names_conflict(n, member_name))]
-    # A placeholder ("Another Patient", "Unknown") names nobody (2026-12-14, user: "always extract the name").
+    # A placeholder ("Another Patient", "Unknown") names nobody.
     from modules.member.stage import is_person_name
 
     names = [n for n in names if is_person_name(n)]
-    # 2026-12-14 (user: "It should be taking only when full names are present"): "Tracy" alone names nobody.
+    # : "Tracy" alone names nobody.
     from modules.member.stage import is_full_name
 
     names = [n for n in names if is_full_name(n)]
     names = distinct_people(names, member_name)
-    # 2026-12-13 (user: "I just need LLM to extract member.. doesn't matter DOB or ID"): the match is
+    # : the match is
     # the name's alone -- one patient, the member's name. The DOB is kept as a value (the member's when
     # the page prints it, else the first printed) but never decides the match.
     two_people = len(names) > 1
     name_ok = bool(member_name) and any(not names_conflict(n, member_name) for n in names)
-    # 2026-12-14 (user: "If it gives another patient without name - dont accept"): No needs another named patient;
+    # : No needs another named patient;
     # the LLM's bare matches_member false with the member's name alone is the member.
     match = name_ok and not two_people
     name = next((n for n in names if member_name and not names_conflict(n, member_name)), names[0] if names else None)
-    # 2026-12-14 (user: "if the member name given is similar to the manifest - convert to the manifest name and
-    # show"): the member's own name is shown as the manifest has it (was Final's spelling, 2026-12-13).
-    # 2026-12-20 (user: "If LLM gives Wilson Clark and manifest has Sandra Wilson Clark - Still show Wilson Clark ...
-    # minor changes can be made to match names which are close. Dont add surnames"): the manifest's spelling only when
+    # : the member's own name is shown as the manifest has it.
+    # : the manifest's spelling only when
+    # both names have as many words, initials aside (a spelling or order fix); a shorter or longer name stays as the LLM
+    # read it.
     # both names have as many words, initials aside (a spelling or order fix); a shorter or longer name stays as the LLM
     # read it.
     if (name and member_name and not names_conflict(name, member_name)
@@ -794,7 +790,7 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
         name = member_name
     # The other people, as the LLM read them (shown beside the member's name as No).
     others = [n for n in names if not member_name or names_conflict(n, member_name)]
-    # 2026-12-14 (user; 52750469_47615993 page 7): first name first ("Hart, Stephen G" -> "Stephen G Hart").
+    # : first name first ("Hart, Stephen G" -> "Stephen G Hart").
     commas = {cases.clean_name(r): r for r in raw if "," in r}
     others = [cases.first_last(commas.get(n, n), page_text) for n in others]
     dob = member_dob if member_dob and member_dob in dobs else (sorted(dobs)[0] if dobs else None)
@@ -807,7 +803,7 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
 
 def _member_confidence(final_row: dict[str, Any], llm: Any, second_name: bool) -> float:
     """The member name's confidence after the LLM: Final's name confidence + at most 0.25, the LLM's, 0.90 -- the
-    lowest (``after_llm``). 2026-12-25 (user: "highest's minus 10 even if it is selected after LLM"): on a page with a
+    lowest (``after_llm``).: on a page with a
     second name it never rises over Final's (the highest of the names less 10 points). Final keeps it as
     confidences.member_name (the old "member" key was never written, so the LLM's member confidence was capped at 0.25)."""
     from modules import confidence as conf
@@ -856,7 +852,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         asked = {pid: q for pid in sendable
                  if (q := questions(pid, finals[pid], cont, doc_of.get(pid) or [pid], cart.get(pid) or {}, dos.get(pid)))
                  or True}
-        # 2026-12-19 (user; LLM design stage 5): the reasons as scenarios, one per page per metric, each metric's
+        # : the reasons as scenarios, one per page per metric, each metric's
         # budget (caps), one batched call per group. ``asked`` keeps the old blocks for _apply / llm_detail.
         from modules.llm_assist import caps
 
@@ -872,7 +868,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                      credential_rows=list(sp.rows("provider_credentials")) if sp is not None else [],
                                      page_text=texts.get(pid) or "",
                                      page_kind=page_kind(quality.get(pid) or {}))
-            # 2026-12-23 (user: "Dont give permission to overturn later"): an Invoice page with its invoice date is not
+            # : an Invoice page with its invoice date is not
             # asked for a DOS.
             if found and str(finals[pid].get("page_type") or "").strip() == "Invoice" and finals[pid].get("dos_from"):
                 found = {m: r for m, r in found.items() if m != "dos"}
@@ -887,7 +883,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                      for pid, r in reasons.items() for sid in r.get(metric) or ()]
             if not cands:
                 continue
-            # 2026-12-19 (user; LLM design "Spanish pages: budget 100%"): page_list.spanish_share over 0.80 always goes.
+            # : page_list.spanish_share over 0.80 always goes.
             sent, held = caps.choose(metric, cands, eligible=len(sendable), spanish=spanish)
             chosen[metric] = sent
             for c, why in held:
@@ -982,13 +978,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                for d in detail.values() if isinstance(d, dict)))
             own_values, own_detail = from_stages.get(pid) or ({}, {})
             merged = {**own_values, **values}
-            # 2026-12-13 (user: "Also on LLM winning"): a type the LLM gave with a fixed specialty takes it
+            # : a type the LLM gave with a fixed specialty takes it
             # (Optical Biometry -> Ophthalmology), so Final (LLM) never keeps a carried-over one.
             if "page_type" in merged or "page_subtype" in merged:
                 fixed = fixed_specialty(merged.get("page_subtype"), merged.get("page_type"))
                 if fixed:
                     merged["specialty"] = fixed
-            # 2026-12-13 (user): a Progress Note page is Codable in Final (LLM) too (imaging_final
+            # : a Progress Note page is Codable in Final (LLM) too (imaging_final
             # _progress_note_always_codable), also when the LLM gave the type or carried it onto an un-junked page.
             view = {**finals[pid], **merged}
             if (_progress_note_always_codable() and str(view.get("blank_junk_flag") or "") not in SET_ASIDE
@@ -1019,8 +1015,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
 def take_llm_original(pending: dict[int, tuple[dict[str, Any], dict[str, Any]]],
                       finals: dict[int, dict[str, Any]]) -> None:
-    """2026-12-23 (user: "a page that is a duplicate only in Final (LLM) joins its original's encounter and takes its
-    values only in Final (LLM)"): each page the duplicate LLM made a duplicate takes its original's Final (LLM)
+    """: each page the duplicate LLM made a duplicate takes its original's Final (LLM)
     content values (imaging_final.COPIED_FROM_REFERENCE), as Final's duplicates take Final's."""
     from modules.imaging_final.stage import COPIED_FROM_REFERENCE
 
@@ -1044,8 +1039,7 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
            got: Optional[dict[str, Any]], page_text: str, member_row: dict[str, Any], staged_rows: Any,
            check_rows: list[dict[str, Any]], *, not_sent: Optional[str],
            image_page: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The page's Final (LLM) values and detail; a row per question in ``check_rows`` with the LLM's whole answer for that question (2026-12-12, user: no
-    output reduced -- names, DOBs and signers included, as the member and DOS rows carry them)."""
+    """The page's Final (LLM) values and detail; a row per question in ``check_rows`` with the LLM's whole answer for that question."""
     from modules.llm_assist.stage import candidates
 
     values: dict[str, Any] = {}
@@ -1057,7 +1051,7 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
         for b in blocks:
             detail[b] = {"method": "not_sent", "why": not_sent, "flags": blocks[b]}
             check_rows.append(llm_checks.row(STAGE, page, b, case=case, sent=False, not_sent_why=not_sent or ""))
-        # 2026-12-15 (user: "For failure it should be Final's"): a page not sent keeps Final's member values (the
+        # : a page not sent keeps Final's member values.
         # contenders fallback of 2026-12-13 is gone).
         return values, detail
     whole = got.get("json") if isinstance(got.get("json"), dict) else {}
@@ -1081,7 +1075,7 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
         elif b == "signature":
             res = check_signature(part, final_row, page_text)
             if isinstance(part, dict) and isinstance(part.get("note_ends_here"), bool):
-                # S3 sig.mid_note (2026-12-19, user: "signature only"): stored and flagged, no regrouping.
+                # S3 sig.mid_note: stored and flagged, no regrouping.
                 res["note_ends_here"] = part["note_ends_here"]
             if res["method"] in ("llm", "non_codable"):
                 values.update(signature_present=res["signed"], provider_name=res.get("name"),
@@ -1097,14 +1091,14 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
                                or (got.get("scenarios") or {}).get(b) == "mem.scan_name",
                                second_name=any(str(c) in ("M2", "mem.two_people") for c in blocks.get(b) or [])
                                or (got.get("scenarios") or {}).get(b) == "mem.two_people")
-            # 2026-12-15 (user: "For failure it should be Final's"): a failed or rejected answer keeps Final's values.
+            # : a failed or rejected answer keeps Final's values.
             if res["method"] == "llm":
-                # 2026-12-15 (user: "If list is empty it is Not Found no?"): what the LLM gave stands -- no patient
+                # : what the LLM gave stands -- no patient
                 # name is a Not Found name and match, no DOB a Not Found DOB; Final's are never carried over.
                 values["member_match"] = res["match"] if res.get("names") else None
                 values["member_name"] = res.get("name") or None
                 values["member_dob"] = res.get("dob") or None
-                # 2026-12-20 (user: "member case not tagged no agree disagree"): agrees when the match, name and DOB
+                # : agrees when the match, name and DOB
                 # are Final's own.
                 from modules.member.engine import names_conflict
 
@@ -1113,7 +1107,7 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
                 res["agrees"] = bool(values["member_match"] == final_row.get("member_match") and same_name
                                      and values["member_dob"] == cases.iso(final_row.get("member_dob")))
             kept = {"method": res["method"], "match": res.get("match"), "names": res.get("names"), "dobs": res.get("dobs")}
-            # 2026-12-20 (user: "why is extracted for member showing manifest?"): what the page itself gave (was the
+            # : what the page itself gave (was the
             # manifest's provided_name / provided_dob).
             extracted = {"member_name": member_row.get("extracted_name") or "Not Found",
                          "member_dob": cases.iso(member_row.get("extracted_dob")) or "Not Found"}

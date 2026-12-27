@@ -231,7 +231,7 @@ def compare_frames(ground, system, fields_to_compare, second_is_ground=False):
         row["Partial"] = [
             field_name for field_name, field_result in field_results.items() if field_result.get("partial")
         ]
-        # 2026-11-25 (user): the pipeline side's confidences, shown in brackets (screen only).
+        # : the pipeline side's confidences, shown in brackets (screen only).
         row["Confidences"] = pipeline_confidences(system_row, fields_to_compare)
         row["Evidence"] = [
             {

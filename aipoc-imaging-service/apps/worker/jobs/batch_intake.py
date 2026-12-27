@@ -893,7 +893,7 @@ def _run_batch_inner(
         summary["charts_skipped_completed"] = skipped_completed
         return summary
 
-    # Two lanes (2026-10-31, user: charts over the large limit were not getting through):
+    # Two lanes:
     # large charts run one at a time on a lane of their own, small charts share the other
     # workers. A large chart no longer holds a worker slot while it waits for another.
     large_lane, small_lane = lane_sizes(worker_count, large_count, small_count)

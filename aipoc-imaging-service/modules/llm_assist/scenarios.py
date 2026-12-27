@@ -1,4 +1,4 @@
-"""The scenario registry (2026-12-19, user; Desktop/f.md "LLM calls: critique and a decoupled design").
+"""The scenario registry.
 
 One prompt = one scenario = one question about one field. ``resources/canon/llm_scenarios.json`` holds every
 scenario (one row of the design's Modules tables, in check order) with its system prompt, its per-item user
@@ -65,7 +65,7 @@ def metric_settings(metric: str) -> dict[str, Any]:
 
 
 def group_effort(group: Optional[int]) -> Optional[str]:
-    """2026-12-20 (user: "per-group effort, low for duplicates and DOS"): the call group's ``reasoning_effort`` from
+    """: the call group's ``reasoning_effort`` from
     its metric in llm_scenarios.json; None = AZURE_OPENAI_REASONING_EFFORT."""
     for m in (registry().get("metrics") or {}).values():
         if isinstance(m, dict) and m.get("call_group") == group and m.get("reasoning_effort"):

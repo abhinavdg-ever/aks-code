@@ -1,7 +1,6 @@
-"""The page-type LLM's answer as a Pydantic model (2026-12-15, user: "are we getting like a pydantic response from the
-LLM? if not please implement").
+"""The page-type LLM's answer as a Pydantic model.
 
-2026-12-20 (user: "Please clean the llm_assist"): only page type is still asked the old way (llm_prompts.json task
+: only page type is still asked the old way (llm_prompts.json task
 ``page_type``); every other call is a scenario whose answer model comes from resources/canon/llm_scenarios.json
 (``scenarios.answer_model``). The call sends the model as the strict response schema and validates the answer
 against it before the stage reads it.
@@ -22,7 +21,7 @@ class _Judged(_Answer):
     reason: str
 
 
-# 2026-12-21 (user: "It can make a page junk also!"): the invoice check (flag T3) may call the page junk.
+# : the invoice check (flag T3) may call the page junk.
 JUNK_ANSWERS = ("Cover Page", "Letter/Fax", "Record Request/Transmittal", "Instructions", "Others")
 
 
@@ -58,7 +57,7 @@ _PAGE_TYPE_CACHE: dict[tuple[tuple[str, ...], tuple[str, ...]], Type[BaseModel]]
 
 def page_type_model() -> Type[BaseModel]:
     """PageType with ``leaf`` limited to the taxonomy's valid paths and ``encounter_type`` to the encounter classes
-    (2026-12-15, user): the provider cannot return a path that is not in the taxonomy. The plain model when the
+: the provider cannot return a path that is not in the taxonomy. The plain model when the
     lists cannot be read."""
     from pydantic import create_model
 

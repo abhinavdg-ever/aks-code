@@ -1,14 +1,12 @@
-"""Confidence calibration for Page Type and Codability (2026-11-24, user: "the higher bucket should
-have higher accuracy ... I am okay with fewer records High but I need good accuracy").
+"""Confidence calibration for Page Type and Codability.
 
 A feature's raw confidence (the pipeline's, in imaging_final.confidences) is mapped through an
-increasing curve fitted on the ground truth: knots [[raw, measured accuracy], ...], linear between
+increasing curve fitted on the ground truth: knots [[raw, measured accuracy],...], linear between
 them, flat beyond the ends. A page then reads as sure as pages like it were right, so a higher band
 is never less accurate than a lower one, and High (80%+) is given only where 80%+ were right.
 
 The Confidence Analysis fits the curves (the frontend scores Page Type and Codability; an admin
-saves them) and stores them in ``confidence_calibration`` (on Cosmos, 2026-11-25: the metrics
-container's "confidence_calibration" partition); the frontend (confidenceLevel.ts) and the
+saves them) and stores them in ``confidence_calibration``; the frontend (confidenceLevel.ts) and the
 History twin (chart_confidence.py) apply them on read. The pipeline's stored raw values never
 change, so a refit always measures raw scores.
 """

@@ -1,28 +1,27 @@
-"""Blank / junk confidence from evidence (2026-11-21, user: "basis the comfort and uniqueness" --
-no one number for every rule).
+"""Blank / junk confidence from evidence.
 
 A rule's verdict is as sure as three measurements make it:
 
-  1. margin     how far past the rule's own cut the page was (0 = on the cut, 1 = far past it):
+  1. margin how far past the rule's own cut the page was (0 = on the cut, 1 = far past it):
                 0 words of its own is a clearer Junk than 1; 100% of the words in order on a
                 neighbour is clearer than 98%. Each rule measures its own (stage.short_verdict,
                 method.decide) and passes it here.
-  2. support    how sure the measurement itself is: the uniqueness of the page against its
+  2. support how sure the measurement itself is: the uniqueness of the page against its
                 neighbours (both compared or one; the share of its lines that are theirs), and
                 whether the texts compared came from the same OCR engine. The mean of what was
                 measured; 1.0 when nothing was.
-     ocr        the page's OCR match rate (routing): words "missing" from a badly read page may
+     ocr the page's OCR match rate (routing): words "missing" from a badly read page may
                 be misread, so a low rate pulls the rule's side towards 50 / 50.
-  3. model      DistilBERT's probability for the verdict's class: agreeing lifts the confidence,
+  3. model DistilBERT's probability for the verdict's class: agreeing lifts the confidence,
                 disagreeing lowers it -- in proportion, instead of a flat backup.
 
 They meet in log-odds:
 
-  rule      = 0.5 + rule_span x margin x support   (on its cut a coin flip; rule_span: the rule's own
+  rule = 0.5 + rule_span x margin x support (on its cut a coin flip; rule_span: the rule's own
                                                   measured accuracy - 0.5 once it has enough
                                                   ground-truth pages, else 0.45: at most 95%)
-  logit(c)  = rule_weight x ocr_factor x logit(rule) + model_weight x logit(p_model)
-  ocr_factor = ocr_min_factor + (1 - ocr_min_factor) x match rate   (1 when not measured)
+  logit(c) = rule_weight x ocr_factor x logit(rule) + model_weight x logit(p_model)
+  ocr_factor = ocr_min_factor + (1 - ocr_min_factor) x match rate (1 when not measured)
 
 then the module calibration (confidence_canon "calibration".blank_junk, fitted on labelled pages,
 identity until then) and the floor. The weights live in confidence_canon
@@ -75,7 +74,7 @@ def model_p(code_class: str, bert: Optional[dict[str, Any]]) -> Optional[float]:
 
 
 def rule_span(rule: Optional[str], cfg: dict[str, Any]) -> tuple[float, str]:
-    """The rule's ceiling above a coin flip (2026-11-22, user: not one size for every rule): its
+    """The rule's ceiling above a coin flip: its
     measured accuracy on the ground truth minus 0.5 (``rule_reliability``, written by
     ``python -m modules.blank_junk.rule_reliability --write``) once it has min_measured_pages
     pages; else the shared rule_span. A rule right half the time or less adds nothing."""

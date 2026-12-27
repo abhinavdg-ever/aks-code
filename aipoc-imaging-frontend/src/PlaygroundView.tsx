@@ -223,7 +223,7 @@ export default function PlaygroundView({ config, onBack }: Props) {
 
 type Target = { label: string; url: string };
 
-/** Tag Run (2026-11-22, user): every chart with the tag(s), across runs and batches, each read
+/** Tag Run: every chart with the tag(s), across runs and batches, each read
  * from the blob folder it was read from before and written to its own Processed folder. Only
  * charts run before carry a tag and a recorded source, so this reruns them. */
 function TagRunSection({ enabled, targets, defaultTarget }: { enabled: boolean; targets: Target[]; defaultTarget: string }) {
@@ -371,8 +371,7 @@ function TagRunSection({ enabled, targets, defaultTarget }: { enabled: boolean; 
 }
 
 
-/** Cluster Run (2026-12-09, user: "like tag we should also have a function to trigger all with
- * cluster"): every chart in the chosen cluster(s), each read from its recorded blob folder and
+/** Cluster Run: every chart in the chosen cluster(s), each read from its recorded blob folder and
  * written to its own Processed folder. */
 function ClusterRunSection({ enabled, targets, defaultTarget }: { enabled: boolean; targets: Target[]; defaultTarget: string }) {
   const [target, setTarget] = useState(defaultTarget);

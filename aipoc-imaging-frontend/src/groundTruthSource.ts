@@ -5,7 +5,7 @@ export type GroundTruthSource = "latest" | "bulk_upload";
 
 const KEY = "advantmed_ground_truth_source";
 
-/** Always "latest" since the "Hide manual ground truth" toggle was removed (2026-10-19); a
+/** Always "latest" since the "Hide manual ground truth" toggle was removed; a
  * browser that had turned it on is reset. */
 export function readGroundTruthSource(): GroundTruthSource {
   try {

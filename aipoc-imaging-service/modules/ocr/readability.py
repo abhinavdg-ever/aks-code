@@ -1,16 +1,14 @@
-"""Readability (2026-11-28, user; was Visibility): ``is_readable`` Yes / No per page, by the
-readability bands on the page's profile (``profile`` / ``decide_v2``; 2026-12-06, user, Overview
-stage 5: Sure No / Q1 for the LLM / Yes, replacing R1-R6; thresholds in
-resources/canon/readability_canon.json ``bands``). The gibberish rate that decides is
+"""Readability: ``is_readable`` Yes / No per page, by the
+readability bands on the page's profile. The gibberish rate that decides is
 modules/ocr/gibberish.py's on the best engine; ``gibberish`` below is Tesseract's older measure,
 kept for the routing record and the reason text only.
 
-Gibberish (2026-11-28, user: both tests combined). Tesseract's tokens, numbers / dates /
+Gibberish. Tesseract's tokens, numbers / dates /
 punctuation left out, are scored twice:
 
 * ``dictionary_share``: tokens in the English word list (pyspellchecker, offline) or in our
   own canon vocabulary (every word in ``resources/canon/*.json``: page keywords, section
-  headers, credentials, lab and medication terms ...);
+  headers, credentials, lab and medication terms...);
 * ``shape_share``: tokens shaped like a word (letters only, a vowel, normal casing).
 
 The page is gibberish when the average of the two is under GIBBERISH_BELOW (50%). Under
@@ -40,7 +38,7 @@ def _tokens(text: str) -> list[str]:
 
 
 def _shaped(token: str) -> bool:
-    # 2026-12-20 (user: Spanish page read Not readable): accented Latin letters (síntomas, próstata) are word letters.
+    # : accented Latin letters (síntomas, próstata) are word letters.
     return bool(re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ][a-zß-öø-ÿ]+|[A-ZÀ-ÖØ-Þ]{2,}", token)
                 and re.search(r"[aeiouyAEIOUYáéíóúÁÉÍÓÚ]", token))
 
@@ -82,7 +80,7 @@ def _english() -> Any:
 
 @lru_cache(maxsize=1)
 def _spanish() -> Any:
-    """2026-12-20 (user: "Why this readability = No"): a Spanish page (an IPSS questionnaire) read as gibberish
+    """: a Spanish page (an IPSS questionnaire) read as gibberish
     against English alone -- R4 Sure No. A Spanish word counts as known too."""
     try:
         from spellchecker import SpellChecker
@@ -195,7 +193,7 @@ def profile(*, texts: dict[str, Optional[str]], azure_raw: Any, is_visible: Opti
     best_text = texts.get(best) or "" if best else ""
     g = gibberish(best_text)
     tess = gibberish(texts.get("tesseract"))
-    # 2026-12-06 (user; Overview stage 5): the one gibberish rate (modules/ocr/gibberish.py) on the
+    # : the one gibberish rate (modules/ocr/gibberish.py) on the
     # best engine decides; its word tokens are the page's tokens. The word / text scores stay in
     # the profile for reading only.
     from modules.ocr import gibberish as gib
@@ -207,7 +205,7 @@ def profile(*, texts: dict[str, Optional[str]], azure_raw: Any, is_visible: Opti
     if g["dictionary_share"] is not None:
         parts = [g["dictionary_share"], g["shape_share"]] + ([azure_conf] if azure_conf is not None else [])
         word_score = round(sum(parts) / len(parts), 4)
-    # OCR agreement (2026-11-29, user): the match rate across EVERY engine that read the page --
+    # OCR agreement: the match rate across EVERY engine that read the page --
     # Tesseract, Docling and Doc Intel -- as the page's match rate is shown, not the closest pair.
     from modules.ocr.routing import three_way_overlap
 
@@ -254,8 +252,7 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
 
 
 def apply_edge_cut(out: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
-    """E1 (2026-12-05, user: "edge cut could be a parallel logic, if strong could make a page non
-    readable"): text cut at the left / right page edge (modules/ocr/edge_cut.py). Strong -> a Yes
+    """E1: text cut at the left / right page edge (modules/ocr/edge_cut.py). Strong -> a Yes
     becomes No (rule E1, review); a No stays as its rule decided, the cut named in the reason. Weak
     -> the answer stands, the page goes to review. Blank pages (R0) are not judged."""
     rules = out.setdefault("rules", {})
@@ -312,7 +309,7 @@ def _sure_no_confidence(margin: float) -> float:
 
 
 def _decide_rules(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optional[float] = None) -> dict[str, Any]:
-    """The readability bands (2026-12-06, user; Overview stage 5; replace R1-R6 of 2026-11-29):
+    """The readability bands:
     {"is_readable": True / False / None (Not Applicable), "rule", "band", "score", "confidence",
     "review", "reason", "rules": {id: no / fired / not measured}}.
 
@@ -320,18 +317,18 @@ def _decide_rules(p: dict[str, Any], *, blank: bool = False, blank_confidence: O
     the best engine's gibberish rate (``gibberish_rate``, None under 20 word tokens). Tesseract's
     gibberish alone never decides. First that fits:
 
-      R0  blank page (after blank / junk)                                    Not Applicable
+      R0 blank page (after blank / junk) Not Applicable
       Sure No (red, review), 0.90 + by margin, at most 0.99:
-      R1  match under 20% (25% before 2026-12-12)
-      R4  gibberish over 60%
-      R3  not visible at p 0.90+ with under 20 tokens
-      R5  under 20 tokens, ink on the page, sharpness or contrast under 30
-      E1  a strong text cut at the page edge (apply_edge_cut)
+      R1 match under 20%
+      R4 gibberish over 60%
+      R3 not visible at p 0.90+ with under 20 tokens
+      R5 under 20 tokens, ink on the page, sharpness or contrast under 30
+      E1 a strong text cut at the page edge (apply_edge_cut)
       Yes:
-      R2  match 80%+ and gibberish 15% or less                               0.90 - 0.99 by margin
-      R6  everything else                                                    0.50 - 0.90 by margin,
+      R2 match 80%+ and gibberish 15% or less 0.90 - 0.99 by margin
+      R6 everything else 0.50 - 0.90 by margin,
                                                                              under 0.70 human review
-    The unsure pages (Q1: match 20-50%, any gibberish, or a broken edge; 2026-12-12) keep this answer and
+    The unsure pages keep this answer and
     go to the readability LLM inside the OCR stage (``modules/ocr/readability_llm.py``), whose answer Final takes."""
     b, c = _bands(), _confidences()
     min_tokens = int(_canon().get("min_tokens", 20))
@@ -463,7 +460,7 @@ def _edge_words(ec: Any) -> Optional[str]:
 
 def staging_rows(pages: list[dict[str, Any]], decisions: dict[int, dict[str, Any]],
                  quality: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
-    """readability.json 'summary' (2026-11-29, user): one row per page."""
+    """readability.json 'summary': one row per page."""
     from common.staging_files import drop_empty, pct, yes_no
 
     rows = []
@@ -499,7 +496,7 @@ def staging_rows(pages: list[dict[str, Any]], decisions: dict[int, dict[str, Any
 
 def write_staging(chart_name: str, pages: list[dict[str, Any]], decisions: dict[int, dict[str, Any]],
                   quality: dict[int, dict[str, Any]]) -> Optional[str]:
-    """``staging/readability.json`` (2026-11-29, user: one file per check, like blank_junk.json)."""
+    """``staging/readability.json``."""
     from datetime import datetime, timezone
 
     from common.config import staging_dir

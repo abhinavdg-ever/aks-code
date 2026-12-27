@@ -1,4 +1,4 @@
-"""Monitoring: what each chart run took and cost (2026-11-07, user), per page since 2026-12-06.
+"""Monitoring: what each chart run took and cost, per page.
 
 One ``run_usage`` row per chart run, written when the run ends (``run_stats.record`` calls
 :func:`write`), and one ``page_usage`` row per page that cost something in that run:
@@ -7,7 +7,7 @@ One ``run_usage`` row per chart run, written when the run ends (``run_stats.reco
 * Azure Document Intelligence: the pages Azure analysed in this run (``ocr_final2`` returns their
   ids; a routed page Azure did not read, or a ``skip_ocr`` run, is not billed) and their cost;
 * LLM: every call's tokens (input, cached input, output, reasoning) and cost, from
-  :func:`add_llm_call`, with the page, the modules it answered and the case codes that sent it.
+:func:`add_llm_call`, with the page, the modules it answered and the case codes that sent it.
 
 The run's Doc Intel and LLM totals are the sum of its pages (plus any LLM call made for no
 page). Prices come from ``resources/canon/price_canon.json``, the one price source, and are
@@ -113,7 +113,7 @@ def add_llm_call(chart_id: Optional[int], deployment: str, tokens: dict[str, int
         return
     call = {"deployment": deployment or "default", "page_id": page_id, "outcome": outcome or "ok",
             "modules": [m for m in modules if m in LLM_MODULES],
-            # 2026-12-20 (user): every type the call answered, for chart_llm_cost.
+            # : every type the call answered, for chart_llm_cost.
             "types": [str(m) for m in modules if m],
             "cases": [str(c).split()[0] for c in cases if str(c).strip()],
             **{k: int((tokens or {}).get(k) or 0) for k in ("in", "cached_in", "out", "reasoning")}}
@@ -208,7 +208,7 @@ def build(run: dict[str, Any], results: dict[str, Any], calls: list[dict[str, An
                                               "cached_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0,
                                               "cost": Decimal(0)})
         entry["calls"] += 1
-        # 2026-12-15 (user): of the calls, the answers rejected (not JSON / did not fit the schema) and the failed.
+        # : of the calls, the answers rejected (not JSON / did not fit the schema) and the failed.
         if call.get("outcome") in ("rejected", "failed"):
             entry[call["outcome"]] += 1
         entry["prompt_tokens"] += call["in"]
@@ -256,7 +256,7 @@ COLUMNS = (
 )
 
 
-# chart_llm_cost's type columns (2026-12-20, user: "chart_name as row, types as columns"): a call's module -> column.
+# chart_llm_cost's type columns: a call's module -> column.
 COST_TYPES = ("rotation", "readability", "blank_junk", "page_type", "member", "signature", "dos", "encounter",
               "duplicates", "other")
 _TYPE_OF = {"provider": "signature", "chart": "encounter", "encounter": "encounter", "llm_assist": "page_type"}
@@ -304,7 +304,7 @@ def write(run: dict[str, Any], results: dict[str, Any]) -> Optional[dict[str, An
             try:
                 with connect() as conn:
                     upsert_chart_llm_cost(conn, chart_cost_row(row, calls))
-            except Exception as exc:  # noqa: BLE001 - a database without migrations/2026-12-20.sql
+            except Exception as exc:  # noqa: BLE001 - a database without migrations/.sql
                 _warn_once("chart_llm_cost", f"chart_llm_cost not written (run schema/migrate.sql): {exc}")
     except Exception as exc:  # noqa: BLE001 - monitoring never fails a run
         if "usage" in str(exc) and "does not exist" in str(exc):

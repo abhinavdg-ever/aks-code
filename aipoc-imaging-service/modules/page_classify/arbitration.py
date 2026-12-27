@@ -7,13 +7,13 @@ the document it sits in. The **family** (L1) is agreed across a document's
 pages; each page keeps its own names below it.
 
   The agreed family (``agree_document_type``), first that applies:
-    first_page     the first page's L1, whenever it has one (Unknown and Others
+    first_page the first page's L1, whenever it has one (Unknown and Others
                    — neither the model nor the canon was sure — do not count)
-    vote           else the pages' L1s, weighted by page-type confidence, when
+    vote else the pages' L1s, weighted by page-type confidence, when
                    one holds at least ``document_agreement.vote_min_share``
                    (0.60) of the weight; a tie goes to the first page's
                    (flagged for review when it changes a page)
-    (none)         no clear majority: pages keep their own, flagged for review
+    (none) no clear majority: pages keep their own, flagged for review
                    (``no_agreement``)
 
   A page of the agreed family keeps its own page type and sub-type. A page of
@@ -24,30 +24,27 @@ pages; each page keeps its own names below it.
   under that L1 (``under_l1``), else its own name when that L1 has it, else
   Others. An Others page is placed the same way. Never L1 / L1.
 
-  A special study (Holter, ECG, Audiology ...: ``page_final_rules.json`` keep_own_type) keeps its
-  own type in any document but a Progress Note (``special_study_kept``, 2026-12-07, user; inside a
-  Progress Note it is Progress Note > Lab and Imaging Results since 2026-12-13); radiology never.
+  A special study (Holter, ECG, Audiology...: ``page_final_rules.json`` keep_own_type) keeps its
+  own type in any document but a Progress Note; radiology never.
 
-  A Progress Note page never takes a Non-Codable family (2026-12-06, user: never a Consent
-  or the like): it keeps its own type and sub-type (``progress_note_kept``); a Discharge
+  A Progress Note page never takes a Non-Codable family: it keeps its own type and sub-type (``progress_note_kept``); a Discharge
   Summary / Operative Note / Procedure Note page alike (``clinical_note_kept``). No page
   becomes Consent and Authorization unless it is a consent packet's kind (``joins``) or has
   no sure L1 (``not_consent_kind``).
 
   Codability comes from the **Final** page type, never from the page's own
-  (Extracted) answer (2026-10-25, user): the codeability tag of the Final path in
+  (Extracted) answer: the codeability tag of the Final path in
   ``page_taxonomy.json`` → ``codeability`` (its deepest level's; an L1 alone reads its
   Others L2). A path tagged needs_review takes the document's codability (its first
   page's Final tag) when that is decided, else stays Non-Codable flagged for review.
-  No exceptions (2026-10-25, user): a lab page re-placed into a Progress Note is
+  No exceptions: a lab page re-placed into a Progress Note is
   Progress Note > Lab and Imaging Results, Codable. A page with no Final L1 (Others,
   Unknown) keeps its own.
 
-  Short packets decided by their last page (``last_page_documents``, 2026-10-25, user):
+  Short packets decided by their last page:
   a document of at most ``max_pages`` pages whose last page is a listed L1 (Consent and
   Authorization: notice / intake pages, then the signed consent) takes that L1 on every
-  page, only when its other pages are all of the ``joins`` L1s (2026-12-06, user: a Progress
-  Note page never becomes Consent); before that, ``packets`` joins such a document with the short documents right
+  page, only when its other pages are all of the ``joins`` L1s; before that, ``packets`` joins such a document with the short documents right
   before it whose pages are all of the listed ``joins`` L1s.
 
   A page in no document (or a one-page document) keeps its own answer, except
@@ -66,18 +63,18 @@ from modules.page_classify import result as page_result
 from modules.page_classify import taxonomy as tax
 
 _ARBITRATION: CanonFile[dict[str, Any]] = CanonFile(CANON_DIR / "page_arbitration.json")
-# 2026-12-07 (user): keep_own_type -- the special studies continuity cannot re-place.
+# : keep_own_type -- the special studies continuity cannot re-place.
 _FINAL_RULES: CanonFile[dict[str, Any]] = CanonFile(CANON_DIR / "page_final_rules.json")
 
 
 UNKNOWN = "Unknown"
 OTHERS = page_result.OTHERS
-# 2026-11-15 (user): an Invoice page never sets the type of the document it sits in, and keeps its own.
+# : an Invoice page never sets the type of the document it sits in, and keeps its own.
 INVOICE = "Invoice"
-# 2026-12-06 (user): a page the classifier calls Progress Note keeps that family in Final.
+# : a page the classifier calls Progress Note keeps that family in Final.
 PROGRESS_NOTE = "Progress Note"
 CONSENT = "Consent and Authorization"
-# 2026-12-06 (user): "applies for discharge or procedure or anything" -- a clinical note page never
+# : "applies for discharge or procedure or anything" -- a clinical note page never
 # takes a Non-Codable family in Final.
 CLINICAL_NOTE_FAMILIES = frozenset({PROGRESS_NOTE, "Discharge Summary", "Operative Note", "Procedure Note"})
 
@@ -108,7 +105,7 @@ class FinalPage:
     link_strength: Optional[str] = None  # strong | weak (chain from the start)
     # The page type's confidence (page_classification.confidence): its vote weight.
     confidence: Optional[float] = None
-    # visit_document (2026-11-02): the note-section groups headed on the page
+    # visit_document: the note-section groups headed on the page
     # (note_sections) and whether the page is signed.
     sections: frozenset[str] = frozenset()
     signed: bool = False
@@ -130,9 +127,8 @@ def _family(page: FinalPage) -> Optional[str]:
 
 
 def _special_study(page: FinalPage) -> bool:
-    """A special study (Holter, ECG, Audiology, Echo ... : ``page_final_rules.json`` keep_own_type),
-    which keeps its own type in any document (2026-12-07, user: "the continue can't undo" them;
-    CT, X-ray, MRI still can)."""
+    """A special study (Holter, ECG, Audiology, Echo...: ``page_final_rules.json`` keep_own_type),
+    which keeps its own type in any document."""
     listed = set((_FINAL_RULES.get().get("keep_own_type") or {}).get("names") or ())
     return bool(listed) and any(n in listed for n in (page.l2, page.page_subtype, page.page_type, *page.names) if n)
 
@@ -148,8 +144,7 @@ def _known(name: Optional[str]) -> bool:
 
 def _agreeable(name: Optional[str]) -> bool:
     """An L1 a document can agree on: not Unknown, not Others (a page neither the model nor
-    the canon was sure of takes its document's L1 instead), and not Invoice (2026-11-15, user:
-    an invoice page does not make the pages it is grouped with Invoice)."""
+    the canon was sure of takes its document's L1 instead), and not Invoice."""
     return _known(name) and name != OTHERS and name != INVOICE
 
 
@@ -158,7 +153,7 @@ def _placement(agreed: str, family: Optional[str]) -> Optional[str]:
     inside a document of ``agreed``."""
     table = _ARBITRATION.get().get("final_placement") or {}
     row = table.get(agreed) or {}
-    found = row.get(family or "") or row.get("*")  # "*": any other family (2026-11-01, user)
+    found = row.get(family or "") or row.get("*")  # "*": any other family
     # Only an L2 the taxonomy has under that L1: the Final path must stay a valid one.
     return found if isinstance(found, str) and found and found in page_result.l2_names(agreed) else None
 
@@ -187,8 +182,7 @@ def path_of(page_type: Optional[str], page_subtype: Optional[str]) -> tuple[Opti
 
 def progress_note_must_stay(extracted_type: Optional[str], extracted_subtype: Optional[str],
                             new_type: Optional[str], new_subtype: Optional[str]) -> bool:
-    """2026-12-16 (user: "Progress Note in Extracted can't become Demographics.. it will retain", "especially first
-    page of encounter"): a page Extracted as Progress Note never takes Demographics or another Non-Codable family in
+    """: a page Extracted as Progress Note never takes Demographics or another Non-Codable family in
     Final or Final (LLM), whatever step proposes it (continuity, the short-page carry, the LLM)."""
     own, new = path_of(extracted_type, extracted_subtype)[0], path_of(new_type, new_subtype)[0]
     if own != PROGRESS_NOTE or not new or new == PROGRESS_NOTE:
@@ -197,7 +191,7 @@ def progress_note_must_stay(extracted_type: Optional[str], extracted_subtype: Op
 
 
 CONSENT = "Consent and Authorization"
-# 2026-12-16 (user: "majority of the L1s can't become Demographics"): only pages Extracted as these may become
+# : only pages Extracted as these may become
 # Demographics in Final -- where a registration / face sheet page is really read. Every other L1 keeps its Extracted type
 # rather than take Demographics (it may become anything else).
 MAY_BECOME_DEMOGRAPHICS = ("Clinical Summary", "Forms and Questionnaires", "Administrative", "Others", "Demographics")
@@ -205,7 +199,7 @@ MAY_BECOME_DEMOGRAPHICS = ("Clinical Summary", "Forms and Questionnaires", "Admi
 
 def consent_must_stay(extracted_type: Optional[str], extracted_subtype: Optional[str],
                       new_type: Optional[str], new_subtype: Optional[str]) -> bool:
-    """2026-12-16 (user): a page Extracted as anything but Clinical Summary, Forms and Questionnaires, Administrative or
+    """: a page Extracted as anything but Clinical Summary, Forms and Questionnaires, Administrative or
     Others never becomes Demographics in Final; it keeps its Extracted type. (No Extracted L1: no rule.)"""
     own, new = path_of(extracted_type, extracted_subtype)[0], path_of(new_type, new_subtype)[0]
     return bool(own) and own not in MAY_BECOME_DEMOGRAPHICS and new == "Demographics"
@@ -237,8 +231,7 @@ def _names_under(agreed: str, page: FinalPage) -> tuple[str, str]:
 
     * ``final_placement[agreed][its own L1]`` (inside a Progress Note, a Lab
       Report page is Progress Note / Lab and Imaging Results), else
-      ``final_placement[agreed]["*"]`` (any page that becomes a Clinical Summary is
-      Clinical Summary / Summary, 2026-11-01, user);
+      ``final_placement[agreed]["*"]``;
     * inside a Progress Note otherwise its own name when the Progress Note has it
       (a Summary page: Progress Note / Summary), else Others;
     * elsewhere, the L2 (and L3) the page classifier gave the page under that
@@ -246,7 +239,7 @@ def _names_under(agreed: str, page: FinalPage) -> tuple[str, str]:
       L1 / L2;
     * its own name, when the taxonomy places it under that L1;
     * otherwise L1 / Others.
-    """
+"""
     placed = _placement(agreed, _family(page))
     if placed:
         return agreed, placed
@@ -307,8 +300,7 @@ def _summary_of_care(page: FinalPage) -> bool:
 
 
 def agree_document_type(document: Sequence[FinalPage]) -> tuple[Optional[str], str]:
-    """The family a document agrees on (``_agree_document_type``). 2026-12-10 (user: "prioritize
-    Progress Note over Clinical Summary - Summary of Care"): a document that would be a Clinical Summary
+    """The family a document agrees on (``_agree_document_type``).: a document that would be a Clinical Summary
     but holds both a Progress Note page and a Summary of Care page is a Progress Note."""
     agreed, basis = _agree_document_type(document)
     if (agreed == CLINICAL_SUMMARY and any(_family(p) == PROGRESS_NOTE for p in document)
@@ -325,7 +317,7 @@ def _agree_document_type(document: Sequence[FinalPage]) -> tuple[Optional[str], 
         return None, ""
     last = _family(document[-1])
     rule = _last_page_rules().get(last or "")
-    # 2026-12-06 (user): only when every other page is one of the packet's kinds (notice / intake /
+    # : only when every other page is one of the packet's kinds (notice / intake /
     # demographics / forms, or a page with no sure L1). A Progress Note -- or any other clinical page --
     # never becomes Consent because the document ends in a consent page.
     if rule and len(document) <= int(rule["max_pages"]) and all(
@@ -339,7 +331,7 @@ def _agree_document_type(document: Sequence[FinalPage]) -> tuple[Optional[str], 
     if visit:
         return visit
     # A Demographics page that runs on over pages of other kinds (an EHR patient-summary
-    # print joined by "(continued)") makes the document a Clinical Summary (2026-11-01, user).
+    # print joined by "(continued)") makes the document a Clinical Summary.
     summary = _ARBITRATION.get().get("demographics_summary") or {}
     if (
         first in set(summary.get("opens") or ())
@@ -348,7 +340,7 @@ def _agree_document_type(document: Sequence[FinalPage]) -> tuple[Optional[str], 
     ):
         return str(summary["becomes"]), "demographics_summary"
     # A record document (demographics, problem list, medications, immunizations) that runs
-    # long over pages of more than one L1 is a summary print (2026-11-02, user).
+    # long over pages of more than one L1 is a summary print.
     long_run = _ARBITRATION.get().get("long_summary") or {}
     if (
         first in set(long_run.get("opens") or ())
@@ -414,7 +406,7 @@ def note_sections(text: Optional[str]) -> frozenset[str]:
 
 
 def visit_document(document: Sequence[FinalPage], first: Optional[str]) -> Optional[tuple[str, str]]:
-    """A document that does not open on a visit note but is one (2026-11-02, user):
+    """A document that does not open on a visit note but is one:
     most of its pages are one visit family (more than min_pages - 1 and more than half),
     or its pages head every note-section group and its last page is signed."""
     cfg = _visit_settings()
@@ -438,15 +430,15 @@ def decide_final(
     """The Final page type of one page. ``document`` is every page of its
     continuity document in order (None / one page: the page stands alone)."""
     if document and len(document) > 1 and _family(page) == INVOICE:
-        # An Invoice page keeps its own type in any document (2026-11-15, user).
+        # An Invoice page keeps its own type in any document.
         return _keep(page, "invoice_page", False)
-    # 2026-12-13 (user: "if it is same encounter, then why not all Progress Notes"): inside a Progress
+    # : inside a Progress
     # Note document a special study is placed like any page (Progress Note > Lab and Imaging Results);
     # it keeps its own type only in other documents.
     if document and len(document) > 1 and _special_study(page) and agree_document_type(document)[0] != PROGRESS_NOTE:
         return _keep(page, "special_study_kept", False)
-    # 2026-12-13 (user: "make it a rule not to convert Progress Note Signature to other type";
-    # 65308488_55449263 page 2 became Clinical Summary > Summary): a page classified Progress Note >
+    # : a page classified Progress Note >
+    # Signature keeps it in every document.
     # Signature keeps it in every document.
     if (document and len(document) > 1 and _family(page) == PROGRESS_NOTE
             and (page.page_subtype or "").strip().casefold() == "signature"):
@@ -457,9 +449,9 @@ def decide_final(
             return _keep(page, "no_agreement", True)
         if agreed is None:
             return _keep(page, "agreed", False)
-        # 2026-12-06 (user): "a Progress Note from the algorithm can't become a Consent or anything
+        # : "a Progress Note from the algorithm can't become a Consent or anything
         # like that" -- a Progress Note page never takes a Non-Codable family (Consent, Administrative,
-        # Demographics, Forms, Lab ...), whatever its document agreed; it keeps its own type and
+        # Demographics, Forms, Lab...), whatever its document agreed; it keeps its own type and
         # sub-type. Clinical documents (Discharge Summary, Operative Note, Clinical Summary) still
         # take it in, as decided before.
         # Widened the same day: a Discharge Summary / Operative Note / Procedure Note page alike.
@@ -468,7 +460,7 @@ def decide_final(
                 and final_tag(agreed, OTHERS) == "non_codeable"):
             return _keep(page, "progress_note_kept" if own == PROGRESS_NOTE else "clinical_note_kept", False)
         # And no page becomes Consent and Authorization unless it is one of a consent packet's
-        # kinds (notice / intake / demographics / forms) or a page with no sure L1 (2026-12-06, user:
+        # kinds (notice / intake / demographics / forms) or a page with no sure L1.
         # "random pages are being grouped as consent in final").
         if agreed == CONSENT and own != CONSENT and _agreeable(own) and own not in set(
             (_last_page_rules().get(CONSENT) or {}).get("joins") or ()
@@ -482,7 +474,7 @@ def decide_final(
             return _keep(page, "agreed", False, document_tag if page is not opener else None)
         page_type, page_subtype = _names_under(agreed, page)
         if agreed == PROGRESS_NOTE and _summary_of_care(page):
-            # 2026-12-10 (user): a Summary of Care page in a Progress Note encounter is a Progress Note.
+            # : a Summary of Care page in a Progress Note encounter is a Progress Note.
             page_subtype = "Summary"
         codability, unsure = _final_codability(page, page_type, page_subtype, document_tag)
         return FinalResult(

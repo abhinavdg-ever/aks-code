@@ -1,9 +1,9 @@
-/** The chart's Details (2026-11-19, user): one "Details" button styled like OCR / Imaging, left
+/** The chart's Details: one "Details" button styled like OCR / Imaging, left
  * of them, opening a card with four sections:
- *   Chart       -- cluster, run / batch, scope, measure, source, retrieval;
- *   Accuracy    -- overall and per metric;
- *   Confidence  -- pages High / Medium / Low per metric, and for the page as a whole;
- *   Confidence x accuracy -- a cross tab of each page's confidence level against its accuracy. */
+ * Chart -- cluster, run / batch, scope, measure, source, retrieval;
+ * Accuracy -- overall and per metric;
+ * Confidence -- pages High / Medium / Low per metric, and for the page as a whole;
+ * Confidence x accuracy -- a cross tab of each page's confidence level against its accuracy. */
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Info, X } from "lucide-react";
@@ -73,7 +73,7 @@ export default function ChartDetails({
     return { scored, cc, fieldRows, cross };
   }, [open, doc, folder?.name]);
 
-  // 2026-11-29 (user): the Analysis card (accuracy and confidence) is for admins only.
+  // : the Analysis card (accuracy and confidence) is for admins only.
   if (!doc || doc.pages.length === 0 || !isScoringAdmin()) return null;
 
   const button = (

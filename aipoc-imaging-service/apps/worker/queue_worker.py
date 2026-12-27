@@ -44,7 +44,7 @@ _stop = threading.Event()
 
 
 def worker_name() -> str:
-    """The worker's name as `docker ps` shows it, shortened: ``worker-2`` (2026-11-10, user).
+    """The worker's name as `docker ps` shows it, shortened: ``worker-2``.
     Docker's DNS answers a container's own IP with its compose name
     (``core-pipeline-worker-2.<network>``); outside Docker, the host name."""
     host = socket.gethostname()
@@ -184,8 +184,7 @@ def _is_timeout(exc: BaseException) -> bool:
 
 
 def queues_to_read() -> list[str]:
-    """The queues this worker reads, in order: SERVICEBUS_QUEUE_URGENT when set (the emergency lane, 2026-12-26:
-    every worker checks it first), its own SERVICEBUS_QUEUE, then SERVICEBUS_QUEUE_SPARE when set and different
+    """The queues this worker reads, in order: SERVICEBUS_QUEUE_URGENT when set, its own SERVICEBUS_QUEUE, then SERVICEBUS_QUEUE_SPARE when set and different
     (the worker-large service: small charts when no large one waits)."""
     from common.config import SERVICEBUS_QUEUE, SERVICEBUS_QUEUE_SPARE, SERVICEBUS_QUEUE_URGENT
 
@@ -269,7 +268,7 @@ def main() -> None:
     from common.logging_setup import configure_logging, set_process_tag, set_worker_name
 
     # Every line this worker writes carries its tag; in Docker the hostname is the container
-    # id that `docker ps` shows (2026-11-10, user).
+    # id that `docker ps` shows.
     set_process_tag(worker_name())
     configure_logging(logging.INFO)
     set_worker_name("queue-worker")
@@ -294,7 +293,7 @@ def main() -> None:
     from common.config import RUN_MODE
 
     if RUN_MODE != "queue":
-        # 2026-11-09: compose starts the worker with the api; in inline mode the api runs the
+        # : compose starts the worker with the api; in inline mode the api runs the
         # charts itself, so the worker waits (no queue reads, no models loaded).
         logger.info("RUN_MODE=%s: the api runs charts itself; this worker idles until stopped", RUN_MODE)
         _stop.wait()
@@ -313,7 +312,7 @@ def main() -> None:
     from common.resources import ensure_resources
 
     status = ensure_resources()
-    # 2026-12-26 (user: "AKS mode ... reads models from blob"): RESOURCES_REQUIRED=true (the AKS worker) stops the
+    # : RESOURCES_REQUIRED=true (the AKS worker) stops the
     # worker when the models did not come from Blob -- its disk has none, so running on would quietly skip every model.
     if (os.environ.get("RESOURCES_REQUIRED") or "").strip().casefold() in {"1", "true", "yes", "on"} \
             and not (status.get("enabled") and status.get("ready")):
@@ -330,7 +329,7 @@ def main() -> None:
 
 
 def mark_ready() -> Optional[Path]:
-    """WORKER_READY_FILE (2026-12-27, AKS review: a worker startup probe that allows for the model download): touch
+    """WORKER_READY_FILE: touch
     this file once the models are in and the worker is about to read the queue, so a probe such as
     `test -f /tmp/worker-ready` passes only then. Blank (the default) = no file. Removed when the worker stops."""
     raw = (os.environ.get("WORKER_READY_FILE") or "").strip()

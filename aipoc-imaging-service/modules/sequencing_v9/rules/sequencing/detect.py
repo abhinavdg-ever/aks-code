@@ -2,7 +2,7 @@
 
 Ported from advantmed-document-processing ``adapters/sequencing/detect.py``. The engine
 finds each page's printed page number, its method and confidence; the order itself is
-``fenced_order`` (2026-10-25, user).
+``fenced_order``.
 """
 from __future__ import annotations
 
@@ -90,7 +90,7 @@ def compute_sequence_assignments(
     return out
 
 
-WINDOW = 5  # the farthest a page moves from its scan position (2026-10-25, user)
+WINDOW = 5  # the farthest a page moves from its scan position
 
 
 def fenced_order(features: list, markers: dict[str, ExplicitMarker], documents: dict[str, Optional[int]],
@@ -101,7 +101,7 @@ def fenced_order(features: list, markers: dict[str, ExplicitMarker], documents: 
     a total in an explicit pattern ("Page 3 of 7", "Pg 3 of 7", "p. 3 of 7", "Page 3/7")
     or read so by the key/value extraction. Pages with the same m are one family and
     take the family's scan positions in page-number order; a page without a confident
-    "n of m" never moves. A family may span continuity documents (2026-10-25, user);
+    "n of m" never moves. A family may span continuity documents;
     when its numbers repeat (two printouts of the same length) it splits back by
     document. A page moves at most ``window`` places -- unless every Main page of the
     documents it spans belongs to the family (the whole document is numbered n of m), so

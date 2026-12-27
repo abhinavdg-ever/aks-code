@@ -1,4 +1,4 @@
-"""Run statistics, written next to the logs (2026-11-01, user).
+"""Run statistics, written next to the logs.
 
 Every trigger (one ``run`` / ``batch-run`` call, API or CLI) gets an id
 (``T20261101-203045-ab12``); the API returns it as ``trigger_id``. Every chart run
@@ -44,7 +44,7 @@ def new_trigger(kind: str) -> str:
 
     trigger_id = now_ist().strftime("T%Y%m%d-%H%M%S-") + secrets.token_hex(2)  # IST
     _TRIGGER.set((trigger_id, kind))
-    try:  # 2026-11-07 (user): the day's first trigger deletes logs older than 7 days
+    try:  # : the day's first trigger deletes logs older than 7 days
         from common.logging_setup import purge_old_logs
 
         purge_old_logs()
@@ -91,7 +91,7 @@ def stats_dir() -> Path:
 def _stage_skipped(result: Any) -> bool:
     """The runner skipped the whole stage ({"skipped": True}, skip_ocr). A stage's own result
     also has "skipped" = the NUMBER of pages it skipped: that is not a skipped stage
-    (2026-11-14: read as one, every chart with a skipped page logged 0 Doc Intel pages)."""
+."""
     return isinstance(result, dict) and result.get("skipped") is True
 
 
@@ -121,7 +121,7 @@ def took(seconds: float) -> str:
 
 def completion_line(chart_name: Any, status: str, started: datetime, ended: datetime,
                     pages: int, error: Optional[str] = None) -> str:
-    """The one line a run ends with (2026-11-10, user: start, end and time taken). The log's
+    """The one line a run ends with. The log's
     [process] tag says which worker ran it."""
     verdict = "FAILED" if status == "failed" else "COMPLETED"
     line = (f"CHART {verdict}: {chart_name} | status {status} | {pages} page(s) | "

@@ -6,15 +6,15 @@ Every pair of the sources given is compared with the ordinary engine
 (compare.compare_frames), the first source of the pair as the base, as
 ground truth is in the two-source compare:
 
-    qa_client        QA vs Client       both ground truth (second_is_ground)
-    qa_pipeline      QA vs Pipeline
-    client_pipeline  Client vs Pipeline (today's two-source compare)
+    qa_client QA vs Client both ground truth (second_is_ground)
+    qa_pipeline QA vs Pipeline
+    client_pipeline Client vs Pipeline (today's two-source compare)
 
 With all three, ``all`` is QA's pages where every pair agrees: a field
 matches only when it matched in all three pairs (QA = Client, QA = Pipeline
 and Client = Pipeline), and is compared only when all three pairs compare
 it. QA vs Client and ``all`` cover only the pages QA and Client both have
-(2026-11-16, user): a QA chart or page with no Client ground truth is left
+: a QA chart or page with no Client ground truth is left
 out of them, not Missing. A QA page with no Pipeline row is MISSING. Pages
 that are not in QA are not in ``all``.
 
@@ -309,7 +309,7 @@ def stream(
                 parts["pipeline"] = (
                     _read_file(_upload(data, "algo.csv")) if data else pd.DataFrame(columns=COLUMNS)
                 )
-            # QA vs Client (2026-11-16, user): only the pages both have. A QA chart or page the
+            # QA vs Client: only the pages both have. A QA chart or page the
             # Client has no ground truth for is left out of QA vs Client (and All three), not
             # Missing; QA vs Pipeline still covers it.
             qa_overlap = (
@@ -341,7 +341,7 @@ def stream(
                 chart_rows[ALL] = rows
                 pending.append((ALL, qa_overlap, both, rows, len(rows) - matched, 0))
         except Exception as exc:  # noqa: BLE001 - reported to the screen, not raised mid-stream
-            # 2026-11-25 (user): one chart's error skips that chart, never the rest.
+            # : one chart's error skips that chart, never the rest.
             from . import _skip_detail
 
             skipped.append({"pdfId": pdf_id, "detail": _skip_detail(exc)})

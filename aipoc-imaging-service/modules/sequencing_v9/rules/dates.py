@@ -98,7 +98,7 @@ _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 def is_iso_date(value: object) -> bool:
     """A real YYYY-MM-DD date. canonical_date returns the text itself (casefolded) when it
     cannot read a date, so its length alone proves nothing: 'nov 3 2025' is 10 characters
-    too (2026-11-07, a chart failed on it)."""
+    too."""
     text = str(value or "")
     if not _ISO_DATE.match(text):
         return False

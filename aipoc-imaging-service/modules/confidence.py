@@ -1,11 +1,11 @@
-"""One confidence scale for every decided value (2026-10-25, user).
+"""One confidence scale for every decided value.
 
 Every stage's confidence reads the same way, so a reviewer can trust the number
 without knowing which module produced it:
 
-    >= 0.80   good       take it
-    0.50-0.80 passable   check when time allows
-    <  0.50   review     flagged for manual review
+    >= 0.80 good take it
+    0.50-0.80 passable check when time allows
+    < 0.50 review flagged for manual review
 
 A confidence is never a fixed constant. It is built in three steps:
 
@@ -22,22 +22,22 @@ A confidence is never a fixed constant. It is built in three steps:
 Then an optional per-module calibration (fitted from labelled pages) and a clip to
 [0, 1]. The numbers live in ``resources/canon/confidence_canon.json``.
 
-**Final values (2026-11-14, user; docs/specials/CONFIDENCE_LOGIC.md section 12).** Every
+**Final values.** Every
 Final metric now reads "how sure we are the value is correct", without keyword lift or
 penalty multipliers:
 
-- :func:`chosen` -- the deciding model's own probability for the value it chose;
-- :func:`backup` -- a backup technique decided (rules / keywords only, NER, a neighbour's
+-:func:`chosen` -- the deciding model's own probability for the value it chose;
+-:func:`backup` -- a backup technique decided (rules / keywords only, NER, a neighbour's
   value, a default): ``backup_low`` (0.40);
-- :func:`flipped` -- a rule or veto went against the model's top answer: ``flipped_low``
+-:func:`flipped` -- a rule or veto went against the model's top answer: ``flipped_low``
   (0.30);
-- :func:`carried` -- a value carried from the document's anchor page: anchor x
+-:func:`carried` -- a value carried from the document's anchor page: anchor x
   ``carried_factor`` (0.90);
-- :func:`measured` -- a measured fact (no ink, no OCR text): 1.0;
-- :func:`pass1_rule` -- a blank / junk pass-1 text-pattern rule: ``pass1_rule`` (0.95);
-- :func:`duplicate_match` / :func:`duplicate_no` -- the duplicate Yes / Partial and No curves.
+-:func:`measured` -- a measured fact (no ink, no OCR text): 1.0;
+-:func:`pass1_rule` -- a blank / junk pass-1 text-pattern rule: ``pass1_rule`` (0.95);
+-:func:`duplicate_match` /:func:`duplicate_no` -- the duplicate Yes / Partial and No curves.
 
-:func:`score`, :func:`backed` and the penalties stay for the values section 12.3 leaves as
+:func:`score`,:func:`backed` and the penalties stay for the values section 12.3 leaves as
 they are (rotation, continuity, sequencing).
 """
 from __future__ import annotations
@@ -58,20 +58,20 @@ DEFAULTS: dict[str, Any] = {
     },
     "thin_text_chars": 150,
     "calibration": {},
-    # Section 12 (2026-11-14, user): the fixed values of the one rule.
+    # Section 12: the fixed values of the one rule.
     "backup_low": 0.4,
     "flipped_low": 0.3,
     "carried_factor": 0.9,
     "pass1_rule": 0.95,
     "measured": 1.0,
-    # 2026-11-19 (user): a value the rules found and scored with no LightGBM score: a member
+    # : a value the rules found and scored with no LightGBM score: a member
     # value found by searching the whole page (rules, GLiNER), or a key / value row only the
     # rules scored.
     "rules_find": 0.6,
-    # 2026-11-22 (user): a value post-processing dropped (a clinic read as the provider, a DOB far
+    # : a value post-processing dropped (a clinic read as the provider, a DOB far
     # from the manifest's): 0.60, its own score if lower (was flipped_low, 0.30).
     "dropped_value": 0.6,
-    # 2026-11-19 (user): no confidence anywhere, any field, is shown below this.
+    # : no confidence anywhere, any field, is shown below this.
     "floor": 0.2,
     "duplicate": {
         "match_slope": 10.0, "floor": 0.3,
@@ -155,9 +155,9 @@ def under_bar(p: float, bar: float, *, module: str = "") -> Optional[float]:
 
 
 def absent(candidate_scores: Iterable[Optional[float]], *reasons: str, module: str = "") -> Optional[float]:
-    """How sure "not found" is (2026-11-14, user, section 12.3): something was found and
+    """How sure "not found" is: something was found and
     turned down: 1 - the best rejected candidate's model probability (a near miss at 0.7
-    reads 0.3, flagged). No model scored anything: :func:`backup`. ``reasons`` are
+    reads 0.3, flagged). No model scored anything::func:`backup`. ``reasons`` are
     accepted for older callers and ignored (no penalties on Final values)."""
     scores = [_clip(s) for s in candidate_scores if s is not None]
     if scores:
@@ -195,7 +195,7 @@ def backup() -> float:
 
 
 def rules_find() -> float:
-    """A value the rules found with no LightGBM score (2026-11-19, user): a key / value row only
+    """A value the rules found with no LightGBM score: a key / value row only
     the rules scored, or a member value found by searching the whole page (rules, GLiNER):
     the fixed ``rules_find`` (0.60)."""
     return round(float(settings()["rules_find"]), 4)
@@ -207,34 +207,34 @@ def whole_page() -> float:
 
 
 def kv_row(score: Optional[float], model: Optional[float]) -> Optional[float]:
-    """A key / value row (2026-11-19, user): its rule score x the LightGBM model_score, both
+    """A key / value row: its rule score x the LightGBM model_score, both
     0-1, clipped. Model only, or a rule score of 0: the model's p; rule score only: ``rules_find``
     (0.60); neither: None."""
     if model is None:
         return None if score is None else rules_find()
     if score is None or float(score) <= 0:
-        # 2026-11-19 (user): a rule score of 0 (DOS and the other KV fields) is no score: the
+        # : a rule score of 0 (DOS and the other KV fields) is no score: the
         # model's own p.
         return chosen(model, module="extraction")
     return _out(float(score) * float(model))
 
 
 def member_not_found() -> float:
-    """A member Name / DOB / ID not found on the page (2026-11-23, user): ``member_not_found``
-    (0.90 since 2026-12-01, user; was 0.80), until the member calibration measures how often "not
+    """A member Name / DOB / ID not found on the page: ``member_not_found``
+, until the member calibration measures how often "not
     found" is right."""
     return round(float(settings().get("member_not_found", 0.9)), 4)
 
 
 def not_found() -> float:
-    """A value not found on the page -- DOS, encounter type (2026-12-01, user): ``not_found`` (0.90).
+    """A value not found on the page -- DOS, encounter type: ``not_found`` (0.90).
     Not the duplicate check nor the Provider Signature."""
     return round(float(settings().get("not_found", 0.9)), 4)
 
 
 def dropped(value: Optional[float] = None) -> float:
     """A value post-processing dropped as wrong (a clinic read as the provider, a DOB far from
-    the manifest's): ``dropped_value`` (0.60; 2026-11-22, user -- was flipped_low, 0.30), or the
+    the manifest's): ``dropped_value``, or the
     value's own score when that is lower."""
     cap = round(float(settings().get("dropped_value", 0.6)), 4)
     return cap if value is None else round(min(float(value), cap), 4)
@@ -252,7 +252,7 @@ FINAL_PAGE_TYPE = {"same_family_factor": 0.90, "replaced_cap": 0.85, "others_own
 
 def final_page_type(*, own: Optional[float], anchor: Optional[float], placement: str,
                     join: Optional[float] = None) -> Optional[float]:
-    """The Final page type's confidence (2026-12-06, user; canon ``modules.final_page_type``).
+    """The Final page type's confidence.
     ``placement``: 'anchor' (the page whose type the document took: its own), 'same_family'
     (min(anchor x 0.90, own)), 'mapped' (re-placed with a named sub-type: join x own, at most 0.85)
     or 'others' (re-placed into Others: join x min(own, 0.50)); re-placed pages at least 0.30."""
@@ -351,15 +351,15 @@ def weakest(values: Iterable[Optional[float]]) -> Optional[float]:
 
 
 def floor() -> float:
-    """The lowest confidence any field shows (2026-11-19, user; 0.30 since 2026-12-04)."""
+    """The lowest confidence any field shows."""
     return float(settings().get("floor", 0.3))
 
 
-# 2026-12-13 (user: "drop by 30pp ... Same drop confidence for pages whose tags are removed"): what a
+# : what a
 # Final rule that turns a value round (codability) or removes it (a provider signature) takes off the
 # value's own confidence.
 RULE_DROP = 0.30
-# 2026-12-13 (user: "In case of multiple names extracted - Make it lower of them - 10pp.. same with dob"):
+# :
 # a member name / DOB with another person's name / another DOB beside it reads the lowest of their
 # confidences, less 10 points (member.stage.member_field_raw).
 MULTIPLE_DROP = 0.10
@@ -385,8 +385,8 @@ def _clip(value: float) -> float:
     return max(0.0, min(1.0, float(value)))
 
 
-# --- after an LLM check (2026-12-12, user; overhaul doc "Confidence and LLM rules") ------------------
-# Every LLM-checked value takes the lower of its original confidence + raise_max (0.25 since 2026-12-14) and the LLM's.
+# --- after an LLM check ------------------
+# Every LLM-checked value takes the lower of its original confidence + raise_max and the LLM's.
 # Rotation, readability and blank / junk use a high_ceiling (0.90) cut instead. The numbers are
 # llm_canon.json confidence.raise_max / high_ceiling / missing_confidence.
 
@@ -413,9 +413,9 @@ def llm_stated(value: Any) -> float:
 def after_llm(original: Optional[float], llm: Any) -> float:
     """min(original + raise_max (0.25), LLM, high_ceiling (0.90)); no original counts as 0."""
     stated = llm_stated(llm)
-    # 2026-12-14 (user: "the final confidence I thought was extracted + 25 at max"): no original (Extracted Not
+    # : no original (Extracted Not
     # Found) reads as 0, so the LLM's value is at most raise_max.
-    # 2026-12-14 (user: "Extracted + 25; LLM and 90% - min"): never over high_ceiling.
+    # : never over high_ceiling.
     base = 0.0 if original is None else _clip(float(original))
     return _out(min(base + _llm_number("raise_max", 0.25), stated, _llm_number("high_ceiling", 0.90)))
 
@@ -435,8 +435,7 @@ def rotation_after_llm(tesseract: Optional[float], opencv: Optional[float], llm:
 
 
 def highest_less(values: list[Optional[float]], drop: float = MULTIPLE_DROP) -> Optional[float]:
-    """The highest of ``values`` (None skipped) less ``drop``, never under the floor; None when none (2026-12-25,
-    user: a second name makes the name's confidence the highest of theirs less 10 points)."""
+    """The highest of ``values`` (None skipped) less ``drop``, never under the floor; None when none."""
     known = [float(v) for v in values if v is not None]
     return at_least_floor(round(max(known) - drop, 4)) if known else None
 

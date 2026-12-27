@@ -113,7 +113,7 @@ def _hit_text(field_id: str, hit: dict) -> str:
     return start or end
 
 
-# 2026-11-01 (user): Member ID lists every accepted, selected ID scored above this, one
+# : Member ID lists every accepted, selected ID scored above this, one
 # "Key: Value" per line. The model's score when it has one, else the rules' score.
 MEMBER_ID_MIN_SCORE = 0.9
 
@@ -137,7 +137,7 @@ def member_id_rows(rows: object) -> list[dict]:
 
 
 def _one_per_value(rows: list[dict]) -> list[dict]:
-    """2026-11-03 (user): two keys that read the same ID ('Acct #' and 'Account No') show
+    """: two keys that read the same ID ('Acct #' and 'Account No') show
     once, under the better-scored key (core-pipeline member_id.one_per_value does the same
     when it extracts)."""
     best: dict[str, dict] = {}
@@ -149,7 +149,7 @@ def _one_per_value(rows: list[dict]) -> list[dict]:
     return [hit for hit in rows if id(hit) in kept]
 
 
-# 2026-11-03 (user): a key as the catalog spells it ("id #", "mrn") reads in capitals.
+# : a key as the catalog spells it ("id #", "mrn") reads in capitals.
 _KEY_ACRONYMS = re.compile(r"(?i)(?<![a-z])(id|mrn|ssn|mbi|hicn|fin|csn|dob|pcp)(?![a-z])")
 
 
@@ -679,7 +679,7 @@ def review_from_additional(
         return ExtractionReviewResponse(
             folder_id=folder_id, available=False, page_file=page_file, fields=field_rows(None)
         )
-    # Every staged field (2026-10-25): the same page the staging file holds, so the tab
+    # Every staged field: the same page the staging file holds, so the tab
     # reads exactly as in Local Mode.
     staged_page = row.get("extraction_fields")
     if isinstance(staged_page, dict) and staged_page.get("fields"):

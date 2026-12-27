@@ -28,7 +28,7 @@ const SHORT_LABEL: Record<OcrKind, string> = {
 };
 
 export function tokenize(text: string): Set<string> {
-  // Markup out first (2026-11-29, user): Doc Intel writes tables as HTML (<table><tr><td>); the
+  // Markup out first: Doc Intel writes tables as HTML (<table><tr><td>); the
   // pipeline measures the same way (core-pipeline modules/ocr/routing.py text_match).
   const tokens = text
     .replace(/<!--[\s\S]*?-->|<[^>]+>/g, " ")

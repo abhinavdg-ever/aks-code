@@ -1,5 +1,4 @@
-/** Archived chart tags (2026-12-16, user: "within users can the admin get option to archive ... hide certain tags";
- * "Hide charts, admins can show"). A chart carrying an archived tag is hidden in the chart list, Accuracy and the
+/** Archived chart tags. A chart carrying an archived tag is hidden in the chart list, Accuracy and the
  * Playground for everyone; an admin's "Show archived" (kept in this browser) sends X-Show-Archived: 1 and sees them
  * again. The backend takes the header only from an admin (app/main.py). */
 

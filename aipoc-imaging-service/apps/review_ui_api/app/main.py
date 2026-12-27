@@ -14,7 +14,7 @@ configure_logging()
 
 
 class ExtractedSwitch:
-    """Extracted: LLM (default) or No LLM for one request (2026-12-05, user): the ``X-Extracted``
+    """Extracted: LLM (default) or No LLM for one request: the ``X-Extracted``
     header (llm | raw) sets app.services.extracted_mode for the request. Any user."""
 
     def __init__(self, inner):
@@ -37,7 +37,7 @@ class ExtractedSwitch:
             if key.decode("latin-1").lower() == final_source.HEADER:
                 final_wanted = value.decode("latin-1").strip().lower()
         final_token = final_source.use(final_wanted)
-        # 2026-12-16 (user: "Hide charts, admins can show"): X-Show-Archived: 1 from a signed-in admin only.
+        # : X-Show-Archived: 1 from a signed-in admin only.
         from app.services import tag_archive
 
         show = False
@@ -53,7 +53,7 @@ class ExtractedSwitch:
         show_token = tag_archive.use(show)
 
         async def send_vary(message):
-            # 2026-12-10: the same URL answers per X-Extracted -- a cache must keep the two apart
+            # : the same URL answers per X-Extracted -- a cache must keep the two apart
             # (the admin's Extracted and Extracted (LLM) columns fetch both).
             if message.get("type") == "http.response.start":
                 headers = list(message.get("headers") or [])

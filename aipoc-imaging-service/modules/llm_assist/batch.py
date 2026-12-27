@@ -1,4 +1,4 @@
-"""Batched scenario calls (2026-12-19, user; Desktop/f.md "How a prompt and a call are built").
+"""Batched scenario calls.
 
 A stage collects the pages its scenarios opened on (``Item``: the page, the scenarios asked, each scenario's
 FACTS, the page's layout text or its images) and sends them per call group at the end:
@@ -9,7 +9,7 @@ FACTS, the page's layout text or its images) and sends them per call group at th
    wrapper (ITEMS, one block per item with ASK / FACTS / IMAGE / TEXT, ANSWER) and the images in item order.
 3. The answer is checked per item and per scenario (``scenarios.check_item``): a missing or bad entry fails that
    item's scenario only. Every answer carries its scenario's prompt version and the model.
-4. No answer cache (2026-12-20, user): every run asks.
+4. No answer cache: every run asks.
 
 Never sent: the manifest member, any page text in logs. Usage goes to run_usage / page_usage per scenario.
 """
@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 # Image order inside an item: the previous page first. 2026-12-19 (duplicates, call group 9): pages A-D and a known
 # copy of A (ref); an optional image's number also fills ``{<key>_opt}`` as ", N" (empty when the item has none).
-# 2026-12-22: e-h for DU9 (a visit's page pairs in one item: a/b, c/d, e/f, g/h).
+# : e-h for DU9 (a visit's page pairs in one item: a/b, c/d, e/f, g/h).
 ROLES = ("prev", "this", "next", "other", "first", "a", "b", "c", "d", "e", "f", "g", "h", "ref")
 _ROLE_KEY = {"this": "k", "prev": "k_prev", "next": "k_next", "other": "k_other", "first": "k_first",
              "a": "k_a", "b": "k_b", "c": "k_c", "d": "k_d", "e": "k_e", "f": "k_f", "g": "k_g", "h": "k_h",
@@ -129,7 +129,7 @@ def item_block(item: Item, number: dict[tuple[str, str], int]) -> str:
             template = template.replace("{" + key + "}", value)
         lines += _render(template, values, use_text)
     if images and not any(ln.strip().startswith("IMAGE") or "IMAGE:" in ln for ln in lines):
-        # A text scenario on an image page (2026-12-19: image pages always go as their image).
+        # A text scenario on an image page.
         lines.append("IMAGE: " + ", ".join(str(images[_ROLE_KEY[r]]) for r in ROLES if _ROLE_KEY[r] in images))
     if use_text and any("TEXT:" in sc.user_template(s) for s in item.asked):
         lines += ["TEXT:", item.text or ""]
@@ -166,8 +166,8 @@ def _image_parts(order: list[tuple[Item, str, Path]]) -> list[dict[str, Any]]:
 def ask_items(group: int, items: list[Item], *, chart_id: Optional[int], chart_name: Optional[str] = None,
               leaves: Optional[tuple[str, ...]] = None) -> dict[int, dict[str, dict[str, Any]]]:
     """Every item's answers: {page_id: {scenario id: {"json", "version", "model"} or {"error", "failed"?,
-    "version"}}}, asked in batches. 2026-12-20 (user: "using the older values still"): no answer cache -- every run
-    asks the LLM (the 2026-12-12 rule); ``chart_name`` is kept for the callers."""
+    "version"}}}, asked in batches.: no answer cache -- every run
+    asks the LLM; ``chart_name`` is kept for the callers."""
     out: dict[int, dict[str, dict[str, Any]]] = {}
     for batch in batches(items):
         for pid, answers in ask_batch(group, batch, chart_id=chart_id, leaves=leaves).items():
@@ -190,7 +190,7 @@ def ask_batch(group: int, batch: list[Item], *, chart_id: Optional[int],
     raw = got.get("raw_json") if isinstance(got.get("raw_json"), dict) else got.get("json")
     entries = {str(e.get("id")): e for e in ((raw or {}).get("items") or []) if isinstance(e, dict)}
     out: dict[int, dict[str, dict[str, Any]]] = {}
-    # 2026-12-20 (user: "token shown only for page type"): one call answers every item's scenarios; each answer
+    # : one call answers every item's scenarios; each answer
     # carries an even share of the call's tokens, so llm_checks.csv shows them on every row (llm_usage.csv keeps
     # the call's whole count).
     spent = got.get("tokens") or {}

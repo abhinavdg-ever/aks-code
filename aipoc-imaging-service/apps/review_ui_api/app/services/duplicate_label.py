@@ -1,7 +1,7 @@
 """Duplicate UI / CSV label + display confidence from junk flag + similarity.
 
-2026-10-22 (user): ≥ 98% alike (or contained) is a duplicate, "Yes"; 95-98% is a
-partial duplicate, "Partial", which keeps its own verdict. The confidence (2026-11-14)
+: ≥ 98% alike (or contained) is a duplicate, "Yes"; 95-98% is a
+partial duplicate, "Partial", which keeps its own verdict. The confidence
 follows the match score: duplicate_match_confidence for Yes / Partial,
 duplicate_no_confidence for No.
 """
@@ -12,8 +12,8 @@ DUPLICATE_PARTIAL_MIN = 0.95
 DUPLICATE_YES_MIN = 0.98
 
 
-# Duplicate confidence (2026-11-14, user; docs/specials/CONFIDENCE_LOGIC.md 12.2.1, the same
-# numbers as core-pipeline/resources/canon/confidence_canon.json "duplicate"). Replaces the
+# Duplicate confidence. Replaces the
+# 2026-10-22 V-curve.
 # 2026-10-22 V-curve.
 DUPLICATE_MATCH_SLOPE = 10.0
 DUPLICATE_FLOOR = 0.30
@@ -63,7 +63,7 @@ def format_duplicate_label(
     is_content: bool | None = None,
 ) -> str:
     """Yes for a duplicate; Partial for a 100% text match a hard block kept from being one
-    (2026-11-13, user; were Duplicate / Copy); No otherwise."""
+; No otherwise."""
     del confidence, is_partial  # the pipeline's flag decides; kept for callers' signature
     if is_duplicate is None:
         return "NA"

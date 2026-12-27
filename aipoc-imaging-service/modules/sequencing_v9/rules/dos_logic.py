@@ -10,15 +10,14 @@ Per page, two states:
      header / footer dates. Lab pages rank Report Date after Received; lab and other
      pages end with the Admit / Discharge pair (a misclassified discharge page). A tier not listed
      for the kind is not a candidate.
-     Within a group the model's highest score wins. Its confidence (2026-11-14, user;
-     CONFIDENCE_LOGIC.md section 12, ``PageDate.reported``): the KV model's score for the
+     Within a group the model's highest score wins. Its confidence: the KV model's score for the
      chosen pair (``kv_reported``); a rule that picked another date than the model's best ->
      flipped (0.30); every other source (edge, keyword pass, dictation, signature date,
      neighbours, a rules-only pair) -> backup (0.40); no DOS / the default date -> none.
      The older value (``kv_confidence``, ``PageDate.confidence``) still drives the
      signature fallback and the neighbour check, so no date changes.
   2. Edge keyword, only when key/value has no date — a DOS label (Encounter Date, Visit
-     Date, Date of Service, Admission Date, Discharge Date, ...) that starts within the
+     Date, Date of Service, Admission Date, Discharge Date,...) that starts within the
      first or last ``edge_words`` (20) words of the page, with a date right after it. An
      encounter label wins; otherwise an admission date is From and a discharge date To;
      a discharge date alone is both. Read on the final OCR text first, then on the
@@ -71,7 +70,7 @@ class DosProfile:
     weak_last_keys: frozenset[str]
     # A weak key's date is a candidate only when scored above this; no other tier has a floor.
     weak_min_score: float
-    # 2026-11-01 (user): exam-date keys (group "exam"), the amended words and their reach,
+    # : exam-date keys (group "exam"), the amended words and their reach,
     # Report Date keys a discharge page takes as its discharge date, the page kinds that get
     # the keyword pass, the signature fallback and the neighbour consistency.
     exam_keys: frozenset[str] = frozenset()
@@ -283,7 +282,7 @@ def edge_dates(page_text: str, prof: Optional[DosProfile] = None, *, whole_page:
     found: list[LabelledDate] = []
     seen: set[int] = set()
     edges = edge_spans(page_text, prof.edge_words)
-    # 2026-11-01 (user): beyond the edges only a strong label counts: two words or more,
+    # : beyond the edges only a strong label counts: two words or more,
     # with ':' or '-' between it and its date ("Date of Service: 04/02/2024").
     spans = edges + ([("page", 0, len(page_text))] if whole_page else [])
     for edge, lo, hi in spans:
@@ -361,7 +360,7 @@ class PageDate:
     is_pair: bool = False
     # A key/value date gave it (extraction_method kv).
     kv_backed: bool = False
-    # The stored confidence (2026-11-14, section 12); None -> confidence.backup(). ``confidence``
+    # The stored confidence; None -> confidence.backup. ``confidence``
     # above is the older value the fallbacks decide with.
     reported: Optional[float] = None
 
@@ -538,7 +537,7 @@ def kv_page_date(
 
 
 def kv_reported(item: dict[str, Any], dated: Optional[list[dict[str, Any]]] = None) -> float:
-    """A key/value date's stored confidence (2026-11-14, user; CONFIDENCE_LOGIC.md 12.2): the
+    """A key/value date's stored confidence: the
     KV model's score for it (``kv_confidence`` from staging: model_score, flipped when the
     model and the rules disagree about the row); ``confidence.flipped`` when the rules'
     priority picked another date than the model's best of ``dated``;
@@ -634,7 +633,7 @@ def admit_discharge_date(
     if admit and discharge and discharge[0] < admit[0]:
         discharge = None
     if admit and discharge is None and reports:
-        # 2026-11-01 (user): no discharge date: the Report Date on or after the admit date.
+        # : no discharge date: the Report Date on or after the admit date.
         later = [it for it in reports if str(it.get("iso") or "") >= admit[0]]
         if later:
             best = max(later, key=lambda it: float(it.get("confidence") or 0))
@@ -650,7 +649,7 @@ def admit_discharge_date(
     kv_scores = [s[1] for s in used if s[1] is not None]
     edge = conf.score(prof.confidence["edge"], "no_model", module="dos")
     confidence = min(kv_scores + ([edge] if len(kv_scores) < len(used) else [])) if kv_scores else edge
-    # Stored: the weaker side's (2026-11-14): its KV model score, a rules-only side a backup.
+    # Stored: the weaker side's: its KV model score, a rules-only side a backup.
     return PageDate(start, end, confidence, "+".join(s[2] for s in used), "admit_discharge",
                     is_pair=end != start, kv_backed=bool(kv_scores),
                     reported=min(reported.values()) if reported else conf.backup())
@@ -660,14 +659,14 @@ def keyword_pass_date(
     page_text: str, candidates: list[dict[str, Any]], kind: str, prof: Optional[DosProfile] = None,
     printed: frozenset[str] | set[str] = frozenset(),
 ) -> Optional[PageDate]:
-    """2026-11-01 (user): a discharge or Progress Note page with no date yet: its weak
+    """: a discharge or Progress Note page with no date yet: its weak
     key/value dates under ``weak_min_score`` (the floor relaxed). (A DOS label anywhere on
     such a page is already read by the label step, which reads the whole page for these
     kinds.) Confidence: the canon's keyword_pass, no model."""
     prof = prof or profile()
     if kind not in prof.keyword_pass_kinds:
         return None
-    # 2026-11-01 (user): a bare 'Date:' counts only in the page's first / last edge_words
+    # : a bare 'Date:' counts only in the page's first / last edge_words
     # words: the weak dates kept are those whose date is written there.
     edge_text = " ".join(page_text[lo:hi] for _edge, lo, hi in edge_spans(page_text, prof.edge_words))
     near_edge = [
@@ -685,7 +684,7 @@ def keyword_pass_date(
 
 def signature_page_date(signature_dates: list[str], prof: Optional[DosProfile] = None,
                         printed: frozenset[str] | set[str] = frozenset()) -> Optional[PageDate]:
-    """2026-11-01 (user): the last electronic signature's date (the main doctor's) on the page."""
+    """: the last electronic signature's date (the main doctor's) on the page."""
     prof = prof or profile()
     dated = [iso for iso in signature_dates if is_iso_date(iso) and iso not in printed]
     if not dated:
@@ -700,7 +699,7 @@ FALLBACK_SOURCES = frozenset({"keyword_pass", "signature", "dictation"})
 
 def consistent_with_neighbours(found: list[Optional[PageDate]], kinds: list[str],
                                prof: Optional[DosProfile] = None) -> list[Optional[PageDate]]:
-    """2026-11-01 (user): dates do not vary within a run of pages. For a page (not lab) with
+    """: dates do not vary within a run of pages. For a page (not lab) with
     no DOS, a DOS under ``neighbours.below``, or a fallback DOS (keyword pass, signature,
     dictation), against the sure dated pages (each at least ``below``) within ``max_gap``
     pages before and after it:
@@ -827,7 +826,7 @@ def _row(page: dict, page_date: Optional[PageDate], prof: DosProfile) -> dict:
         "match_type": match_type,
         "final_dos": page_date.dos_from if page_date else "",
         "keyword": page_date.keyword if page_date else None,
-        # 2026-11-14 (section 12): the stored confidence; no DOS -> none.
+        # The stored confidence; no DOS -> none.
         "confidence": round(page_date.stored_confidence, 4) if page_date else None,
         "page_source": page_date.source if page_date else "",
         "kv_backed": bool(page_date and (page_date.source == "kv" or page_date.kv_backed)),
@@ -884,7 +883,7 @@ def detect_dos_per_page(
         printed = print_dates(page_text, tesseract_text, (print_texts or {}).get(page_name))
         printed |= {str(item.get("iso")) for item in candidates if item.get("tier") == "printed"}
         kind = page_kind((page_families or {}).get(page_name, ""), prof)
-        # 2026-11-01 (user): on a discharge or Progress Note page a DOS label anywhere on the
+        # : on a discharge or Progress Note page a DOS label anywhere on the
         # page counts; elsewhere only in its first / last edge_words words.
         whole = kind in prof.keyword_pass_kinds
         hits = [hit for hit in edge_dates(page_text, prof, whole_page=whole) if hit.iso not in printed]
@@ -907,14 +906,14 @@ def detect_dos_per_page(
                 for hit in tesseract_hits:
                     hit.edge = f"tesseract_{hit.edge}"
                 hits = hits + tesseract_hits
-        # 2026-11-01 (user): discharge / Progress Note pages: a keyword pass over the page.
+        # : discharge / Progress Note pages: a keyword pass over the page.
         if found is None:
             found = keyword_pass_date(page_text, candidates, kind, prof, printed)
         if found is None and kind in ("other", "note"):
             found = dictation_page_date(page_text, prof)
             if found is not None and found.dos_from in printed:
                 found = None
-        # 2026-11-01 (user): no DOS, or a weak one: the last electronic signature's date.
+        # : no DOS, or a weak one: the last electronic signature's date.
         if found is None or found.confidence < prof.signature_fallback_below:
             signed = signature_page_date((signature_dates or {}).get(page_name) or [], prof, printed)
             if signed is not None:

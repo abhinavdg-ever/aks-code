@@ -1,12 +1,11 @@
-"""The LLM helpers the stages share (was the one LLM stage, ``llm_assist``; its run loop, budget and
-per-page writes were removed 2026-12-12 when each stage started asking its own LLM: overhaul doc).
+"""The LLM helpers the stages share.
 
 Kept here: the switches (``LLM_ENABLED`` master, ``LLM_READABILITY``, ``BLANK_JUNK_LLM``, ``LLM_DOS``,
 ``LLM_MEMBER``, ``LLM_PROVIDER``, ``LLM_PAGE_TYPE``, ``LLM_ROTATION``, ``LLM_DUPLICATES``) and
 ``status``; the canon readers; the cached call; the answer checks llm_page_type and llm_final use
 (DOS, provider, page type) and the numbered candidates.
 
-Where answers go now (2026-12-12, user): Extracted = the stage tables (no LLM answer), Final =
+Where answers go now: Extracted = the stage tables (no LLM answer), Final =
 imaging_final (no LLM answer), Final (LLM) = imaging_final_llm (llm_final writes every answer there).
 """
 from __future__ import annotations
@@ -32,7 +31,7 @@ SWITCHES = {"readability": "LLM_READABILITY", "blank_junk": "BLANK_JUNK_LLM", "d
             "member": "LLM_MEMBER", "provider": "LLM_PROVIDER", "page_type": "LLM_PAGE_TYPE",
             # Asked in the rotation stage, not here (modules/llm_assist/rotation.py); listed for /health.
             "rotation": "LLM_ROTATION",
-            # 2026-12-19: the duplicates stage's dicey pairs (modules/continuity/dup_check.py, call group 9).
+            # : the duplicates stage's dicey pairs (modules/continuity/dup_check.py, call group 9).
             "duplicates": "LLM_DUPLICATES"}
 IMAGE_MODULES = ("readability", "provider")
 IMAGE_KINDS = ("handwritten", "mixed")
@@ -88,7 +87,7 @@ def status(module: Optional[str] = None) -> dict[str, Any]:
 
 def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1,
          schema: Any = None, effort: Optional[str] = None) -> dict[str, Any]:
-    """One chat call, always asked (2026-12-12, user: no answer cache, every run asks the LLM):
+    """One chat call, always asked:
     {"json", "tokens", "model"} or {"error"}. ``schema``: the answer's Pydantic model (schemas.model_for)."""
     return _ask(messages, chart_id, answers, schema, effort)
 
@@ -96,7 +95,7 @@ def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
 def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1,
          schema: Any = None, effort: Optional[str] = None) -> dict[str, Any]:
     """One chat call (retried as the blank / junk judge does): {"json", "tokens", "model"} or {"error"}.
-    2026-12-15 (user): with ``schema`` the call sends it as the strict response schema and validates the answer
+: with ``schema`` the call sends it as the strict response schema and validates the answer
     against it; a provider that refuses the schema (HTTP 400) is asked once more for plain JSON."""
     import time
 
@@ -105,7 +104,7 @@ def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
 
     s = settings()
     url = f"{s['endpoint']}/openai/deployments/{s['deployment']}/chat/completions?api-version={s['api_version']}"
-    # ``effort``: the call group's own (scenarios.group_effort, 2026-12-20), else the .env one.
+    # ``effort``: the call group's own, else the.env one.
     body = llm_judge.request_body(messages, s["deployment"], effort or s.get("reasoning_effort") or "minimal")  # type: ignore[arg-type]
     if not llm_judge.reasoning_model(s["deployment"]):
         body["max_tokens"] = 300 * max(1, answers)
@@ -147,7 +146,7 @@ def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
             logger.warning("LLM call chart=%s attempt %d of %d failed (%s); retrying in %.0fs",
                            chart_id, attempt + 1, attempts, last, wait)
             time.sleep(wait)
-    # 2026-12-12 (user: "Don't try more than once"): attempts 1 in llm_canon.json; a failure is logged
+    # : attempts 1 in llm_canon.json; a failure is logged
     # and the page keeps its rules' value.
     logger.warning("LLM call chart=%s failed after %d attempt(s): %s", chart_id, attempts, last or "failed")
     return {"error": last or "failed", "failed": True}
@@ -165,7 +164,7 @@ def _answer(data: dict[str, Any], deployment: str, schema: Any) -> dict[str, Any
         out["json"] = found if isinstance(found, dict) else None
     except (TypeError, ValueError):
         out["json"] = None
-    # 2026-12-19 (user; batched scenarios): the reply before validation, so one bad item fails that item only.
+    # : the reply before validation, so one bad item fails that item only.
     out["raw_json"] = out["json"]
     if out["json"] is None:
         out["error"] = "the answer was not the JSON asked for"
@@ -219,7 +218,7 @@ ANSWER_KEYS = {"readability": "readable", "blank_junk": "verdict", "dos": "dos_f
 # --- which pages, and how -------------------------------------------------------------------
 
 
-# 2026-12-08 (user: "average confidence > 80% goes for all metrics"): a page is High when the plain
+# : a page is High when the plain
 # average of all its metrics' confidences is above 80%. A Blank / Junk page counts Blank / Junk and
 # codability only (as review-ui's Page Confidence).
 PAGE_HIGH_ABOVE = 0.80
@@ -325,13 +324,13 @@ def stated(found: dict[str, Any]) -> float:
 
 
 def combined_confidence(llm: float, module: Optional[float], agrees: bool) -> float:
-    """2026-12-08 (user): the higher of the LLM's own confidence (at most agreed_max / changed_max,
+    """: the higher of the LLM's own confidence (at most agreed_max / changed_max,
     0.95) and the page's previous confidence -- whether the LLM agreed or changed the value.
-    2026-12-09 (user: sure pages should read High): when the LLM agrees, two independent readers
+: when the LLM agrees, two independent readers
     back the value, so the LLM's share is 1 - (1 - llm) x (1 - previous), still at most agreed_max
     (0.80 and 0.75 -> 0.95; 0.60 and 0.80 -> 0.92)."""
     cap = _canon_number("agreed_max" if agrees else "changed_max", 0.95)
-    # 2026-12-09 (user: "if it is not sure, the confidence should not raise to 91.6%"): agreeing with
+    # : agreeing with
     # an unsure pick (at or under low_confidence_always_at_or_below) is not a second reader -- the
     # LLM's own, at most agreed_low_max (0.70, Medium).
     low = module is not None and module <= float(_canon_value("low_confidence_always_at_or_below", 0.50))
@@ -343,10 +342,9 @@ def combined_confidence(llm: float, module: Optional[float], agrees: bool) -> fl
 
 
 def _raised(value: float, module: Optional[float]) -> float:
-    """2026-12-10 (user: "when LLM improves a lower confidence - cap to 95% or +25% whichever is lower"):
+    """:
     a confidence the LLM raises goes up at most ``raise_max`` over the page's previous one.
-    2026-12-11 (user: "not increase the confidence by more than 20% and also not make it >90% if the
-    original wasn't"): raise_max 0.20, and the LLM never takes a confidence over ``high_ceiling``
+: raise_max 0.20, and the LLM never takes a confidence over ``high_ceiling``
     (0.90) unless the previous one was already over it (no previous one: not over it)."""
     if module is not None and value > module:
         value = min(value, module + _canon_number("raise_max", 0.25))
@@ -393,8 +391,7 @@ def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to:
                module: Optional[float], numbered: list[dict[str, Any]], page_text: str, *,
                read_from_image: bool = False) -> Optional[dict[str, Any]]:
     """{from, to, candidate, confidence, agrees} or None. A date must be a date, and a numbered
-    candidate's or printed on the page. Removing the Extracted DOS (null, 2026-12-09, user: "a wrong
-    extracted date becomes Not Found") is {from: None, not_found: True, ...} only when the date sits
+    candidate's or printed on the page. Removing the Extracted DOS is {from: None, not_found: True,...} only when the date sits
     on no date-of-service line of the page, else {"refused": why}."""
     if not isinstance(found, dict):
         return None
@@ -414,7 +411,7 @@ def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to:
         because = str(found.get("wrong_because") or "").strip()[:40] or None
         return {"from": None, "to": None, "candidate": None, "agrees": False, "not_found": True,
                 "wrong_because": because, "confidence": round(min(_canon_number("changed_max", 0.95), stated(found)), 4)}
-    # 2026-12-18 (user: "how are we getting dates in 1979? Please tell LLM"): a date before the floor year is no
+    # : a date before the floor year is no
     # DOS -- the answer is refused (the Extracted DOS, already floored, stays).
     from modules.dos.dos_logic import below_floor
     if dos_from and below_floor(dos_from):
@@ -426,7 +423,7 @@ def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to:
         dos_to = dos_from
     if dos_from:
         known = {cases.iso(c.get("dos_from") or c.get("value")) for c in numbered} | {cases.iso(c.get("dos_to")) for c in numbered}
-        # 2026-12-20 (user): a handwritten page's date read off the image need not be in the OCR text.
+        # : a handwritten page's date read off the image need not be in the OCR text.
         if (dos_from not in known and dos_from != own_from and dos_from not in dates_on_page(page_text)
                 and not read_from_image):
             return None
@@ -435,15 +432,15 @@ def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to:
         why = dos_proof_missing(found, dos_from, pick, page_text)
         if why:
             return {"no_proof": why}
-    # 2026-12-09 (user: page 4, a Past Medical History date picked with no key and "agreed" with
-    # proof "No Key Header"): agreeing with an Extracted date that no candidate holds beside a key
+    # : agreeing with an Extracted date that no candidate holds beside a key
+    # needs the same proof as a change -- a date-of-service key on the date's line.
     # needs the same proof as a change -- a date-of-service key on the date's line.
     if dos_from and agrees and _keyless(dos_from, numbered) and not read_from_image:
         why = dos_proof_missing(found, dos_from, None, page_text)
         if why:
             return {"no_proof": f"agreed with a date that has no key: {why}"}
     confidence = combined_confidence(stated(found), module, agrees)
-    # 2026-12-11 (user: "LLM if it finds multiple DOS candidates lowers the confidence even if it picks
+    # : two or more different dates on offer take dos_multiple_candidates_penalty (0.10) off.
     # the answer"): two or more different dates on offer take dos_multiple_candidates_penalty (0.10) off.
     if dos_from and _distinct_dos(numbered) >= 2:
         confidence = round(max(0.0, confidence - _canon_number("dos_multiple_candidates_penalty", 0.10)), 4)
@@ -451,8 +448,8 @@ def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to:
             "confidence": confidence}
 
 
-# 2026-12-09 (user: "LLM is using page header and matching the DOS ... It needs specific proof about
-# the DOS to overturn"): a date with a time right after it ("7/10/25, 2:30 PM") or on a print line
+# : a date with a time right after it ("7/10/25, 2:30 PM") or on a print line
+# is a stamp, not a date of service.
 # is a stamp, not a date of service.
 _STAMP_RE = re.compile(r"\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4},?\s+\d{1,2}:\d{2}|\bprint(ed)?\b", re.IGNORECASE)
 PROOF_BAND_LINES = 2
@@ -483,14 +480,14 @@ def dos_proof_missing(found: dict[str, Any], dos_from: str, pick: Optional[dict[
     at = [i for i, ln in enumerate(lines) if line in ln or (ln and ln in line and len(ln) >= 8)]
     if not at:
         return "the proof line is not on the page"
-    # 2026-12-09 (user): on a page where a new note starts partway down, a line above the start is
+    # : on a page where a new note starts partway down, a line above the start is
     # the ending note's ("Office Visit on 7/17/2024 Note shared with patient"), never this page's DOS.
     from modules.continuity import note_start
 
     start = note_start.find(page_text or "")
     if start is not None and all(i < start.line_no for i in at):
         return "the proof is above the new note that starts on this page (the ending note's date)"
-    # 2026-12-09 (user): the stay's Admit / Discharge header ("Adm: 8/14/2024, D/C: 8/14/2024") is
+    # : the stay's Admit / Discharge header ("Adm: 8/14/2024, D/C: 8/14/2024") is
     # printed on every page of the stay and is the date of service, not a running print stamp.
     if (len(lines) > 2 * PROOF_BAND_LINES + 1 and not _ADMIT_KEY_RE.search(key)
             and all(i < PROOF_BAND_LINES or i >= len(lines) - PROOF_BAND_LINES for i in at)):
@@ -507,7 +504,7 @@ _ADMIT_KEY_RE = re.compile(r"\b(adm(it(ted)?|ission)?|disch(arge[d]?)?|d/c)\b", 
 _NEVER_DOS_RE = re.compile(r"\b(dob|d\.o\.b|birth|born|print(ed)?|fax(ed)?|sent|received by fax|amend(ed|ment)?|"
                            r"addendum|revised|corrected|next|follow[- ]?up|future|appointment|appt|return|recall|"
                            r"(e-?)?sign(ed|ature)?|electronically|"
-                           # 2026-12-09 (user: never force-fit): medication and order dates
+                           # : medication and order dates
                            r"discontinued|refills?|prescribed|dispensed|filled|expir(es|ed|ation)|"
                            r"(start|end|stop|order(ed)?)\s+date)\b", re.IGNORECASE)
 
@@ -519,10 +516,10 @@ def _dos_key_re() -> "re.Pattern[str]":
     return re.compile(r"(?<![a-z])(" + "|".join(re.escape(w) for w in words) + r")(?![a-z])", re.IGNORECASE)
 
 
-# 2026-12-13 (user: 67997047_56076845 page 6, an eye-measurement table's "Date 11/14/2025" the LLM could
-# not overturn; "Date in the footer and all may still be service date ... Date in middle of a table
-# isn't"): a bare "Date" (or "dt" / "dd") inside a table -- a column the page repeats on
+# : a bare "Date" (or "dt" / "dd") inside a table -- a column the page repeats on
 # TABLE_DATE_ROWS+ lines, away from the header and footer (EDGE_SHARE of the lines at the top and at
+# the bottom) -- is no date-of-service proof, so it never keeps the LLM from removing that date. A bare
+# "Date" in a header or footer, or on its own, still is.
 # the bottom) -- is no date-of-service proof, so it never keeps the LLM from removing that date. A bare
 # "Date" in a header or footer, or on its own, still is.
 GENERIC_DOS_KEYS = frozenset({"date", "dt", "dd"})
@@ -580,7 +577,7 @@ _E_SIGN = re.compile(r"\b(?:digitally|electronically|e-)\s*signed\b", re.IGNOREC
 
 
 def e_signature_closes(page_text: str) -> bool:
-    """2026-12-10 (user, a note's last page "Digitally Signed by ... MD" made Additional): the page has a
+    """The page has a
     "Digitally / Electronically signed" line and no new note starts below it (note_start)."""
     from modules.continuity import note_start
 
@@ -604,15 +601,15 @@ def provider_answer(found: Optional[dict[str, Any]], page_text: str, signed: boo
     mark = mark if mark in ("text", "image") else None
     llm_signed = found["signed"] and position != "middle"
     if signed and not llm_signed and e_signature_closes(page_text):
-        # 2026-12-10 (user): an e-signature line no new note follows is the page's signature -- the
+        # : an e-signature line no new note follows is the page's signature -- the
         # LLM's "not signed" / "middle" does not remove it (Extracted kept, its own confidence).
         return {"signed": True, "name": name, "credentials": None, "position": "end", "mark": None,
                 "agrees": True, "confidence": module if module is not None else stated(found),
                 "kept": "e-signature line with no new note below it"}
     if llm_signed and not signed and not signed_on_page(page_text, found.get("provider_name")):
-        # 2026-12-09 (user: "Taking from previous page ... I am only interested in the current page"):
+        # :
         # a signature the CURRENT page's own text does not show is not the page's -- unless it is a
-        # scanned / handwritten mark at the page's end (2026-12-09, user: "a signature mark with no
+        # scanned / handwritten mark at the page's end, backed by the detector's ink there or a sure answer.
         # 'signed by' wording counts"), backed by the detector's ink there or a sure answer.
         image_mark = (mark == "image" and position == "end"
                       and (ink_at_end or stated(found) >= IMAGE_MARK_MIN_CONFIDENCE))
@@ -621,7 +618,7 @@ def provider_answer(found: Optional[dict[str, Any]], page_text: str, signed: boo
     llm_name = (str(found.get("provider_name") or "").strip() or None) if llm_signed else None
     if llm_name and not cases.name_on_page(llm_name, page_text):
         llm_name = None
-    # 2026-12-09 (user: "YAG Capsulotomy" / "OD." answered as the signer): a typed signature names a
+    # : a typed signature names a
     # person -- one whose only "signer" is a procedure, test or facility label is no signature.
     from modules.names import is_not_person
 

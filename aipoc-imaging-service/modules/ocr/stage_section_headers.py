@@ -4,11 +4,11 @@ Reads ``ocr/<chart>_final1.json`` and ``*_final2.json``, derives header
 candidates from stored structure (``section_header_candidates``, Azure
 ``pagesMeta`` lines, or Docling ``document``), filters against
 ``section_header_canon.json``, and writes ``section_headers`` back — no OCR.
-Then (2026-12-19) the chart's and each page's language: ``tag_language``.
+Then the chart's and each page's language: ``tag_language``.
 
 Re-run after editing the canon list or matcher:
 
-    curl -X POST .../api/charts/run -d '{"chart_id": N, "only": ["section_headers"]}'
+    curl -X POST.../api/charts/run -d '{"chart_id": N, "only": ["section_headers"]}'
     python cli.py run --chart-id N --only section_headers
 """
 from __future__ import annotations
@@ -41,7 +41,7 @@ LANGUAGE_ENGINES = ("azuredocintel", "docling", "tesseract")
 
 
 def tag_language(chart_id: int) -> dict[str, Any]:
-    """2026-12-19 (user: "can spanish check be run during the pipeline and updates?"): once every OCR engine has
+    """: once every OCR engine has
     read the chart, write chart_list.language and page_list.language (modules/ocr/language.py, the rule
     utilities/spanish_check.py uses). Never fails the stage: a problem is logged and returned."""
     from common.db import list_pages, set_languages
@@ -170,7 +170,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         f1_by_name = _pages_by_name(final1_doc)
         f2_by_name = _pages_by_name(final2_doc)
 
-        # 2026-11-14 (user): Docling runs on every page, so pass-1 blank / junk / duplicate pages
+        # : Docling runs on every page, so pass-1 blank / junk / duplicate pages
         # get their section headers too (were skipped as "blank_junk_pass1").
         todo_pages = [p for p in ctx.pages if p["id"] in ctx.todo]
         with connect() as conn:
@@ -185,7 +185,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             for page in todo_pages:
                 name = page["page_name"]
                 try:
-                    # 2026-12-06 (user; Overview stage 5): headers on BOTH engines' text, each
+                    # : headers on BOTH engines' text, each
                     # stored with its own engine (no mirroring of Azure's onto Docling). Readers
                     # pick: one page -> Doc Intel, else Docling; between two pages -> the same
                     # engine on both (modules/ocr/same_engine.py).

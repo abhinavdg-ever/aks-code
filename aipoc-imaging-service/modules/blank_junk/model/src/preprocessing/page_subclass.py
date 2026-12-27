@@ -648,7 +648,7 @@ def metadata_page_reason(text: str) -> str | None:
     return "document_metadata"
 
 
-# A contents / index title line (2026-11-06, Advantmed): "CONTENTS", "Table of Contents",
+# A contents / index title line: "CONTENTS", "Table of Contents",
 # "Record Index". Not "Body Mass Index 24.1" (a value on the line).
 CONTENTS_TITLE_RE = re.compile(
     r"^\W*(?:table\s+of\s+)?contents\W*$|^\W*(?:[A-Za-z]+\s+){0,2}index\W*$", re.I | re.M
@@ -659,7 +659,7 @@ def contents_page_reason(text: str) -> str | None:
     """A table of contents or index: 3+ lines that are only a label with a date or a page
     range; everything else is header, short labels, or headings. No sentences, no values.
 
-    2026-11-06 (Advantmed): dates alone do not make an index -- a problem list, medication
+    Dates alone do not make an index -- a problem list, medication
     list or immunization list is "name + date" on every line too. It needs 3+ page-range
     entries, or a Contents / Index title with 3+ entries of either kind."""
     from src.preprocessing.protocol import CLINICAL_VALUE_RE

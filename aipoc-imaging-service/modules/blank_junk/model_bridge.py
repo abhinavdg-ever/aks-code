@@ -11,8 +11,7 @@ reports ``engine: keywords`` so a degraded run is visible.
 
 Wired like b_jnk v3 ``scripts/infer.py``: a Docling page goes in through
 ``extract_docling_page``, plain OCR text through ``clean_ocr_text``, and the page is
-judged by v3's ``PageClassifierService`` (2026-11-03, user: the teammate's routing,
-retention, keep veto, thresholds and word rules), configured from the vendored
+judged by v3's ``PageClassifierService``, configured from the vendored
 ``model/configs/default.json``. The vendored ``src.*`` modules go on ``sys.path`` only
 while loading.
 """
@@ -159,7 +158,7 @@ def _load_model() -> Any:
         return _model
 
 
-# 2026-11-04 (user): a lab results table ("Oxygen Saturation 99 % 90- 100% <date>") is not an
+# : a lab results table ("Oxygen Saturation 99 % 90- 100% <date>") is not an
 # index: v3's admin rule (contents_page) reads "label + range" / "label + date" rows as index
 # entries. Any admin-rule junk on a page with lab results is overruled to KEEP.
 import re as _re
@@ -177,11 +176,11 @@ def lab_result_signs(text: str) -> bool:
     return bool(_LAB_RESULT.search(text or ""))
 
 
-# 2026-11-06 (user): a problem / medication / immunization list ("Anemia  Active  11/06/2025")
+# : a problem / medication / immunization list ("Anemia Active 11/06/2025")
 # is not an index or an empty header either. When the admin rule says contents_page or header_only
-# (a short list's "name  date" rows read as header lines), any of these keeps the page:
+# (a short list's "name date" rows read as header lines), any of these keeps the page:
 # a status column (Active / Inactive / Resolved / Completed / Chronic / Historical / Discontinued)
-# on 3+ lines, an ICD-10 code, a medication dose, or a list heading (Problem List, Diagnoses ...).
+# on 3+ lines, an ICD-10 code, a medication dose, or a list heading (Problem List, Diagnoses...).
 _STATUS_LINE = _re.compile(
     r"(?<![A-Za-z])(?:active|inactive|resolved|completed|chronic|historical|discontinued)(?![A-Za-z])",
     _re.IGNORECASE,
@@ -215,13 +214,13 @@ def model_scores(text: str, *, docling: Any = None) -> dict[str, Any]:
     """DistilBERT's raw probabilities for one page, for the voters in method.py.
 
     ``{"bert": {"p_keep", "p_junk", "p_blank", "top_junk_label", "service"} | None}``. p_junk is
-    the JUNK_* labels only, BLANK apart in p_blank (2026-11-04, user); ``service`` is v3's
+    the JUNK_* labels only, BLANK apart in p_blank; ``service`` is v3's
     ``PageClassifierService`` verdict as infer.py writes it: flag, subclass, confidence,
     review_required, decision_reason, and p_keep / p_blank / p_junk with JUNK alone.
     A page the service routes before the model (empty or unreadable OCR) has no
     probabilities. A model that is not loaded, or that raises, is None: its voter
     abstains and the verdict records it as unavailable.
-    """
+"""
     from method import blank_probability, bucket
 
     out: dict[str, Any] = {"bert": None}
@@ -232,8 +231,8 @@ def model_scores(text: str, *, docling: Any = None) -> dict[str, Any]:
         model_text, meta = _model_input(text, docling)
         if not model_text.strip():
             return out
-        # One call at a time: the shared tokenizer is not safe across threads (two
-        # charts' blank / junk passes at once; 2026-11-01).
+        # One call at a time: the shared tokenizer is not safe across threads.
+        # charts' blank / junk passes at once).
         with _infer_lock:
             result = _service.predict_one("page", model_text, content_meta=meta) if _service is not None else None
             if result is not None and result.p_keep is not None:

@@ -104,7 +104,7 @@ def get_model():
         return _MODEL
     with _LOAD_LOCK:
         if _MODEL is None:
-            # 2026-12-26: one copy with member verification (same checkpoint folder), modules/gliner_shared.py.
+            # : one copy with member verification (same checkpoint folder), modules/gliner_shared.py.
             from modules import gliner_shared
 
             _MODEL = gliner_shared.get(config.Ner_Model_Path, _load_model)
@@ -153,7 +153,7 @@ from modules import gliner_shared  # noqa: E402 - the shared lock (and model), n
 @lru_cache(maxsize=2048)
 def _predict_cached(snippet: str, labels: tuple[str, ...], threshold: float) -> tuple[tuple, ...]:
     model = get_model()
-    # One call at a time: GLiNER's tokenizer is not safe across threads (2026-11-01).
+    # One call at a time: GLiNER's tokenizer is not safe across threads.
     with gliner_shared.LOCK:
         hits = model.predict_entities(snippet, list(labels), threshold=threshold) or []
     return tuple(

@@ -1,4 +1,4 @@
-"""One resolver (2026-12-19, user; Desktop/f.md "One resolver"): answers from every scenario meet per field.
+"""One resolver: answers from every scenario meet per field.
 
 1. No answer: the layer's own value (Final's).
 2. One answer: its scenario's merge (the caller's ``merge``).
@@ -6,7 +6,7 @@
    review, never averaged.
 4. A failed call (timeout, bad JSON) is kept apart: it never counts as the LLM agreeing, and the value stays.
 
-Value layers (2026-12-19, user's flow): rotation, readability, blank / junk, member, DOS and signature answers go
+Value layers: rotation, readability, blank / junk, member, DOS and signature answers go
 to Final (LLM) only; page type's answer goes to Final too (continuity reads it); every field no LLM asked keeps
 Extracted = Final = Final (LLM).
 """

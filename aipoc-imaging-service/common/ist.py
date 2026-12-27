@@ -1,7 +1,6 @@
-"""India Standard Time for everything a person reads in the logs (2026-12-07, user: "all logs -
-please ensure in IST").
+"""India Standard Time for everything a person reads in the logs.
 
-The containers run in UTC, so ``time.localtime`` / ``date.today()`` are UTC there. Log lines, the
+The containers run in UTC, so ``time.localtime`` / ``date.today`` are UTC there. Log lines, the
 daily log file's rotation and names, the memory profile and run trigger ids use these helpers
 instead, so they read IST on any host. Database timestamps stay TIMESTAMPTZ (absolute).
 """

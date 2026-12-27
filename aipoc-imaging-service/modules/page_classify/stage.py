@@ -18,9 +18,9 @@ documents and are applied by ``imaging_final`` as the **Final** answer.
 
 Blank / junk / duplicate pages are ``non_codeable`` and keep their junk label
 as the sub-type; a label that is a taxonomy sub-type (Invoice) also gives its
-page type. A Junk / Invoice page that blank / junk kept (Main, INVOICE rule, 2026-11-05)
+page type. A Junk / Invoice page that blank / junk kept
 is Invoice / Invoice Page, non_codeable. A duplicate takes its original's page type and sub-type instead
-(2026-10-22, user): it is the same page. It stays ``non_codeable`` -- one copy is
+: it is the same page. It stays ``non_codeable`` -- one copy is
 coded -- and ``imaging_final`` copies the original's Final values as before.
 
 Runs before ``continuity``, which reads its page type and confidence to see
@@ -110,7 +110,7 @@ CODEABLE_COLS = [
     "axes_codeability_rule",
     "axes_title_l1",
     "axes_route",
-    # 2026-11-22: the family priority rule that restricted the page type (Brief 4), at the end.
+    # : the family priority rule that restricted the page type (Brief 4), at the end.
     "priority_rule",
 ]
 
@@ -202,7 +202,7 @@ def _summary_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
 
 
 def write_staged(chart_name: str, pages: dict[str, dict[str, Any]]) -> Optional[Path]:
-    """``staging/page_classification.json``: a plain-English 'summary' (2026-11-29, user), then
+    """``staging/page_classification.json``: a plain-English 'summary', then
     ``pages`` keyed by page name, written atomically like blank_junk.json."""
     from datetime import datetime, timezone
 
@@ -326,7 +326,7 @@ def _invoice_row(confidence: Any) -> dict[str, Any]:
 
 
 def _signature_log_row(confidence: Any) -> dict[str, Any]:
-    """A filled Signature Log blank / junk kept (SIGLOG, 2026-11-28, user): Signature Page /
+    """A filled Signature Log blank / junk kept: Signature Page /
     Signature Log, non_codeable."""
     return {
         "page_type": SIGNATURE_LOG_PAGE_TYPE,
@@ -342,7 +342,7 @@ def _signature_log_row(confidence: Any) -> dict[str, Any]:
 
 def _page_row(page_axes: Optional[page_result.PageResult], reasons: tuple[str, ...] = ()) -> dict[str, Any]:
     """The page's row: names, category and decided_by from its axes. The confidence
-    (2026-11-14, user; CONFIDENCE_LOGIC.md section 12) is the page type's own (the leaf
+ is the page type's own (the leaf
     model's probability, backup or flipped: leaf.chosen_confidence), with no handwritten /
     thin-text multipliers; below the review band the page needs review. The older value
     (the leaf's strength x the page's doubts, ``reasons``) is kept as
@@ -409,7 +409,7 @@ def llm_flags_of(row: dict[str, Any], page_axes: Optional[page_result.PageResult
 
 
 def invoice_flag(row: dict[str, Any], worded: bool) -> list[dict[str, Any]]:
-    """T3 (2026-12-21, user): a page typed Invoice (blank / junk's invoice step) or with invoice wording goes to the
+    """T3: a page typed Invoice (blank / junk's invoice step) or with invoice wording goes to the
     page type LLM, which keeps Invoice only for a bill."""
     from common.llm_flags import flag
 
@@ -476,7 +476,7 @@ def is_pn_signature(page_axes: Any) -> bool:
 
 
 def unjunk_pn_signature_pages(chart_id: int, chart_name: str) -> int:
-    """2026-12-16 (user: "Progress Note Signature Page if Junked should get unjunked"; "yes matters"): run at the end
+    """: run at the end
     of the blank / junk stage, before member verification -- a junk page the page model reads as Progress Note /
     Signature is Main again (not a card, placeholder, vendor, retrieval or fax cover page). Returns the pages made
     Main. Never raises."""
@@ -499,7 +499,7 @@ def unjunk_pn_signature_pages(chart_id: int, chart_name: str) -> int:
         for pid, row in junk.items():
             f2, f1, pr = final2.get(pid), final1.get(pid), prelim.get(pid)
             text = best_page_text(final2=f2, final1=f1, prelim=pr, quality_row=quality.get(pid))
-            # 2026-12-17 (user: "some contradiction here"; 56203266_49089246 p15, 4 words, no signature): the page
+            # : the page
             # must carry a provider's signature (kv_extract's, an e-signature line or "Signature: <name>") as well.
             if (text.strip() and signed_page(text, stats.get(pid))
                     and is_pn_signature(leaf.predict(text, tuple(_headings(f2, f1))))):
@@ -538,10 +538,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # original can come later in the chart.
         built: dict[int, tuple[dict[str, Any], Any, str]] = {}
         encounter_texts: dict[int, str] = {}
-        # 2026-12-21 (user: "it is marking No. But page type is still invoice. Can it not rule out from future?"): the
+        # : the
         # blank / junk stage's invoice LLM check (bj_invoice) ran before this stage; a page it says is not an invoice
         # is classified as any page, so Extracted, Final and Final (LLM) all drop the Invoice type.
-        invoice_worded: set[int] = set()  # 2026-12-21 (user: "No double check"): only a page typed Invoice is T3
+        invoice_worded: set[int] = set()  # : only a page typed Invoice is T3
         for page in ctx.pages:
             page_id = page["id"]
             bj = bj_rows.get(page_id) or {}
@@ -553,7 +553,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 counts["blank_junk"] += 1
                 source = ""
             elif is_invoice_page(bj.get("reason")):
-                # 2026-11-05 (user): a page blank / junk kept as an invoice is Invoice /
+                # : a page blank / junk kept as an invoice is Invoice /
                 # Invoice Page, not classified again.
                 row = _invoice_row(bj.get("confidence"))
                 counts["invoice"] += 1
@@ -565,8 +565,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             else:
                 text = best_page_text(final2=f2, final1=f1, prelim=pr, quality_row=quality.get(page_id))
                 headings = tuple(_headings(f2, f1))
-                # One leaf from the page-leaf model and the keyword canon (leaf.py; the
-                # page-axes cascade was removed 2026-11-22, user).
+                # One leaf from the page-leaf model and the keyword canon.
+                # page-axes cascade was removed).
                 page_axes = leaf.predict(text, headings)
                 encounter_texts[page_id] = text
                 row = _page_row(page_axes, conf.page_reasons(
@@ -581,7 +581,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 source = _ocr_source_label(final2=f2, final1=f1, prelim=pr)
             built[page_id] = (row, page_axes, source)
 
-        # 2026-12-06 (user; Overview stage 8): the encounter model per page, stored with the page's
+        # : the encounter model per page, stored with the page's
         # axes; continuity decides each document's encounter type from these answers.
         counts["encounter_model"] = _encounter_answers(built, encounter_texts)
 
@@ -626,7 +626,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     }
                 )
 
-        # 2026-12-08 (user): the LLM stage's page-type flags (modules/llm_assist): T1 a page type under
+        # : the LLM stage's page-type flags (modules/llm_assist): T1 a page type under
         # T1.confidence_below (0.60); T2 nothing named a type (Others).
         _record_llm_flags(ctx.chart_name, ctx.pages, built, invoice_worded)
         path = write_csv(imaging_csv(ctx.chart_name, "codeable"), CODEABLE_COLS, csv_rows)

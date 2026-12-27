@@ -124,12 +124,12 @@ class PageInput:
     duplicate_of: Any = None
     # A Visual page (page-tag document_type visual, few words; blank_junk.method.is_visual).
     visual: bool = False
-    # 2026-11-29 (user): a junk page continuity made Main because it carries the page before it on
+    # : a junk page continuity made Main because it carries the page before it on
     # (same date of service and visit number / header line): it always joins that page.
     joins_previous: bool = False
-    # Why it joins, when not the carried-on rule (2026-12-05: a short page continuity rejoined).
+    # Why it joins, when not the carried-on rule.
     joins_why: str = ""
-    # 2026-12-06 (user; Overview stage 5, the same-engine rule): the page as each OCR engine read
+    # : the page as each OCR engine read
     # it, {engine: (text, lines, section_headers)}, and the engine text / lines / headers above
     # came from. Two pages are compared on the first engine both read (pair_view).
     by_engine: dict[str, tuple[str, list[Line], list[dict[str, Any]]]] = field(default_factory=dict)
@@ -202,29 +202,29 @@ class Rules:
     final_rules: dict[str, bool]
     progress_note_families: tuple[str, ...]
     review_long_run: int
-    # A heading that opens a visit ("Chief Complaint") in the page's top band (2026-10-23).
+    # A heading that opens a visit ("Chief Complaint") in the page's top band.
     visit_headings: tuple[re.Pattern[str], ...]
     visit_heading_top: float
-    # A page of these types never shares a document with a page of other types (2026-10-23).
+    # A page of these types never shares a document with a page of other types.
     demographics_types: frozenset[str]
     visit_heading_breaks: bool
     visual_joins: bool
-    # 2026-11-01 (user): a signed page ends its document (whatever a sticky header, the
+    # : a signed page ends its document (whatever a sticky header, the
     # date or the printed page numbers say); pages of these families stand apart from
     # pages of any other family (a summary pulls unrelated things together).
     signature_breaks: bool = True
-    # 2026-11-01 (user): "<Section> (continued)" at the top of a page whose section the
+    # : "<Section> (continued)" at the top of a page whose section the
     # page before names joins the two, over any break but a signed page.
     section_continued: bool = True
     section_continued_top: float = 0.25
     standalone_families: frozenset[str] = frozenset()
-    # 2026-11-06 (user): a Consent and Authorization page (its family, or a consent section
+    # : a Consent and Authorization page (its family, or a consent section
     # header) never shares a document with a Progress Note page -- over a "(continued)" banner.
     consent_families: frozenset[str] = frozenset()
     consent_headers: frozenset[str] = frozenset()
     consent_apart_from: frozenset[str] = frozenset()
     # Documents split into Note / Additional by their note-end page (pn_sections): Progress Note,
-    # and Operative Note since 2026-12-07 (user).
+    # and Operative Note.
     note_section_families: tuple[str, ...] = ("Progress Note", "Operative Note")
 
     def pts(self, name: str) -> float:
@@ -600,7 +600,7 @@ def score_gap(
         P["same_visit_number"] = pts("same_visit_number")
     min_chars = rules.semantic.furniture_min_chars
     ids_a, ids_b = running_header.header_ids(head(a, rules)), running_header.header_ids(head(b, rules))
-    other_visit = bool(ids_a and ids_b and not ids_a & ids_b)  # 2026-11-24: same template, another visit
+    other_visit = bool(ids_a and ids_b and not ids_a & ids_b)  # : same template, another visit
     if repeated_line(head(a, rules), head(b, rules), min_chars) and not other_visit:
         P["same_header_line"] = pts("same_header_line")
     if repeated_line(foot(a, rules), foot(b, rules), min_chars) and not other_visit:
@@ -620,7 +620,7 @@ def score_gap(
             if a_rest and cut_mid_sentence(a_rest[-1]):
                 E["cut_mid_sentence"] = pts("cut_mid_sentence")
             # On the line as read: every lower-cased line would start lower case
-            # (2026-10-28, the signal fired on nearly every gap).
+            # .
             if b_rest_lines and starts_mid_thought(b_rest_lines[0].raw):
                 O["starts_mid_thought"] = pts("starts_mid_thought")
         if word >= 0.05:
@@ -637,24 +637,24 @@ def score_gap(
         P["blank_between"] = pts("blank_between")
 
     _decide(gap, rules, proxy_fill)
-    # Demographics never shares a document with another kind of page (2026-10-23, user):
+    # Demographics never shares a document with another kind of page:
     # a break whatever the score, which no later pass merges back.
     if a.kind == "main" and b.kind == "main" and is_demographics(a, rules) != is_demographics(b, rules):
         gap.is_break, gap.decided_by, gap.level = True, "decisive", "high"
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["demographics_boundary"] = "Demographics page beside another kind of page"
         gap.flags.append("Demographics boundary: always a break")
-    # A signed page ends its document (2026-11-01, user): the note is finished; what comes
+    # A signed page ends its document: the note is finished; what comes
     # after (lab results, orders, attachments printed with the visit) is its own, whatever
     # the sticky visit header, the date or the printed page numbers say. A signature on a
-    # document's first page does not count (2026-11-01, user): many notes print the signer
+    # document's first page does not count: many notes print the signer
     # in the header of page 1, and the note runs on.
     if rules.signature_breaks and a.kind == "main" and b.kind == "main" and a.signed and not a_opens:
         gap.is_break, gap.decided_by, gap.level = True, "decisive", "high"
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["signature_break"] = "the earlier page is signed: its document ends there"
         gap.flags.append("signed page: always a break after it")
-    # A summary page stands apart from pages of another family (2026-11-01, user).
+    # A summary page stands apart from pages of another family.
     fa, fb = (a.page_type or "").casefold(), (b.page_type or "").casefold()
     if (
         a.kind == "main" and b.kind == "main" and fa != fb
@@ -664,8 +664,8 @@ def score_gap(
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["standalone_family"] = f"{a.page_type or '-'} / {b.page_type or '-'}: a summary stands apart"
         gap.flags.append("summary page beside another kind of page: always a break")
-    # A visit heading at the top (Reason for Appointment, HPI, ...) opens a new Progress
-    # Note (2026-10-23, user) -- unless the printed page N of M says it runs on.
+    # A visit heading at the top (Reason for Appointment, HPI,...) opens a new Progress
+    # Note -- unless the printed page N of M says it runs on.
     if (
         rules.visit_heading_breaks and heading and a.kind == "main" and b.kind == "main"
         and "pagination_follows" not in P
@@ -673,14 +673,14 @@ def score_gap(
         gap.is_break, gap.decided_by, gap.level = True, "decisive", "high"
         gap.confidence = _ruled_confidence(gap, rules)
         gap.flags.append(f"visit heading '{heading}': always a break")
-    # A Visual page that is not junk belongs to the page before it (2026-10-23, user).
+    # A Visual page that is not junk belongs to the page before it.
     if rules.visual_joins and b.visual and b.kind == "main" and a.kind == "main":
         gap.is_break, gap.decided_by, gap.level = False, "decisive", "high"
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["visual_join"] = "Visual page joins the page before it"
         gap.flags.append("Visual page: always joins the previous page")
     # "<Section> (continued)" at the top of b, and a names that section (its heading, or
-    # its own "(continued)" line): the print runs on (2026-11-01, user). Over a visit
+    # its own "(continued)" line): the print runs on. Over a visit
     # heading, a date change, a Demographics or summary boundary -- never over a signed
     # page, which ends its document.
     carried = continued_section(a, b, rules) if a.kind == "main" and b.kind == "main" else None
@@ -689,7 +689,7 @@ def score_gap(
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["section_continued"] = f"'{carried} (continued)' at the top; the page before has it"
         gap.flags.append("section continued: always joins the previous page")
-    # A consent page and a Progress Note page are never one document (2026-11-06, user):
+    # A consent page and a Progress Note page are never one document:
     # last, so a sticky "(continued)" visit banner cannot join them.
     if a.kind == "main" and b.kind == "main":
         a_consent, b_consent = is_consent(a, rules), is_consent(b, rules)
@@ -702,7 +702,7 @@ def score_gap(
     return gap
 
 
-# 2026-11-29 (user): Progress Note pages with the same DOS join (_join_rules).
+# : Progress Note pages with the same DOS join (_join_rules).
 UNTITLED_SAME_DOS_JOINS = True
 
 
@@ -901,7 +901,7 @@ def _corpus(pages: Sequence[PageInput], scored: list[int], rules: Rules) -> Corp
 
 def text_continuity(pages: Sequence[PageInput], pairs: Sequence[tuple[int, int]],
                     rules: Optional[Rules] = None) -> dict[tuple[int, int], dict[str, Any]]:
-    """2026-11-28 (user): how the first page's closing paragraph runs into the second page's
+    """: how the first page's closing paragraph runs into the second page's
     opening paragraph, for ANY two pages (junked short pages too, which the gaps skip). The same
     measure as the wording signal, on every line (not the body band -- a short page's text sits in
     the header / footer bands): lines on both pages (running header / footer) removed, the
@@ -1068,7 +1068,7 @@ def _final_pass(pages: Sequence[PageInput], segments: list[_Segment], gaps: dict
             merge(i, "progress_note_runs_on")
 
     # A page that is only a signature (its L2 is Signature) is never a document of its
-    # own (2026-11-01, user): it joins the document before it when that one shares its
+    # own: it joins the document before it when that one shares its
     # date (or it has none), else the one after it with its date -- over a visit heading
     # on the next page, never across a junk group or a different date.
     if on.get("signature_page_joins", True):
@@ -1100,7 +1100,7 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
            model: Optional[dict[tuple[Any, Any], dict[str, Any]]] = None) -> list[dict[str, Any]]:
     """One row per page, in the order given (which must be page order).
 
-    ``model`` (the hybrid, 2026-11-22; the only mode since 2026-12-05): (page_id before, page_id after) -> the continuity
+    ``model``: (page_id before, page_id after) -> the continuity
     clue model's decision for a meeting point of two content pages (``ml/model.py``). It replaces
     the rules' decision there (decided_by decisive / visual_continues / model, score 2 ln(p / (1 - p)),
     the top clues as evidence), and the rules' final pass is skipped: the whole-chart pass already
@@ -1160,14 +1160,14 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
 PAGE_N_OF_N = re.compile(r"\bpage\s*(\d{1,3})\s*(?:of|/)\s*(\d{1,3})\b", re.IGNORECASE)
 
 
-# 2026-11-29: the first word of a page carrying the previous one on is at least this long. On the
+# : the first word of a page carrying the previous one on is at least this long. On the
 # 2,007 reviewed meeting points the rule fired 49 times with 3+ letters (10 real breaks: short OCR
 # fragments), 16 times with 7+ (none a break).
 MID_SENTENCE_MIN_LETTERS = 7
 
 
 def mid_sentence_carry(a: PageInput, b: PageInput, rules: Rules) -> Optional[str]:
-    """2026-11-29 (user): b carries a's text on -- b's first line of its own (the running header /
+    """: b carries a's text on -- b's first line of its own (the running header /
     footer lines both share left out) starts with a lower-case word of MID_SENTENCE_MIN_LETTERS+
     letters ("healthy."), a's last line of its own
     ends with no sentence end ("Diet", a heading cut from its content), and the two share a running
@@ -1195,7 +1195,7 @@ def mid_sentence_carry(a: PageInput, b: PageInput, rules: Rules) -> Optional[str
 
 
 def ends_printed_run(page: PageInput) -> bool:
-    """2026-11-29 (user): the page is the last of a printed run -- its printed "page N of N" (or
+    """: the page is the last of a printed run -- its printed "page N of N" (or
     any "Page N of N" in its text, e.g. "Page 3 of 3" beside a bundle's "Page 7 of 20"): its
     document ends there."""
     if page.printed and page.printed[0] == page.printed[1]:
@@ -1212,7 +1212,7 @@ SUPERBILL_TITLE = re.compile(r"\bsuper\s*bill\b", re.IGNORECASE)
 
 
 def is_superbill(page: PageInput) -> bool:
-    """The page is a superbill (2026-12-13, user): typed Administrative > Superbill, or "Superbill" in
+    """The page is a superbill: typed Administrative > Superbill, or "Superbill" in
     its first lines (a superbill the classifier read as the note it bills)."""
     if any("superbill" in (name or "").casefold() for name in (*page.names, page.page_type, page.page_subtype)):
         return True
@@ -1220,22 +1220,21 @@ def is_superbill(page: PageInput) -> bool:
 
 
 def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: bool) -> None:
-    """2026-11-29 (user): b carries a's document on -- over the rules' score and the clue model
+    """: b carries a's document on -- over the rules' score and the clue model
     alike (as the running header's rules; the running header may still break it after):
       * b is a junk page continuity made Main because it carries a on (``joins_previous``:
         stage._unjunk_inside_notes, same DOS and visit number / header line);
-      * a and b are Progress Note pages with the same date of service (2026-11-29, user: same date,
-        same type -> one note), b with no visit heading, a not ending a printed run ("Page 3 of
+      * a and b are Progress Note pages with the same date of service, b with no visit heading, a not ending a printed run ("Page 3 of
         3"). Progress Notes only: on the 2,007 reviewed meeting points it fixed 1 model error and
         broke none; across all families (consents, labs, letters of one day) it broke 5 the model
         had right.
       * b starts mid-sentence after a's cut-off last line, with the same running header / footer
-        (``mid_sentence_carry``, 2026-11-29, user).
+.
     Never after a signed page (it ends its document), across a Demographics / summary / consent
     boundary, onto a visit heading or a printed "page 1 of N"."""
     if a.kind != "main" or b.kind != "main" or not gap.is_break:
         return
-    # 2026-12-13 (user: "why is superbill separate encounter?"; 52759284_47616517 page 4): a superbill
+    # : a superbill
     # bills the visit before it -- it joins that page, even after the note's signature, when its date
     # of service is the same (or it shows none).
     if is_superbill(b) and not is_superbill(a) and (not b.dos_from or (a.dos_from and a.dos == b.dos)):
@@ -1273,7 +1272,7 @@ def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: boo
 
 
 def _running_header_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: bool) -> None:
-    """The running header / footer's hard rules (2026-11-24, user; running_header.py): the
+    """The running header / footer's hard rules: the
     encounter id or date in the header changes -> a break; a bare footer page number restarts at
     1 -> a break, follows -> joined. Over the rules' score and the clue model alike."""
     if a.kind != "main" or b.kind != "main":
@@ -1297,8 +1296,7 @@ NOT_WITH_DISCHARGE = ("progress note", "procedure note")
 
 
 def _apart_families_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules) -> None:
-    """2026-12-17 (user: "Discharge Summary can't be continued with Progress Note or Procedure Note. they should
-    split into different notes"): a Discharge Summary page next to a Progress Note or Procedure Note page (either
+    """: a Discharge Summary page next to a Progress Note or Procedure Note page (either
     order) starts a new document. Over the rules, the clue model and the LLM's answer alike. On the 2,007 reviewed
     meeting points it fires on 7, all real breaks: it fixes 1 the model joined and breaks none."""
     if a.kind != "main" or b.kind != "main" or gap.is_break:
@@ -1322,7 +1320,7 @@ def is_invoice(page: PageInput) -> bool:
 
 
 def _invoice_apart_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules) -> None:
-    """2026-12-23 (user: "Invoice should come separate in the encounter"): an Invoice page never shares a document
+    """: an Invoice page never shares a document
     with a page that is not an Invoice (either order); Invoice pages in a row still join. Over the rules and the
     clue model alike."""
     if a.kind != "main" or b.kind != "main" or gap.is_break or is_invoice(a) == is_invoice(b):
@@ -1335,9 +1333,9 @@ def _invoice_apart_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules) -> N
 
 
 def _note_start_rule(gap: Gap, a: PageInput, b: PageInput) -> None:
-    """2026-12-09 (user: "Its a new encounter"): a page on which a new note starts partway down
+    """: a page on which a new note starts partway down
     (the ending note's signed-by line / Visit Diagnoses, then the next note's banner and "Encounter
-    Date: ...", modules/continuity/note_start.py) starts a new document. Over the rules and the clue
+    Date:...", modules/continuity/note_start.py) starts a new document. Over the rules and the clue
     model alike."""
     if a.kind != "main" or b.kind != "main":
         return
@@ -1391,7 +1389,7 @@ def _rows(
             continue
         prev = next((j for j in reversed(scored) if j < i), None)
         nxt = next((j for j in scored if j > i), None)
-        # 2026-12-23 (user: "Invoice still getting grouped with junk"): a single junk page never joins an Invoice
+        # : a single junk page never joins an Invoice
         # page's document -- it stands on its own (an Invoice is its own encounter).
         if prev is not None and nxt is not None:
             joined = seg_of[prev] == seg_of[nxt]
@@ -1492,7 +1490,7 @@ def _rows(
             "dos_from": page.dos_from,
             "dos_to": page.dos_to,
             "section_headers": page.section_headers,
-            # 2026-12-09 (user): a new note starts partway down this page (_note_start_rule) -- it
+            # : a new note starts partway down this page (_note_start_rule) -- it
             # starts this document and also ends the previous one (the encounters overlap on it).
             "is_shared_start": bool(before is not None and before.is_break and "note_start" in before.evidence
                                     and tag in ("new", "standalone")),
@@ -1563,7 +1561,7 @@ def _finish(
             if carried and pages[i].kind == "main":
                 row["final_page_type"] = carried["page_type"]
                 if carried.get("dos_default"):
-                    # 2026-12-01 (user): a non-visit document -- each page its own date, or none.
+                    # : a non-visit document -- each page its own date, or none.
                     row["final_dos_from"] = pages[i].dos_from or None
                     row["final_dos_to"] = pages[i].dos_to or pages[i].dos_from or None
                 else:
@@ -1581,10 +1579,9 @@ def document_finals(members: Sequence[dict[str, Any]]) -> dict[str, Any]:
     and ``encounter_type``. Every page takes the first page's page type, category and
     encounter type, and the DOS of the first page that has one (the first page's when it
     is dated; a later page's when the document opens undated). A stand-alone
-    non-visit document — every page a ``default_final_dos`` type — shares no DOS (``dos_default``:
-    each page keeps its own date or none, 2026-12-01, user; was 2222-02-22); such a page inside a
+    non-visit document — every page a ``default_final_dos`` type — shares no DOS; such a page inside a
     visit's document takes the visit's DOS.
-    """
+"""
     opener = members[0]
     finals = {
         "page_type": opener.get("page_type") or None,
@@ -1592,7 +1589,7 @@ def document_finals(members: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "encounter_type": opener.get("encounter_type") or None,
         "dos_default": False,
     }
-    # 2026-12-01 (user): no 2222-02-22 any more -- a stand-alone non-visit document shares no DOS;
+    # : no 2222-02-22 any more -- a stand-alone non-visit document shares no DOS;
     # each of its pages keeps its own Extracted date, or none (imaging_final reads ``dos_default``).
     if all(
         uses_default_final_dos(*(m.get("names") or (m.get("page_type"), m.get("page_subtype"))))

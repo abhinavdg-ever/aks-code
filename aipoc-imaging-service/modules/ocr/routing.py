@@ -1,16 +1,15 @@
 """Which pages go to Azure Document Intelligence, and each page's Final Quality.
 
-The Azure rule (2026-12-06, user; Imaging Pipeline Overview stage 4; replaces the routing table of
-2026-11-14). Thresholds: ``resources/canon/ocr_routing_canon.json``. One row per page; the row is
+The Azure rule. Thresholds: ``resources/canon/ocr_routing_canon.json``. One row per page; the row is
 stored in ``ocr_quality_results.quality_detail.routing`` and ``<chart>_ocr_routing.csv``.
 
-  #  Page                                                                         Azure  Final Quality
-  1  Printed, scan High, match >= 95%, gibberish <= 15%, first / last lines match  No     High
-  2  Printed, scan High, match 90-95%, gibberish <= 15%, first / last lines match  No     Medium
-  3  Printed, scan High, anything else (match < 90%, gibberish > 15%, a first /     Yes    Low
+  # Page Azure Final Quality
+  1 Printed, scan High, match >= 95%, gibberish <= 15%, first / last lines match No High
+  2 Printed, scan High, match 90-95%, gibberish <= 15%, first / last lines match No Medium
+  3 Printed, scan High, anything else (match < 90%, gibberish > 15%, a first / Yes Low
      last line missing, no Docling or Tesseract text)
-  4  Mixed, Handwritten, Form, Visual, Uncertain; or a scan not graded High        Yes    the scan's
-  0  No ink at all (a measured blank page)                                         No     the scan's
+  4 Mixed, Handwritten, Form, Visual, Uncertain; or a scan not graded High Yes the scan's
+  0 No ink at all (a measured blank page) No the scan's
 
 Match: Docling vs Tesseract word overlap (``overlap``); a missing first / last row caps it just
 under 90% (``EDGE_MISSING_CAP``). Gibberish: Docling's rate (``modules/ocr/gibberish.py``; under 20
@@ -33,7 +32,7 @@ import re
 from typing import Any, Optional
 
 HW_PRINTED_BELOW = 10.0  # handwritten share (%) under which a page is Printed
-HW_HANDWRITTEN_ABOVE = 25.0  # over which it is Handwritten; between: Mixed (2026-12-06, user: was 40)
+HW_HANDWRITTEN_ABOVE = 25.0  # over which it is Handwritten; between: Mixed
 EDGE_MISSING_CAP = 0.8999  # a missing top / bottom row: the match rate is cut under 90%
 LOW_TO_MEDIUM_AT = 0.50  # after Doc Intel: a Low page at this three-way rate or more: Medium
 REJECT_BELOW = 0.20  # a Low page under this final match rate is listed in Rejection Rules
@@ -82,8 +81,8 @@ def kind_label(kind: str) -> str:
 def text_unsure(row: Optional[dict[str, Any]]) -> bool:
     """Printed Low, Mixed, Handwritten, Form, Visual or Uncertain: a page whose OCR text alone is
     not trusted (the duplicate check also compares its image; common.db.non_printed_page_ids).
-    Not a page the HW stage found no ink on, nor one typed Blank (2026-10-27). Was
-    ``judged_in_pass2`` (blank / junk pass 1, removed 2026-12-06)."""
+    Not a page the HW stage found no ink on, nor one typed Blank. Was
+    ``judged_in_pass2``."""
     from common.db import NO_INK_HW_METHODS
 
     if not row or str(row.get("hw_method") or "").lower() in NO_INK_HW_METHODS:
@@ -103,13 +102,13 @@ def word_count(text: Optional[str]) -> int:
 
 def overlap(a: Optional[str], b: Optional[str]) -> Optional[float]:
     """Docling vs Tesseract for the Azure rule: the Text Match Rate the OCR screen shows (``text_match``,
-    Jaccard on distinct words). 2026-12-08 (user): was Dice on word counts (``ocr_overlap``), which
+    Jaccard on distinct words).: was Dice on word counts (``ocr_overlap``), which
     reads higher -- a page shown at 89% scored 95%+ and skipped Doc Intel."""
     rate = text_match(a, b)
     return None if rate is None else round(rate, 4)
 
 
-# The Text Match Rate across OCR (2026-11-29, user): measured exactly as review-ui's OCR screen
+# The Text Match Rate across OCR: measured exactly as review-ui's OCR screen
 # measures it (ocrMatchRate.ts) -- each engine's set of distinct words of 2+ letters / digits, pairwise
 # Jaccard, averaged -- with markup left out first: Doc Intel writes tables as HTML (<table><tr><td>),
 # and counting every "td" as a word pulled a page whose engines agree (85% on screen) down to 34%.
@@ -190,11 +189,11 @@ def route(
     def done(row_no: int, final: Optional[str], docintel: bool, why: str) -> dict[str, Any]:
         return {**out, "row": row_no, "final_quality": final, "docintel": docintel, "why": why}
 
-    # 2026-11-28 (user): Tesseract's gibberish measure, for Readability (modules/ocr/readability.py).
+    # : Tesseract's gibberish measure, for Readability (modules/ocr/readability.py).
     from modules.ocr.readability import gibberish
 
     out["tesseract_gibberish"] = gibberish(tesseract)
-    # 2026-12-06 (user): the one gibberish rate, on both engines; the rule reads Docling's.
+    # : the one gibberish rate, on both engines; the rule reads Docling's.
     out["gibberish_rate"] = {"tesseract": gib.rate(tesseract)["rate"], "docling": gib.rate(docling)["rate"]}
     has_docling, has_tess = bool((docling or "").strip()), bool((tesseract or "").strip())
     if has_docling and has_tess:
@@ -230,11 +229,10 @@ def route(
 
 
 def after_docintel(decision: dict[str, Any], texts: list[Optional[str]]) -> dict[str, Any]:
-    """Page Quality from the match rate across every engine that read the page (2026-11-29, user:
-    a low match downgrades any page, not only rows 6, 7, 8, 11): Tesseract, Docling and Doc Intel
+    """Page Quality from the match rate across every engine that read the page: Tesseract, Docling and Doc Intel
     when it read the page (``overlap_3``), else Docling vs Tesseract. Under 50% one level down,
     under 10% Low (``downgrade_by_ocr_overlap``). Then a Low page Doc Intel read whose three
-    engines agree on LOW_TO_MEDIUM_AT or more becomes Medium (2026-11-19, user). Row 0 (no ink)
+    engines agree on LOW_TO_MEDIUM_AT or more becomes Medium. Row 0 (no ink)
     keeps its grade."""
     if decision.get("row") == BLANK_ROW:
         return decision

@@ -18,7 +18,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable;
 }
 
-/** Esc exits fullscreen (pages and zoom: FolderViewer's keys since 2026-12-15). */
+/** Esc exits fullscreen. */
 export function usePageViewerHotkeys({
   enabled = true,
   pageCount,
@@ -33,7 +33,7 @@ export function usePageViewerHotkeys({
     if (!enabled || pageCount <= 0) return;
 
     function onKey(e: KeyboardEvent) {
-      // 2026-12-16 (user): Escape clears what is selected first -- an open box, a highlighted field, a dropdown, the
+      // : Escape clears what is selected first -- an open box, a highlighted field, a dropdown, the
       // unsaved prompt (each marks the key handled) or selected text -- and only then leaves the full view.
       if (e.key === "Escape" && isFullscreen && !e.defaultPrevented) {
         if (isTypingTarget(e.target)) {
@@ -50,7 +50,7 @@ export function usePageViewerHotkeys({
       }
       if (e.defaultPrevented || isTypingTarget(e.target)) return;
 
-      // 2026-12-15 (user: "down button shouldn't change pages"): pages (Left / Right) and zoom moved to
+      // : pages (Left / Right) and zoom moved to
       // FolderViewer's own keys; Up / Down belong to the ground-truth fields. Only Esc is left here.
       void setPageIndex; void zoomBy; void setZoom; void zoomStep;
       switch (e.key) {

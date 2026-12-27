@@ -11,7 +11,7 @@ import { PAGE_L1_CHOICES } from "./groundTruth";
 import { SearchInput } from "./SearchInput";
 
 /** The main page type alone: "Progress Note (Wound Care Visit)" reads Progress Note
- * (2026-10-27, user). */
+ *. */
 export function mainPageType(value: string | null | undefined): string {
   return (value ?? "").replace(/\s*\(.*\)\s*$/, "").trim();
 }
@@ -99,7 +99,7 @@ function rowProblems(drafts: Draft[], pageCount: number): Map<number, string> {
   }
   for (const [i, a] of ranges.entries()) {
     for (const b of ranges.slice(i + 1)) {
-      // 2026-12-09 (user: "1-2, 2-3"): one shared page -- the end of one, the start of the next -- is fine.
+      // : one shared page -- the end of one, the start of the next -- is fine.
       const shared = (a.end === b.start && a.start < b.start) || (b.end === a.start && b.start < a.start);
       if (a.start <= b.end && b.start <= a.end && !shared) {
         const message =

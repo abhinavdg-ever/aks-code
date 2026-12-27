@@ -1,10 +1,10 @@
-"""The readability LLM, asked inside the OCR stage (2026-12-12, user; overhaul doc stage 2).
+"""The readability LLM, asked inside the OCR stage.
 
 After Doc Intel, readability is decided on the match across every engine (``readability.decide_v2``).
 
 * Under 20% match: Sure No (R1), no LLM.
 * 20-50% match (``flags.Q1.match_min`` / ``match_max`` in llm_canon.json): the LLM, at any gibberish rate.
-* Q2 (2026-12-19 edge overhaul, user; LLM design read.edge_cut): text cut at the page's left or right edge
+* Q2: text cut at the page's left or right edge
   (``modules/ocr/edge_cut.py``: 2+ lines touching that side end in a broken word, weak or strong) goes first, at
   any match rate over the Sure No line, with the side, the cut lines and where they sit.
 * A broken edge -- the first or last line missing in one engine (``modules/ocr/edge_check.py``) -- goes when the
@@ -16,7 +16,7 @@ missing. The answer's confidence is the LLM's, at most 0.90 (``confidence.after_
 as ``quality_detail.readability_llm`` (method llm); Final reads it in place of the rules' answer.
 Switch: LLM_READABILITY (under LLM_ENABLED); no budget.
 
-2026-12-19 (user; LLM design stage 4): asked as scenarios (resources/canon/llm_scenarios.json, call group 2): Q2
+: asked as scenarios (resources/canon/llm_scenarios.json, call group 2): Q2
 ``read.edge_cut``, Q1 ``read.low_match``, Q3 ``read.handwritten_low`` (new: every page whose handwriting is over 25%,
 whatever the match), one reason per page in that order; the chart's pages batched (full image, 2 a call). The answer
 may also say the page is blank (``blank``): Final (LLM) then calls it Blank at confidence 0.90 or more. Readability
@@ -44,7 +44,7 @@ def side_cut(profile: dict[str, Any]) -> Optional[dict[str, Any]]:
 
 
 def edge_note(profile: dict[str, Any], edges: Optional[dict[str, Any]]) -> Optional[str]:
-    """Which edge is broken, in words, or None: a side cut (2026-12-19), or the first / last line missing in one
+    """Which edge is broken, in words, or None: a side cut, or the first / last line missing in one
     engine."""
     notes = [f"the {word} line is missing in one engine"
              for side, word in (("top", "first"), ("bottom", "last")) if (edges or {}).get(side) == "missing"]
@@ -82,7 +82,7 @@ def needs_llm(profile: dict[str, Any], decided: dict[str, Any], edges: Optional[
         return flag(HW_CODE, decided.get("confidence"), **numbers, hw_pct=round(float(hw_pct)))
     if match is not None and lo <= float(match) < hi:
         return flag(CODE, decided.get("confidence"), **numbers)
-    # 2026-12-12 (user: "I dont want something that sends every page to LLM"): a broken edge sends the
+    # : a broken edge sends the
     # page only when it also reads poorly -- match under edge_match_below (0.70); a well-read page with
     # one engine missing a header or footer line is not asked.
     note = edge_note(profile, edges)
@@ -167,7 +167,7 @@ def ask_all(chart_id: int, chart_name: str, pages: dict[int, dict[str, Any]], ca
     out: dict[int, dict[str, Any]] = {pid: {"error": "page image not read"} for pid in cases}
     for item in items:
         got = (found.get(item.page_id) or {}).get(item.asked[0]) or {"error": "no answer"}
-        # 2026-12-20 (user: "readability llm cost still not logged"): the answer's share of the call's tokens too.
+        # : the answer's share of the call's tokens too.
         base = {"model": got.get("model"), "prompt_version": got.get("version"), "scenario": item.asked[0],
                 **({"tokens": got["tokens"]} if got.get("tokens") else {})}
         out[item.page_id] = ({**base, "json": got["json"]} if "error" not in got and isinstance(got.get("json"), dict)

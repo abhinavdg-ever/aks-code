@@ -1,5 +1,5 @@
 """Admins' user management in review-ui: create a user, reset a user's password, or change a
-user's role (2026-11-29).
+user's role.
 
 The same table and hash format as utilities/create_user.py, but the two actions are
 kept apart: creating never touches an existing username (any case), and a reset
@@ -65,7 +65,7 @@ def reset_password(*, username: str, password: str) -> dict[str, Any]:
 
 
 def set_role(*, username: str, role: str, by: str) -> dict[str, Any]:
-    """A new role for an existing user (2026-11-29, user: upgrade a reviewer / viewer). 404 when
+    """A new role for an existing user. 404 when
     there is no such user; an admin cannot change their own role (so nobody locks themselves out)."""
     username = (username or "").strip()
     if role not in ROLES:

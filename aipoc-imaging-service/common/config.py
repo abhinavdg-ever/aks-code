@@ -7,7 +7,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORE_ROOT = Path(__file__).resolve().parents[1]
 REVIEW_UI_ROOT = REPO_ROOT / "review-ui"
-# core-pipeline/outputs/ is scratch (2026-11-07): nothing is written into review-ui any more,
+# core-pipeline/outputs/ is scratch: nothing is written into review-ui any more,
 # which reads only the database and Azure Blob. charts/ = one working folder per chart,
 # deleted after OUTPUTS_RETENTION_DAYS without a run (core-pipeline/apps/worker/jobs/outputs_cleanup.py).
 # Manifests and ground truth are loaded by db-utilities, not here.
@@ -18,8 +18,7 @@ DATA_ROOT = Path(
 
 
 def local_files() -> bool:
-    """``LOCAL_FILES`` (default true). ``false`` (AKS, 2026-11-26, user: "not write anything to
-    local"): no log files, run-stats files or memory CSVs, no purge marks, and each chart's
+    """``LOCAL_FILES`` (default true). ``false``: no log files, run-stats files or memory CSVs, no purge marks, and each chart's
     working folder is deleted as soon as its run ends (chart_run.execute_run). While a chart runs
     its folder still holds the page images and OCR the stages pass on; models stay under models/."""
     raw = (os.environ.get("LOCAL_FILES") or "").strip().casefold()
@@ -107,7 +106,7 @@ ROTATION_CORRECTION_ENABLED = (
 
 # Largest tilt, in degrees either way, applied to the saved page. A larger reading is
 # stored in tilt_angle as measured and the page is straightened by this much only
-# (2026-12-06, user: capped, not skipped; was: recorded, not applied).
+# .
 MAX_TILT_TO_APPLY = float(os.environ.get("MAX_TILT_TO_APPLY") or "5.0")
 
 
@@ -149,24 +148,24 @@ def _run_mode() -> str:
 RUN_MODE = _run_mode()
 SERVICEBUS_CONNECTION_STRING = (os.environ.get("SERVICEBUS_CONNECTION_STRING") or "").strip()
 SERVICEBUS_QUEUE = (os.environ.get("SERVICEBUS_QUEUE") or "chart-runs").strip()
-# Large charts on their own queue (2026-11-19, user: big charts were blocking the others).
+# Large charts on their own queue.
 # Set: a chart with more than LARGE_CHART_PAGES pages is queued there, and only the
 # worker-large service reads it. Empty: every chart goes to SERVICEBUS_QUEUE, as before.
 SERVICEBUS_QUEUE_LARGE = (os.environ.get("SERVICEBUS_QUEUE_LARGE") or "").strip()
 # A key made for one queue (its connection string ends ";EntityPath=<queue>") reaches only that
 # queue. When SERVICEBUS_CONNECTION_STRING is such a key for SERVICEBUS_QUEUE, give the large
-# queue its own here (2026-11-19). Empty: the large queue uses SERVICEBUS_CONNECTION_STRING
+# queue its own here. Empty: the large queue uses SERVICEBUS_CONNECTION_STRING
 # (a namespace-level key, no EntityPath, reaches both).
 SERVICEBUS_CONNECTION_STRING_LARGE = (os.environ.get("SERVICEBUS_CONNECTION_STRING_LARGE") or "").strip()
 LARGE_CHART_PAGES = int((os.environ.get("LARGE_CHART_PAGES") or "100").strip() or 100)
-# One-way spill-over (2026-11-24, user: "small charts can go to the large queue but large not to
-# small"). Set only on the worker-large service (docker-compose.yml, = SERVICEBUS_QUEUE): when its
+# One-way spill-over. Set only on the worker-large service (docker-compose.yml, = SERVICEBUS_QUEUE): when its
 # own queue has no chart waiting, it takes the next one from this queue, and checks its own first
 # again after every chart. Normal workers leave it empty and never read the large queue.
+# again after every chart. Normal workers leave it empty and never read the large queue.
 SERVICEBUS_QUEUE_SPARE = (os.environ.get("SERVICEBUS_QUEUE_SPARE") or "").strip()
-# Emergency lane (2026-12-26, user: "an emergency queue chart-fast-lane ... if I send using a key it runs
-# through that, else that queue is always free"). A POST with header X-Urgent-Key = URGENT_API_KEY puts its
+# Emergency lane. A POST with header X-Urgent-Key = URGENT_API_KEY puts its
 # charts on SERVICEBUS_QUEUE_URGENT (sessions on, like chart-runs). Every worker checks it first, before its own
+# queue, waiting URGENT_WAIT_SECONDS. Empty (either): no urgent lane, the header is refused.
 # queue, waiting URGENT_WAIT_SECONDS. Empty (either): no urgent lane, the header is refused.
 SERVICEBUS_QUEUE_URGENT = (os.environ.get("SERVICEBUS_QUEUE_URGENT") or "").strip()
 URGENT_API_KEY = (os.environ.get("URGENT_API_KEY") or "").strip()
@@ -210,8 +209,8 @@ ENCOUNTER_DEBUG = _flag("ENCOUNTER_DEBUG", False)
 # debug/ is never exported.
 KV_DEBUG = _flag("KV_DEBUG", False)
 
-# 2026-11-29 (user): also write the chart's staging/ folder (blank_junk.json, readability.json,
-# continuity.json, page_classification.json, ...) out with the chart, to blob or local
+# : also write the chart's staging/ folder (blank_junk.json, readability.json,
+# continuity.json, page_classification.json,...) out with the chart, to blob or local
 # (apps/worker/jobs/export_chart.py; read through common/staging_files.staging_debug).
 STAGING_DEBUG = _flag("STAGING_DEBUG", False)
 
@@ -225,7 +224,7 @@ STAGING_DEBUG = _flag("STAGING_DEBUG", False)
 # modules/member/engine.py.
 MEMBER_NER_ENABLED = _flag("MEMBER_NER_ENABLED", True)
 
-# 2026-12-06 (user; Imaging Pipeline Overview stage 9): the one LLM stage (modules/llm_assist). Each
+# : the one LLM stage (modules/llm_assist). Each
 # stage flags only its very bad, unsure pages (staging/llm_flags.csv); the LLM stage asks each
 # flagged page once, with every flagged question whose switch is on. LLM_ENABLED is the master;
 # then LLM_READABILITY (Q1), BLANK_JUNK_LLM (B1 / B2), LLM_DOS (D1-D5), LLM_MEMBER (M1-M3) and
@@ -236,15 +235,15 @@ BLANK_JUNK_LLM = _flag("BLANK_JUNK_LLM", False)
 LLM_DOS = _flag("LLM_DOS", True)
 LLM_MEMBER = _flag("LLM_MEMBER", True)
 LLM_PROVIDER = _flag("LLM_PROVIDER", True)
-# 2026-12-08 (user): page classification (T1-T2), the page and the page before it.
+# : page classification (T1-T2), the page and the page before it.
 LLM_PAGE_TYPE = _flag("LLM_PAGE_TYPE", True)
-# 2026-12-06 (user; Overview stage 2): the rotation LLM, asked in the rotation stage for R1 pages
+# : the rotation LLM, asked in the rotation stage for R1 pages
 # (the readers disagree and the reading check is weak); its turn is final.
 LLM_ROTATION = _flag("LLM_ROTATION", True)
 # LLM_CONTINUITY removed 2026-12-20 (user's LLM design: "Continuity uses no LLM").
-# 2026-12-19 (user: "Duplicates: logic and LLM calls"): the dicey duplicate pairs (DU1-DU6, call group 9). Off: they end No.
+# : the dicey duplicate pairs (DU1-DU6, call group 9). Off: they end No.
 LLM_DUPLICATES = _flag("LLM_DUPLICATES", True)
-# 2026-12-05 (user): where duplicate pages are found. continuity (default): once, after continuity
+# : where duplicate pages are found. continuity (default): once, after continuity
 # has grouped the documents (modules/continuity/dup_check.py; the date-of-service block uses the
 # documents' Final DOS directly); blank_junk: the old way, in blank / junk pass 1 (exact copies
 # within 3 pages) and pass 2 (every rule), continuity applying the date-of-service block after.
@@ -254,7 +253,7 @@ AZURE_OPENAI_KEY = (os.environ.get("AZURE_OPENAI_KEY") or "").strip()
 AZURE_OPENAI_DEPLOYMENT = (os.environ.get("AZURE_OPENAI_DEPLOYMENT") or "").strip()
 AZURE_OPENAI_API_VERSION = (os.environ.get("AZURE_OPENAI_API_VERSION") or "2025-04-01-preview").strip()
 # GPT-5 / o-series deployments only: minimal | low | medium | high. GPT-6+ (gpt-6-luna) takes none | low | medium |
-# high | xhigh; "minimal" is sent to it as "none" (llm_judge.effort_for, 2026-12-20).
+# high | xhigh; "minimal" is sent to it as "none".
 AZURE_OPENAI_REASONING_EFFORT = (os.environ.get("AZURE_OPENAI_REASONING_EFFORT") or "minimal").strip()
 MEMBER_NER_MODEL_ID = (
     os.environ.get("MEMBER_NER_MODEL_ID") or "gliner_medium"
@@ -349,15 +348,15 @@ PAGE_LEAF_MODEL_DIR = _path_under_core(
     os.environ.get("PAGE_LEAF_MODEL_DIR"),
     "models/page-family/page-leaf",
 )
-# Continuity runs one way (2026-12-05, user: "make the ML model or hybrid as default, remove any options
-# like shadow"): the hybrid -- the rules score every meeting point, the clue model (with the text model)
+# Continuity runs one way: the hybrid -- the rules score every meeting point, the clue model (with the text model)
 # decides it, the fixed rules apply after the model. No CONTINUITY_MODE. A missing model folder: the rules
+# decide, and /health and continuity.json say so.
 # decide, and /health and continuity.json say so.
 CONTINUITY_MODEL_DIR = _path_under_core(
     os.environ.get("CONTINUITY_MODEL_DIR"),
     "models/continuity/clue_model",
 )
-# Main / Additional by the main sign (2026-12-07): the note-end model pn_sections asks when its
+# Main / Additional by the main sign: the note-end model pn_sections asks when its
 # rules are not sure (modules/continuity/ml/note_end.py). No model on disk = rules only.
 NOTE_END_MODEL_DIR = _path_under_core(
     os.environ.get("NOTE_END_MODEL_DIR"),
@@ -369,7 +368,7 @@ TEXT_MODEL_DIR = _path_under_core(
     os.environ.get("TEXT_MODEL_DIR"),
     "models/continuity/text_model",
 )
-# Page sequencing (2026-12-16, user): the trained v9 model (modules/sequencing_v9) orders the Main pages. Its folder:
+# Page sequencing: the trained v9 model (modules/sequencing_v9) orders the Main pages. Its folder:
 # model.joblib + seam/ (or the training machine's v9/model.joblib + seam/). Missing: the scan order is kept and the
 # stage's summary says why.
 SEQUENCING_MODEL_DIR = _path_under_core(
@@ -378,7 +377,7 @@ SEQUENCING_MODEL_DIR = _path_under_core(
 )
 # Encounter model (folder written by training/bert-training-encounter/train_encounter.py:
 # encoder/, head.pt, label_space.json). Run per page in the page-type stage; continuity decides
-# each document from the answers (2026-12-06). Missing folder, or no transformers / torch: the
+# each document from the answers. Missing folder, or no transformers / torch: the
 # family default (Progress Note: Outpatient F2F at 0.40).
 ENCOUNTER_MODEL_DIR = _path_under_core(
     os.environ.get("ENCOUNTER_MODEL_DIR"),

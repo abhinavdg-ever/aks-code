@@ -4,54 +4,48 @@ Inputs per page (``PageInputs``): the OCR text, its word boxes when the pass has
 DistilBERT's probabilities (model_bridge.model_scores), the page type and handwritten
 share from the page-tag model, and Provider Signature from KV extraction.
 
-No keyword scoring or voting (removed 2026-10-20): keywords survive only as the fixed
+No keyword scoring or voting: keywords survive only as the fixed
 phrases R1 (cover term), R2 and R3 look for. R4 reads only kv_extract's Electronic
-Signature (no signature phrases since 2026-10-21). The ladder, first rule that fires decides:
+Signature. The ladder, first rule that fires decides:
 
-  R1 blank / tiny   no ink -> Blank. Not Visual: 0 characters, or the word "blank" in
+  R1 blank / tiny no ink -> Blank. Not Visual: 0 characters, or the word "blank" in
                     < 30 characters -> Blank; else < 15 characters -> Junk / Cover Page
                     when a Cover Page term is there, Junk / Others otherwise
-  R1 cover mark     Accept / Unaccept / Cover on a page of < 10 words -> Junk / Cover Page
-  R1E end of report "End of Report" on a page of < 10 words -> Junk / Cover Page (2026-11-08)
-  R2 placeholder    "intentionally left blank" on a page of <= 25 words -> Blank
-  R3 card           pass 2, page-tag printed, visual or uncertain: an ID or insurance card by
+  R1 cover mark Accept / Unaccept / Cover on a page of < 10 words -> Junk / Cover Page
+  R1E end of report "End of Report" on a page of < 10 words -> Junk / Cover Page
+  R2 placeholder "intentionally left blank" on a page of <= 25 words -> Blank
+  R3 card pass 2, page-tag printed, visual or uncertain: an ID or insurance card by
                     card_rules.detect (card or no card; no form / letter words, no section
                     header but the card's own, <= 150 words) -> Junk / Cards, after the
-                    handwritten and signed keeps (2026-11-05, user)
-  R3V visual        a visual page under 20 words that is not a card (a picture: an
-                    ECG strip, an X-ray print) -> Main, either pass (2026-11-01, user)
+                    handwritten and signed keeps
+  R3V visual a visual page under 20 words that is not a card (a picture: an
+                    ECG strip, an X-ray print) -> Main, either pass
   pass 1 (Tesseract text) stops here:
-    R5 keep         DistilBERT p(keep) > 0.95 -> Main, final: pass 2 does not judge it again
-    R5 junk         DistilBERT p(junk) > 0.95 -> Junk (DistilBERT's subtype), final: pass 2
-                    does not judge it again (2026-10-22). Not on a page more than 30%
+    R5 keep DistilBERT p(keep) > 0.95 -> Main, final: pass 2 does not judge it again
+    R5 junk DistilBERT p(junk) > 0.95 -> Junk (DistilBERT's subtype), final: pass 2
+                    does not judge it again. Not on a page more than 30%
                     handwritten. Like every page pass 1 settles, it gets Final OCR 1 (stored
                     only: no quality re-grade) and no Final OCR 2 or later stage
-    otherwise       Main for now; Final OCR, then pass 2 decides
+    otherwise Main for now; Final OCR, then pass 2 decides
   pass 2 (Final OCR text):
-    R4 signature    Electronic Signature found by kv_extract -> Main, unless DistilBERT's
+    R4 signature Electronic Signature found by kv_extract -> Main, unless DistilBERT's
                     p(junk) > 0.95 (a signed records-request letter is still junk), and not when
                     the same signature (region + sentence / signer) is on the previous / next non-blank page:
-                    a repeated stamp (2026-11-15, user; replaced "a neighbour is signed too")
-    INDEX contents  "Index" / "Contents" as a title and 3+ lines with page numbers ->
-                    Junk / Others (2026-11-08, user)
-    short page      content in the top 20%: stage._classify (a signature carried on from
-                    the page before -> Main; only its own section header new -> Junk / Others;
-                    < 5 new words when the previous page's last section header is Visit
-                    Diagnosis, Encounter, Summary or a Progress Note header -> Main; else < 5 words not on the
-                    previous / next non-blank page -> Junk / Others; 2026-11-08 / 2026-11-15, user)
-    R5 DistilBERT   p(junk) >= 0.70 -> Junk (DistilBERT's subtype); below -> Main (2026-11-03,
-                    user: no review band; canon junk_at = review_junk_at = 0.7)
-    handwritten     a page more than 30% handwritten is never junked by R5: Main for review
+                    a repeated stamp
+    INDEX contents "Index" / "Contents" as a title and 3+ lines with page numbers ->
+                    Junk / Others
+    short page content in the top 20%: stage._classify
+    R5 DistilBERT p(junk) >= 0.70 -> Junk (DistilBERT's subtype); below -> Main
+    handwritten a page more than 30% handwritten is never junked by R5: Main for review
 
-Pass 2 also has, right after the signature rule (2026-11-08, user: part of the ladder, not
-after it): LAB (Lab, Reference Range and Value on the page) -> Main and CLINICAL_CONTENT
+Pass 2 also has, right after the signature rule: LAB (Lab, Reference Range and Value on the page) -> Main and CLINICAL_CONTENT
 (2+ ICD-10 codes or a Social History header) -> Main; the classifier's Invoice is Main (Invoice
 page), except a terms page (T&C, Terms and Conditions, Payment Terms) -> Junk / Others. The full logic
 for people: docs/specials/BLANK_JUNK_LOGIC.md.
 
 So junk is decided in pass 1 by R1-R3 and DistilBERT's sure calls (p(junk) > 0.95); the rest
 of its junk calls wait for the Final OCR.
-Confidence (2026-11-14, user; docs/specials/CONFIDENCE_LOGIC.md section 12, ``verdict_confidence``):
+Confidence:
 the DistilBERT service's raw probability for the verdict's class (Main p(keep), Blank p(blank),
 Junk p(junk); an Invoice kept Main p(junk)) when the model's top class agrees; ``confidence.flipped``
 when a rule or the service's veto went against it; ``confidence.backup`` when no model ran. No ink /
@@ -104,12 +98,12 @@ SUBTYPE_CODE = {
     "Cards": CODE_CARDS,
 }
 
-# Page-tag types the card rule R3 reads (2026-10-31, user; uncertain added 2026-11-15, user).
+# Page-tag types the card rule R3 reads.
 CARD_DOCUMENT_TYPES = frozenset({"printed", "visual", "uncertain"})
 # DistilBERT labels -> subtype.
 MODEL_SUBTYPE = {
     "JUNK_INVOICE": "Invoice",
-    "JUNK_INSURANCE_ID": "Cards",       # 2026-11-07 (user): a card is never an invoice
+    "JUNK_INSURANCE_ID": "Cards",       # : a card is never an invoice
     "JUNK_COVER_PAGE": "Cover Page",
     "JUNK_RECORD_REQUEST": "Record Request/Transmittal",
     "JUNK_COVER_REQUEST": "Record Request/Transmittal",
@@ -458,7 +452,7 @@ def score_text(
 
 def bucket(labels: list[str], probs: list[float]) -> tuple[float, float, str]:
     """(p_keep, p_junk, top junk label): p_junk = the JUNK_* labels only. BLANK is not junk
-    (2026-11-04, user: as the teammate's service counts it); see blank_probability."""
+; see blank_probability."""
     p_keep = p_junk = 0.0
     best: tuple[float, str] = (-1.0, "")
     for label, p in zip(labels, probs):
@@ -473,7 +467,7 @@ def bucket(labels: list[str], probs: list[float]) -> tuple[float, float, str]:
 
 
 def blank_probability(labels: list[str], probs: list[float]) -> float:
-    """The BLANK label's probability (kept apart from p_junk since 2026-11-04)."""
+    """The BLANK label's probability."""
     return sum(max(0.0, float(p)) for label, p in zip(labels, probs) if label.startswith("BLANK"))
 
 
@@ -490,17 +484,17 @@ class PageInputs:
     document_type: str = ""  # page-tag model: printed / handwritten / form / visual / ...
     page_tags: bool = False  # the page-tag model wrote document_type
     hw_area_pct: Optional[float] = None
-    # Pass 1 (2026-11-28, user): the page image measured for EB -- {"top": text lines in the header
+    # Pass 1: the page image measured for EB -- {"top": text lines in the header
     # band, "bottom": in the footer band, "body_ink": ink between them}; None when not measured.
     edge_lines: Optional[dict[str, Any]] = None
     signed: bool = False  # Electronic Signature present (kv_extract, provider_signature.csv)
     # kv_extract found the member's name on the page (extraction.json "name"): the card rule's name.
     member_name_found: bool = False
     # The page's Electronic Signature repeats in the same spot (region + sentence / signer) on the previous / next
-    # non-blank page: a stamp, not its own signing (stage._classify, 2026-11-15).
+    # non-blank page: a stamp, not its own signing.
     neighbour_signed: bool = False
     signature_known: bool = False  # the KV signature output was there to read
-    # 2026-11-29 (user): the patient signed the page (stage.patient_signed: a sign-off line naming
+    # : the patient signed the page (stage.patient_signed: a sign-off line naming
     # the member); ``signed`` is set with it. The phrase, for the record.
     patient_signed: Optional[str] = None
     provider: bool = False  # provider details extracted (kv_extract's provider name / credentials); pass 2
@@ -525,10 +519,10 @@ class PageInputs:
     header_canon: tuple[str, ...] = ()
     # Pass 2: the share of the page inside the box round every OCR word (the card rule).
     text_area: Optional[float] = None
-    # Pass 2: Final OCR 1 (Docling) markdown, for its tables (the invoice rule, 2026-11-14).
+    # Pass 2: Final OCR 1 (Docling) markdown, for its tables.
     final1_text: str = ""
     # Pass 2: the page's OCR match rate (routing: three engines, else Docling vs Tesseract), for
-    # the confidence (evidence.py, 2026-11-21); None when not measured.
+    # the confidence; None when not measured.
     ocr_match_rate: Optional[float] = None
 
 
@@ -539,7 +533,7 @@ class Verdict:
     rule: str
     reason: str
     votes: dict[str, Any] = field(default_factory=dict)
-    # The rule-strength value the confidence was before 2026-11-14 (rule_strength): kept as the
+    # The rule-strength value the confidence was (rule_strength): kept as the
     # weight continuity gives a junk run, so the new confidences change no decision.
     strength: Optional[float] = None
 
@@ -575,10 +569,10 @@ def signature_keeps(signed: bool, p_junk: Optional[float], neighbour_signed: boo
                     patient_signed: Optional[str] = None) -> bool:
     """THE signature condition, used everywhere a signature saves a page, on every page:
     kv_extract found an Electronic Signature on it, it is not repeated in the same spot on the previous
-    / next non-blank page (2026-11-15, user; was "the previous and next pages have none"), AND the
-    model's raw p(junk) is below ``distilbert.signature_overruled_above`` (0.95; 2026-11-07).
+    / next non-blank page, AND the
+    model's raw p(junk) is below ``distilbert.signature_overruled_above``.
     Signature words in the text never count. No model score (None) leaves the signature standing.
-    2026-12-01 (user): a page the patient signed (``patient_signed``: a sign-off line naming the
+: a page the patient signed (``patient_signed``: a sign-off line naming the
     member) keeps whatever the model says and even when the next / previous page is signed the same
     way (each page of a consent packet is signed)."""
     if patient_signed:
@@ -592,7 +586,7 @@ _SIGN_OFF_CACHE: dict[tuple[str, ...], re.Pattern[str]] = {}
 
 
 def signed_undo_canon() -> dict[str, Any]:
-    """canon ``signed_undo`` (2026-11-29, user): the sign-off phrases, the handwriting share that
+    """canon ``signed_undo``: the sign-off phrases, the handwriting share that
     counts as a handwritten region, and U1's confidence."""
     return canon().raw.get("signed_undo") or {}
 
@@ -667,7 +661,7 @@ def _short_page(inputs: PageInputs, p_keep: Optional[float], votes: dict[str, An
     )
 
 
-# The junk verdicts KEEP_VETO_AT can overrule (2026-11-19, user: "just Fax / Cover").
+# The junk verdicts KEEP_VETO_AT can overrule.
 KEEP_VETO_CODES = frozenset({CODE_LETTER_FAX, CODE_COVER_PAGE})
 
 
@@ -681,20 +675,18 @@ def rule_flips_model(code: int, p_keep: Optional[float], p_junk: Optional[float]
     return model_keeps != (code == CODE_MAIN)
 
 
-# A Junk / Cover Page verdict on a page with more words than this is Junk / Others (2026-11-21).
+# A Junk / Cover Page verdict on a page with more words than this is Junk / Others.
 COVER_MAX_PAGE_WORDS = 20
 
 
 def keep_veto_at() -> float:
-    """DistilBERT's p(keep) at or above which no rule junks a page that is not short (canon
-    ``keep_veto_at``, 0.99; 2026-11-19, user)."""
+    """DistilBERT's p(keep) at or above which no rule junks a page that is not short."""
     return float(canon().raw.get("keep_veto_at", 0.99))
 
 
 def verdict_confidence(code: int, p_keep: Optional[float], p_junk: Optional[float],
                        p_blank: Optional[float] = None, *, model_class: Optional[str] = None) -> float:
-    """How sure the verdict is (2026-11-19, user: "make it real", was flipped 0.30 when the model's
-    top class was another): the model's raw probability for the verdict's class -- Main
+    """How sure the verdict is: the model's raw probability for the verdict's class -- Main
     p(keep), Blank p(blank), Junk p(junk) -- whichever rule decided; ``confidence.backup`` only
     without the model. ``model_class`` names the class the verdict stands for when it is not the
     code's own (an Invoice kept Main is the model's junk call; the service's Blank filed Junk /
@@ -707,7 +699,7 @@ def verdict_confidence(code: int, p_keep: Optional[float], p_junk: Optional[floa
 
 
 def rule_strength(code: int, rule: str, p_keep: Optional[float], p_junk: Optional[float]) -> float:
-    """A rule's verdict confidence before 2026-11-14, kept as ``Verdict.strength`` (the
+    """A rule's verdict confidence, kept as ``Verdict.strength`` (the
     junk-run weight continuity reads). R1-R2 (no text to read): the rule's strength. R4 / R6: DistilBERT's probability for the verdict (p(keep) for
     Main, p(junk) otherwise) lifted by the rule's strength, times ``keywords_disagree``
     when DistilBERT itself says the other side (>= 0.5); without DistilBERT the strength
@@ -725,15 +717,15 @@ def rule_strength(code: int, rule: str, p_keep: Optional[float], p_junk: Optiona
 
 def rule_confidence(code: int, rule: str, p_keep: Optional[float], p_junk: Optional[float],
                     p_blank: Optional[float] = None) -> float:
-    """A rule's verdict confidence (2026-11-14): ``verdict_confidence``; an Invoice kept
+    """A rule's verdict confidence: ``verdict_confidence``; an Invoice kept
     Main is the model's junk call (p(junk))."""
     return verdict_confidence(code, p_keep, p_junk, p_blank, model_class="junk" if code == CODE_INVOICE else None)
 
 
 # A cover mark on a page of fewer than COVER_MAX_WORDS words is a cover page, both passes
-# (2026-11-05, user; 2026-11-08, user: under 10 words, was 5). "End of Report" on a page of
+# . "End of Report" on a page of
 # fewer than COVER_MAX_WORDS words is its own rule (R1E), right after.
-# 2026-12-16 (user: "Word Copia means what in Spanish? Add that to cover page words"): "copia" is "copy" ("Copia de
+# : "copia" is "copy" ("Copia de
 # Expediente Medico" = "Copy of Medical Record", a Spanish chart's cover). Alone it counts only on a page of fewer than
 # COVER_MAX_WORDS words: every page of such a chart has "es copia fiel" in its certification footer.
 COVER_MARKS = frozenset({"accept", "accepted", "unaccept", "unaccepted", "cover", "copia"})
@@ -761,7 +753,7 @@ EDGE_BLANK_MAX_TEXT_LINES = 4  # EB: Tesseract lines (a header may break in two)
 
 
 def edge_line_blank(inputs: "PageInputs", text: str) -> Optional[str]:
-    """EB (2026-11-28, user): the page image has at most one text line in the header band and at
+    """EB: the page image has at most one text line in the header band and at
     most one in the footer band, at least one in all, no ink between them, the Tesseract text is a
     few lines at most and names no credential. Returns a short description, else None."""
     edge = inputs.edge_lines or {}
@@ -773,7 +765,7 @@ def edge_line_blank(inputs: "PageInputs", text: str) -> Optional[str]:
     lines = [line for line in (text or "").splitlines() if line.strip()]
     if len(lines) > EDGE_BLANK_MAX_TEXT_LINES or CREDENTIAL.search(text or ""):
         return None
-    # 2026-12-20 (user: 67994164_56071661 page 19, "Electronically signed on 7/28/2025 ... by ..." at the top, blanked:
+    # : a signed page is never Blank here.
     # "signed in this - how blanked?"): a signed page is never Blank here.
     if inputs.signed or inputs.provider or SIGNED_LINE.search(text or ""):
         return None
@@ -797,7 +789,7 @@ def signature_log_header(text: str, headings: Any = ()) -> Optional[str]:
 
 
 def signature_log_kept(inputs: "PageInputs") -> Optional[str]:
-    """2026-11-28 (user): why the page is a filled Signature Log -- its header says Signature Log
+    """: why the page is a filled Signature Log -- its header says Signature Log
     and its handwriting is Medium or High (>= SIGNATURE_LOG_MIN_HW_PCT) -- else None. An empty
     log (Low / Negligible handwriting) is left to the other rules."""
     if inputs.hw_area_pct is None or inputs.hw_area_pct < SIGNATURE_LOG_MIN_HW_PCT:
@@ -814,7 +806,7 @@ def _line_snip(line: str, size: int = 80) -> str:
 
 
 def page_stats(inputs: PageInputs, text: str, words: int, chars: int, visual: bool) -> dict[str, Any]:
-    """The page's numbers for blank_junk.json (2026-11-28, user): ink, text, its first and last
+    """The page's numbers for blank_junk.json: ink, text, its first and last
     lines, handwriting, page type, signature / provider."""
     lines = [line for line in (text or "").splitlines() if line.strip()]
     return {
@@ -845,7 +837,7 @@ def page_stats(inputs: PageInputs, text: str, words: int, chars: int, visual: bo
     }
 
 
-# 2026-11-28 (user): the checks by ID, grouped and routed. Pass 1: R1 Blank, R2 Junk, R0. Pass 2:
+# : the checks by ID, grouped and routed. Pass 1: R1 Blank, R2 Junk, R0. Pass 2:
 # Common (R1a-c, R1e-f / R2 again on handwritten / Low pages, R3 Signature Log, R4 hard junk), then ONE route --
 # Short (S1-S15), Visual (V1-V2) or General (G1-G8) -- and Others (O1-O4) where a route did not decide.
 CHECK_NAMES = {
@@ -877,7 +869,7 @@ CHECK_NAMES = {
     "O1": "model classifier", "O2": "invoice kept (Page Type Invoice)", "O3": "model p(keep) >= 99% veto",
     "O4": "LLM judge",
 }
-# 2026-12-06 (user; Overview stage 6): one pass -- pass 1's rules (R1a-R1f, R2v, R2a, R2b) run inside it.
+# : one pass -- pass 1's rules (R1a-R1f, R2v, R2a, R2b) run inside it.
 PASS2_COMMON = ("R1a", "R1b", "R1c", "R2v", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e",
                 "R4f", "R4g", "R4h", "R4i")
 PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"),
@@ -897,7 +889,7 @@ SHORT_IDS = {"SC": "S1", "SE": "S2", "SN": "S3", "SB": "S4", "SH": "S5", "SR": "
              "ST": "S19", "SV": "S20", "SX": "S21"}
 
 
-# 2026-12-01 (user): the pass-1 rule (and reason tag) for a Visual page with no OCR text.
+# : the pass-1 rule (and reason tag) for a Visual page with no OCR text.
 VISUAL_NO_TEXT_RULE = "R2v"
 
 
@@ -906,7 +898,7 @@ def check_label(check_id: str) -> str:
 
 
 def decide(inputs: PageInputs) -> Verdict:
-    """The page's verdict (2026-11-04, user: the simplified ladder; first rule that fires wins).
+    """The page's verdict.
 
     Pass 1 (Tesseract, rules only): Blank (no ink / stage 1 blank / no text / 'blank'),
     'intentionally left blank' -> Blank, a cover mark in < 10 words -> Junk / Cover Page,
@@ -923,7 +915,7 @@ def decide(inputs: PageInputs) -> Verdict:
     t = _thresholds()
     text = inputs.text or ""
     words = _word_count(text)
-    # 2026-12-06 (user; Overview stage 6): one pass on the final text (stored as pass 2).
+    # : one pass on the final text (stored as pass 2).
     lines = inputs.lines
     # Read only for the placeholder and card wording; nothing is voted.
     scores = score_text(text, lines, inputs.prelim_text, inputs.document_type)
@@ -945,7 +937,7 @@ def decide(inputs: PageInputs) -> Verdict:
         "signature_source": "kv_extract" if inputs.signature_known else "kv_extract_missing",
         "hw_area": inputs.hw_area_pct if inputs.hw_area_pct is not None else "none",
     }
-    # 2026-12-01 (user, card near-miss report): every page with any card word gets a card profile
+    # Every page with any card word gets a card profile
     # -- the groups, gates and numbers the card rule saw (no page text) and whether the rule runs on
     # this page at all (its page type, not a short page). Measured only: it decides nothing.
     seen = detect_card(text, text_area=inputs.text_area, visual=inputs.document_type == "visual",
@@ -955,7 +947,7 @@ def decide(inputs: PageInputs) -> Verdict:
                                  "rule_runs": inputs.document_type in CARD_DOCUMENT_TYPES and not inputs.short_verdict}
     if inputs.document_type == "visual" and not visual:
         votes["visual"] = f"document_type visual, but {words} words >= {visual_max_words()}: not Visual"
-    # 2026-11-28 (user): every check in order -- "no", "fired: ..." -- and the page's numbers, for
+    # : every check in order -- "no", "fired:..." -- and the page's numbers, for
     # blank_junk.json (stage._write_votes); a check after the one that fired is not reached.
     checks: list[dict[str, Any]] = []
     votes["checks"] = checks
@@ -970,14 +962,14 @@ def decide(inputs: PageInputs) -> Verdict:
               confidence: Optional[float] = None, margin: Optional[float] = None,
               support: Optional[dict[str, Optional[float]]] = None) -> Verdict:
         """``strength``: the pre-2026-11-14 value (rule_strength when None); ``confidence``:
-        the new one (verdict_confidence when None). ``margin`` / ``support`` (2026-11-21, user):
+        the new one (verdict_confidence when None). ``margin`` / ``support``:
         the rule's evidence -- with them, or when the rule goes against the model, the
         confidence is evidence.combine's (margin, support, OCR match rate, the model's p)."""
-        # 2026-11-19 (user): on a page that is not short, a rule may file it Junk / Letter/Fax or
+        # : on a page that is not short, a rule may file it Junk / Letter/Fax or
         # Junk / Cover Page only while DistilBERT's p(keep) is under KEEP_VETO_AT (99%): a page
         # the model is that sure of stays Main. Other junk rules, the no-text rules (R1, R2), the
         # short page's own rules and the classifier (R5) are not overruled.
-        # 2026-11-28 (user): the verdict carries the check's ID (R1a, R4b, S5, G2, O1 ...); the old
+        # : the verdict carries the check's ID (R1a, R4b, S5, G2, O1...); the old
         # tag (``rule``) still sets the strength, so the numbers are as before.
         rule_id = checks[-1]["check"] if checks and checks[-1]["result"] == "checking" else RULE_IDS.get(rule, rule)
         if rule_id == "S":  # the short route's own check decided (its ID, S1 ... S15)
@@ -997,11 +989,11 @@ def decide(inputs: PageInputs) -> Verdict:
             return Verdict(CODE_MAIN, float(value), KEEP99_ID,
                            f"{KEEP99_ID}: {rule_id} would junk it, but p(keep) {p_keep:.1%} >= {keep_veto_at():.0%} -> Main",
                            votes, strength=round(float(value), 4))
-        # 2026-11-21 (user): a page of more than COVER_MAX_PAGE_WORDS words tagged Junk / Cover Page
+        # : a page of more than COVER_MAX_PAGE_WORDS words tagged Junk / Cover Page
         # is not a cover page: Junk / Others.
-        # 2026-11-21 (user): the short page's own cover rules (SC cover sheet, SE End of Report) read
+        # : the short page's own cover rules (SC cover sheet, SE End of Report) read
         # its own lines only; their header / footer words do not count.
-        # 2026-12-16: the records-copy cover (R4h) is a cover whatever its certification footer adds.
+        # : the records-copy cover (R4h) is a cover whatever its certification footer adds.
         if code == CODE_COVER_PAGE and words > COVER_MAX_PAGE_WORDS and rule_id not in ("S1", "S2", "S21", "R4h"):
             votes["cover_to_others"] = f"{words} words > {COVER_MAX_PAGE_WORDS}"
             code = _junk_code("Others")
@@ -1013,7 +1005,7 @@ def decide(inputs: PageInputs) -> Verdict:
         if flips:
             votes["flipped_model"] = True
         if confidence is None and (margin is not None or support or flips):
-            # 2026-11-21 (user): no flat backup -- the rule's margin and support against the model's
+            # : no flat backup -- the rule's margin and support against the model's
             # p for the verdict (agreeing lifts it, disagreeing lowers it) and the OCR match rate.
             from modules.blank_junk import evidence
 
@@ -1026,7 +1018,7 @@ def decide(inputs: PageInputs) -> Verdict:
 
     def model_verdict(card: Any) -> Verdict:
         """The model's tier (O1): the service's flag, the protocol-keep overrule, the near-miss card,
-        the invoice step. ``v2`` (2026-11-28, Blank / Junk v2): a BLANK top label on a page with
+        the invoice step. ``v2``: a BLANK top label on a page with
         text is set aside -- p(keep) against p(junk) decides, with review (Blank comes only from
         measurement)."""
         # 8. the classifier (the teammate's service), then the invoice post-processing.
@@ -1040,7 +1032,7 @@ def decide(inputs: PageInputs) -> Verdict:
         why = _service_why(service)
         if service.get("review_required"):
             votes["review_required"] = True
-        # 2026-11-21 (user): the service's protocol keep ("protocol_retain_*": a signature line, record
+        # : the service's protocol keep ("protocol_retain_*": a signature line, record
         # type words such as "Radiology reports") forces KEEP whatever the model says. Our own keeps
         # (signature, lab, medications, clinical content) ran above and passed on this page; with the
         # raw model at p(junk) >= signature_overruled_above (95%, the bar a signature already yields
@@ -1058,8 +1050,8 @@ def decide(inputs: PageInputs) -> Verdict:
             if p_keep is not None and p_keep >= JUNK_UNLESS_KEEP_AT:
                 return ruled(CODE_MAIN, "R5", f"R5 service {why}, but raw p(keep) {p_keep:.3f} >= {JUNK_UNLESS_KEEP_AT} -> Main")
             subtype = _service_subtype(service)
-            # 2026-11-07 (user): a card is Junk / Cards, never Invoice: the card rule's near miss or the
-            # service's insurance-ID tag says card. 2026-11-19 (user): a near miss only when nothing
+            # : a card is Junk / Cards, never Invoice: the card rule's near miss or the
+            # service's insurance-ID tag says card.: a near miss only when nothing
             # but the card's own guards stopped it -- never a form, letter or note page (an
             # anesthesia note read as an invoice became Cards), never over the card length.
             near_card = (subtype == "Invoice" and card is not None and bool(card.card_type)
@@ -1082,7 +1074,7 @@ def decide(inputs: PageInputs) -> Verdict:
                              f"Junk / {subtype} (review)", conf.score(p_junk))
             return ruled(CODE_MAIN, "R5", f"R5 service {why}: BLANK set aside, p(keep) >= p(junk) -> Main (review)")
         if service["flag"] == "BLANK":
-            # 2026-11-05 (user): the classifier's Blank is Junk / Others (Blank comes from R1 / R2).
+            # : the classifier's Blank is Junk / Others (Blank comes from R1 / R2).
             return ruled(_junk_code("Others"), "R5", f"R5 service {why} -> Junk / Others",
                          conf.score(float(service["confidence"])),
                          confidence=verdict_confidence(CODE_OTHERS, p_keep, p_junk, p_blank, model_class="blank"))
@@ -1094,13 +1086,13 @@ def decide(inputs: PageInputs) -> Verdict:
     votes["stats"] = page_stats(inputs, text, words, chars, visual)
     votes["empty"] = bool(inputs.no_ink or (not visual and chars == 0))
     votes["card_keywords"] = scores.hits.get(f"junk.{prof.raw['visual']['card_group']}", [])
-    # 2026-11-20 (user): a page with a provider -- kv_extract accepted a provider name or
+    # : a page with a provider -- kv_extract accepted a provider name or
     # credentials row, or a name and a credential from the canon are in its text ("Roberto
     # Velasco MD") -- is never Blank, whatever stage 1 or the ink measure says.
     provider = "kv_extract provider" if inputs.provider else provider_in_text(text)
     if provider:
         votes["not_blank_provider"] = provider
-    # 2026-11-20 (user): nor is a page with a date on it ("01/28/26 0443" under the header, which
+    # : nor is a page with a date on it ("01/28/26 0443" under the header, which
     # OCR may read as the page's only 12 characters).
     dated = ANY_DATE.search(text or "")
     if dated and not provider:
@@ -1109,25 +1101,25 @@ def decide(inputs: PageInputs) -> Verdict:
     step("R1a")
     if inputs.no_ink and not provider:
         return ruled(CODE_BLANK, "R1", "R1 blank: no ink", confidence=conf.measured())
-    # Stage 1's Blank only when the OCR agrees: a page with text on it is not blank (2026-11-15).
+    # Stage 1's Blank only when the OCR agrees: a page with text on it is not blank.
     step("R1b")
     if inputs.document_type == "blank" and chars < MIN_TEXT_CHARS and not provider:
         return ruled(CODE_BLANK, "R1", "R1 blank: stage 1 page type blank", confidence=conf.measured())
-    # 2026-11-20 (user): stage 1's Blank never blanks a page with text on it (the "header-only"
+    # : stage 1's Blank never blanks a page with text on it: the rules below decide.
     # Blank of 2026-11-17 and the stage-1-Blank fallback are gone): the rules below decide.
     if inputs.document_type == "blank":
         votes["stage1_blank_overruled"] = f"{chars} characters of text"
     step("R1c")
     if not visual and chars == 0 and not provider:
         return ruled(CODE_BLANK, "R1", "R1 blank: no text", confidence=conf.measured())
-    # 2026-12-01 (user): a page stage 1 typed Visual with no OCR text (no letter or digit in the final
-    # text) is Junk / Others (pass 1 until 2026-12-06; the one pass since).
+    # : a page stage 1 typed Visual with no OCR text (no letter or digit in the final
+    # text) is Junk / Others.
     step("R2v")
     if inputs.document_type == "visual" and not re.search(r"[A-Za-z0-9]", text) and not provider:
         return ruled(_junk_code("Others"), VISUAL_NO_TEXT_RULE,
                      f"{VISUAL_NO_TEXT_RULE} visual page with no OCR text -> Junk / Others", confidence=conf.measured())
 
-    # ---- R1d (2026-11-28, user): a page with only one line at the top and / or one at the bottom
+    # ---- R1d: a page with only one line at the top and / or one at the bottom
     # (a running header, a page number) and nothing between -> Blank. Two lines at an edge ("DME
     # Orders / None recorded.") is not.
     step("R1d")
@@ -1136,8 +1128,8 @@ def decide(inputs: PageInputs) -> Verdict:
         votes["edge_lines"] = inputs.edge_lines
         return ruled(CODE_BLANK, "EB", f"EB blank: {edge} -> Blank", confidence=conf.measured())
 
-    # ---- the sure text rules (pass 1's until 2026-12-06; the one pass runs them on every page, on
-    # the final text). v2 guards (B3, B5, J1, J2): not visual, handwriting under 5%, no provider,
+    # ---- the sure text rules. v2 guards (B3, B5, J1, J2): not visual, handwriting under 5%, no provider,
+    # credential or Electronic Signature.
     # credential or Electronic Signature.
     v2_guarded = (visual or (inputs.hw_area_pct or 0.0) >= V2_TEXT_RULE_MAX_HW or inputs.provider
                          or inputs.signed or bool(CREDENTIAL.search(text)))
@@ -1162,9 +1154,9 @@ def decide(inputs: PageInputs) -> Verdict:
             return ruled(_junk_code("Cover Page"), "R1E",
                          f"R1E '{end.group(0)}' on a page of < {V2_END_OF_REPORT_MAX_WORDS} words -> Junk / Cover Page", 1.0,
                          confidence=conf.pass1_rule())
-        # The tiny page (was R2c) is the Short route's S16 (v2, 2026-11-29).
+        # The tiny page (was R2c) is the Short route's S16.
 
-    # ---- Blank / Junk v2, pass 2 (2026-11-28, user; docs/specials/BLANK_JUNK_V2_LOGIC.md): the route
+    # ---- Blank / Junk v2, pass 2: the route
     # from the layout (Visual, Short, General), then one ladder -- tier 1 strong junk, tier 2 keeps,
     # tier 3 weak junk, tier 4 the model -- with one veto (p(keep) >= 0.99 turns a tier 1 / 3 junk
     # Main, review; not on short pages, not R4c), then the invoice evidence step.
@@ -1176,11 +1168,11 @@ def decide(inputs: PageInputs) -> Verdict:
             return verdict
         if verdict.code in (CODE_MAIN, CODE_BLANK):
             return verdict
-        # 2026-12-21 (user: an MRO invoice for the records junked as a records request; a ChartRequest invoice
-        # junked): a tier-1 junk rule (financial heading, retrieval cover, contents / record cover, fax cover,
+        # : a tier-1 junk rule (financial heading, retrieval cover, contents / record cover, fax cover,
         # records request, EMR cover) does not junk a page with invoice evidence -- it is the Invoice (Main, Page
         # Type Invoice), as on the model's path. A card is never an invoice.
-        # 2026-12-23 (user): a tier-3 junk rule too (57031907_49151817 p2 junked as a Record Request).
+        # : a tier-3 junk rule too (57031907_49151817 p2 junked as a Record Request).
+        # : a tier-3 junk rule too (57031907_49151817 p2 junked as a Record Request).
         if tier in (1, 3) and verdict.code != CODE_CARDS:
             billed = invoice_evidence(verdict, inputs)
             if billed is not verdict:
@@ -1204,7 +1196,7 @@ def decide(inputs: PageInputs) -> Verdict:
                         barcode=inputs.barcode)
             if inputs.document_type in CARD_DOCUMENT_TYPES and not inputs.short_verdict else None)
     found = card if card is not None and card.is_card else None
-    # 2026-12-01 (user): group names and gate codes only -- no page text in staging.
+    # : group names and gate codes only -- no page text in staging.
     if card is not None and card.is_card:
         votes["card"] = {"type": card.card_type, "groups": card.profile.get("groups", [])}
     elif card is not None and card.blocked_by:
@@ -1219,7 +1211,7 @@ def decide(inputs: PageInputs) -> Verdict:
     # Visual route: a card, else a picture page (Main); the model is not asked.
     if visual:
         votes["route"] = "visual"
-        # A filled Signature Log is kept on a visual page too (2026-11-28, user: both visual and not).
+        # A filled Signature Log is kept on a visual page too.
         step("R3")
         log = signature_log_kept(inputs)
         if log:
@@ -1267,11 +1259,11 @@ def decide(inputs: PageInputs) -> Verdict:
         return veto(ruled(_junk_code("Cover Page"), "RC", f"RC retrieval cover sheet ({cover}) -> Junk / Cover Page",
                           1.0, confidence=conf.pass1_rule()), 1)
     step("R4g")
-    # 2026-12-16 (user: "These are Note Not Downloaded page which should be junked. I thought we had a rule for note not
-    # downloaded keywords which can ignore signature rule"; 65308488_55449263 p36): on any page, not only short ones,
+    # : on any page, not only short ones,
     # a line of its own saying the note is not in the chart makes it a placeholder -- Junk / Others before the
     # signature keep, the model and its p(keep) veto.
-    # 2026-12-16 (user: "To avoid false positive - Note not Downloaded and p(junk) > 50%"): the model must lean junk
+    # : the model must lean junk
+    # too; with no model score the rule does not fire.
     # too; with no model score the rule does not fire.
     missing = placeholder_line(text)
     if missing and p_junk is not None and p_junk > NOTE_MISSING_MIN_P_JUNK:
@@ -1279,7 +1271,7 @@ def decide(inputs: PageInputs) -> Verdict:
                      f"NOTE_MISSING: placeholder for a note not in the chart ('{missing}') -> Junk / Others",
                      1.0, confidence=conf.pass1_rule())
     step("R4h")
-    # 2026-12-16 (user: "Yes!" to junking a "Copia de Expediente Medico" cover for sure; 56177955_47032936 p1): a
+    # : a
     # Spanish records-copy cover -- the title, the patient header above it, the certification footer below -- is
     # Junk / Cover Page, before the keeps and the p(keep) veto. Not a signed page, not a page with a body.
     copy_title = copy_cover(text)
@@ -1288,10 +1280,10 @@ def decide(inputs: PageInputs) -> Verdict:
                      1.0, confidence=conf.pass1_rule())
     step("R4c")
     blank_at = float((canon().raw.get("low_content") or {}).get("model_blank_above", 0.98))
-    # 2026-12-16 (user: "Long pages can't be blank ... Blank means nearly no content"): the 99.5% Blank is the short
+    # : the 99.5% Blank is the short
     # route's only (stage.short_verdict); a page with content in its body stays Junk / Others here.
     if p_blank is not None and p_blank > blank_at:
-        # Kept (2026-11-28, user: never undone), no veto.
+        # Kept, no veto.
         return ruled(_junk_code("Others"), "RB", f"RB model p(blank) {p_blank:.1%} > {blank_at:.0%} -> Junk / Others",
                      confidence=round(p_blank, 4))
     step("R4d")
@@ -1303,7 +1295,7 @@ def decide(inputs: PageInputs) -> Verdict:
                           margin=measure.get("margin")), 1)
     record = record_cover(text)
     if record is not None:
-        # 2026-12-05 (user, a chart's page 44): an EMR print's cover -- "Patient Medical Record",
+        # An EMR print's cover -- "Patient Medical Record",
         # a Page(s) table ("Encounters 2 to 4", "Total Pages 4"). Not a contents page for the
         # continuation rule: the page after it is the first encounter.
         votes["record_cover"] = record
@@ -1328,7 +1320,7 @@ def decide(inputs: PageInputs) -> Verdict:
         return veto(ruled(CODE_COVER_PAGE, "EDC", f"EDC: EMR document cover ({covered}) -> Junk / Cover Page",
                           1.0, confidence=conf.pass1_rule()), 1)
     step("G1")
-    # 2026-12-10 (user: "Visual + Card keywords should get flagged"): a card on a page stage 1 typed
+    # : a card on a page stage 1 typed
     # visual is Junk / Cards whatever the model says (O3, p(keep) >= 99%, no longer keeps it Main);
     # a card found on strong evidence alone may still be vetoed.
     if found is not None and inputs.document_type == "visual":
@@ -1386,7 +1378,7 @@ def decide(inputs: PageInputs) -> Verdict:
     step("O1")
     return tier4(card)
 
-# Blank / Junk v2 settings (2026-11-28, user; docs/specials/BLANK_JUNK_V2_LOGIC.md).
+# Blank / Junk v2 settings.
 V2_TEXT_RULE_MAX_HW = 5.0  # B3 / B5 / J1 / J2 guard: handwriting at or over this % skips them
 V2_END_OF_REPORT_MAX_WORDS = 25  # J1: "End of Report" alone on a page under this many words
 V2_SHORT_TIER = {"S4": 1, "S5": 1, "S6": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2, "S12": 2, "S7": 2, "S8": 2,
@@ -1396,11 +1388,11 @@ INVOICE_LINE = re.compile(
     r"(?i)(?<![A-Za-z])(?:bill\s+to|remit\s+to|invoice\s+(?:number|no\.?|#|date)|due\s+date|amount\s+due|"
     r"balance\s+due|sub\s*-?\s*total|total|tax\s+id|copy\s+fee|per\s+page|records?\s+fee|"
     r"you\s+owe|pay\s+by\s+(?:credit\s+card|check)|make\s+(?:checks?\s+)?payable\s+to)(?![A-Za-z])")
-# 2026-12-23 (user: 57031907_49151817 p2, a records invoice -- "Invoice", "Invoice #", "Due Date", "You Owe 30.00", "To
-# pay by credit card" -- junked as a Record Request, not sent to the LLM): the word Invoice as a title with two
+# : the word Invoice as a title with two
+# different invoice lines is an invoice, with or without a $ sign.
 # different invoice lines is an invoice, with or without a $ sign.
 INVOICE_WORD_TITLE = re.compile(r"(?i)(?<![A-Za-z])invoice(?![A-Za-z])")
-# 2026-12-23 (user: "the word invoice is literally written. So any potential invoice keyword(s) can be checked for
+# : any of these on a junked page sends it to the blank / junk LLM's invoice question.
 # invoice"): any of these on a junked page sends it to the blank / junk LLM's invoice question.
 INVOICE_KEYWORD = re.compile(
     r"(?i)(?<![A-Za-z])(?:invoice|amount\s+due|balance\s+due|total\s+due|you\s+owe|remit\s+to|bill\s+to|"
@@ -1408,8 +1400,8 @@ INVOICE_KEYWORD = re.compile(
 
 
 def invoice_signs(text: str) -> Optional[str]:
-    """2026-12-21 (user: "Invoice related also can it be sent to LLM?"): the invoice wording on a page (an invoice /
-    statement title, Amount / Balance Due, Bill To, fees ...) for the blank / junk LLM's invoice check, or None."""
+    """: the invoice wording on a page (an invoice /
+    statement title, Amount / Balance Due, Bill To, fees...) for the blank / junk LLM's invoice check, or None."""
     title = INVOICE_TITLE.search(text or "")
     lines = [" ".join(m.group(0).lower().split()) for line in (text or "").splitlines() for m in [INVOICE_LINE.search(line)] if m]
     priced = re.search(_DOLLAR, text or "")
@@ -1424,7 +1416,7 @@ def invoice_signs(text: str) -> Optional[str]:
 
 
 def invoice_evidence(verdict: Verdict, inputs: PageInputs) -> Verdict:
-    """v2 P1 Invoicing on a tier-4 (model) verdict (2026-11-28, user): invoice pages found by
+    """v2 P1 Invoicing on a tier-4 (model) verdict: invoice pages found by
     evidence, not only when the model says invoice. I1: a dollar table and an invoice title or
     wording line; I3: a title and 2+ wording lines carrying dollar amounts -> Main, Page Type
     Invoice / Invoice Page. A verdict the invoice step already made (O2) is left alone."""
@@ -1480,16 +1472,15 @@ FAX_COVER_BOXES = re.compile(
     r"|please\s+recycle|as\s+requested)(?![A-Za-z])", re.IGNORECASE)
 
 
-# 2026-11-21 (user): "TO: Laura Curtis, ARNP   FROM: Dana Green" -- the From / To labels may
+# : "TO: Laura Curtis, ARNP FROM: Dana Green" -- the From / To labels may
 # share a line, so a label counts at a line start or after a space.
 FAX_FROM_LINE = re.compile(r"(?im)(?:^|\s)\W*(?:from|sender)\s*:")
 FAX_TO_LINE = re.compile(r"(?im)(?:^|\s)\W*(?:to|attn|attention|recipient)\s*:")
 
 
 def fax_cover_sheet(text: str) -> Optional[str]:
-    """A fax cover sheet, or None: the word Fax and 2+ of its routing boxes (Urgent, For Review,
-    Please Comment, Please Reply, Please Recycle, As Requested; 2026-11-15, user); or
-    (2026-11-20, user: "CONFIDENTIAL Fax / FROM: / TO:") a short title line naming Fax (up to 4
+    """A fax cover sheet, or None: the word Fax and 2+ of its routing boxes; or
+ a short title line naming Fax (up to 4
     words) with a From line and a To line."""
     if not FAX_WORD.search(text or ""):
         return None
@@ -1511,8 +1502,7 @@ FAX_ROUTING = re.compile(r"(?im)^\W*(?:to|attn|attention|recipient|from|sender)\
 
 
 def fax_routing(text: str) -> Optional[str]:
-    """A fax routing block (2026-11-19, user: a short "To: ... Fax: (555) 123-4567" page is Junk
-    even when it names a provider): a fax number and a To / Attn / From line, or None."""
+    """A fax routing block: a fax number and a To / Attn / From line, or None."""
     number = FAX_NUMBER.search(text or "")
     if number is None or not FAX_ROUTING.search(text or ""):
         return None
@@ -1520,7 +1510,7 @@ def fax_routing(text: str) -> Optional[str]:
 
 
 def fax_unsigned(inputs: PageInputs) -> Optional[str]:
-    """2026-11-02 (user): the fax word the page's header band prints when the page has no
+    """: the fax word the page's header band prints when the page has no
     signature at all (canon ``fax_unsigned``); None otherwise or outside pass 2."""
     cfg = canon().raw.get("fax_unsigned") or {}
     if not cfg.get("enabled", True) or signature_keeps(inputs.signed, page_p_junk(inputs), inputs.neighbour_signed, inputs.patient_signed):
@@ -1528,7 +1518,7 @@ def fax_unsigned(inputs: PageInputs) -> Optional[str]:
     fax = _terms(cfg.get("fax_terms") or [])
     if fax is None:
         return None
-    # The page's section headers (stage 6), not a band of the page (2026-11-03, user).
+    # The page's section headers (stage 6), not a band of the page.
     header = "\n".join(inputs.headings)
     found = fax.search(header) if header else None
     return found.group(0) if found else None
@@ -1539,7 +1529,7 @@ SHORT_RULE = "short_page:"
 
 def note_content(inputs: PageInputs) -> Optional[str]:
     """Why the page is part of a note (the fax rules never junk it), or None: a Progress Note
-    header, ICD-10 codes or a medication list on it (2026-11-19, user)."""
+    header, ICD-10 codes or a medication list on it."""
     from modules.blank_junk.pn_headers import clinical_sections_on
 
     sections = clinical_sections_on(inputs.text or "", inputs.headings)
@@ -1555,7 +1545,7 @@ def note_content(inputs: PageInputs) -> Optional[str]:
 INVOICE_RULE = "INVOICE"
 
 
-# 2026-12-14 (user; 70092305_56516059 page 47, "Patient Consent for Use and Disclosure of Protected Health
+# : a consent / authorization / privacy notice form is the patient's, Main.
 # Information" junked as Others): a consent / authorization / privacy notice form is the patient's, Main.
 CONSENT_RULE = "CONSENT"
 RULE_SUPPORT[CONSENT_RULE] = 0.95
@@ -1570,8 +1560,8 @@ CONSENT_MIN_WORDS = 60
 CONSENT_TITLE_LINES = 8
 
 
-# 2026-12-15 (user; 57589924_48953552 page 2, "Urgent Request for RADV Medical Records" from the plan / vendor to
-# the provider's office): a letter asking for medical records is Junk / Record Request/Transmittal. Two different
+# : a letter asking for medical records is Junk / Record Request/Transmittal. Two different
+# request phrases, and no ICD-10 code on the page.
 # request phrases, and no ICD-10 code on the page.
 RECORD_REQUEST_PHRASES = re.compile(
     r"(?i)\b(?:request\s+for\s+(?:\w+\s+){0,3}medical\s+records|medical\s+records?\s+requests?|"
@@ -1579,15 +1569,15 @@ RECORD_REQUEST_PHRASES = re.compile(
     r"(?:submit|send|provide|upload|fax|mail)\s+(?:the\s+|your\s+)?(?:\w+\s+){0,2}(?:medical\s+)?records|"
     r"pending\s+medical\s+records|previous\s+request|risk\s+adjustment|data\s+validation\s+audit|"
     r"medical\s+record\s+review|chart\s*(?:retrieval|request)|records?\s*retrieval|dates?\s+of\s+service\s+requested|"
-    # 2026-12-20 (user: 52755688_48221217 page 3, SummaCare's "Request for Medical Records" letter not junked): the
+    # : the
     # plan's wording -- "review member medical records", "send the requested information", "Dear Provider", its
     # ChartRetrieval mailbox.
     r"review\s+(?:\w+\s+){0,2}medical\s+records|send\s+(?:us\s+)?the\s+requested\s+(?:information|records|documentation)|"
     r"dear\s+provider)")
 
 
-# 2026-12-15 (user: "word advantmed is a junk word"): the records vendor's own pages (its request letters, cover
-# and member detail sheets) are junk. A fax header line ("From: Advantmed FAX ... Page 2 of 3"), which a clinical
+# : the records vendor's own pages (its request letters, cover
+# and member detail sheets) are junk. A fax header line ("From: Advantmed FAX... Page 2 of 3"), which a clinical
 # page faxed through the vendor also carries, does not count.
 VENDOR_WORD = re.compile(r"(?i)(?<![A-Za-z])advantmed(?![A-Za-z])")
 FAX_HEADER_LINE = re.compile(r"(?i)\bfax\b|\bpage\s*\d+\s*(?:of|/)\s*\d+")
@@ -1598,9 +1588,9 @@ def vendor_page(text: str) -> bool:
     return any(VENDOR_WORD.search(line) and not FAX_HEADER_LINE.search(line) for line in (text or "").splitlines())
 
 
-# 2026-12-15 (user: "Note not downloaded in short page with electronic signature is also junk"): a short page that
+# : a short page that
 # stands in for a note not in the chart -- its signed / electronically signed line describes the missing note.
-# 2026-12-16 (user: "Note not downloaded page still not junked. check logic"): also "could not be downloaded",
+# : also "could not be downloaded",
 # "unable to download the note", and a line that is only "Not Downloaded".
 NOTE_NOT_HERE = re.compile(
     r"(?i)\b(?:note|document|report|record|encounter|visit|letter)s?\b[^\n]{0,40}?\b"
@@ -1618,7 +1608,7 @@ def note_not_here(text: str) -> Optional[str]:
     return None
 
 
-# 2026-12-16 (user): "Copia de Expediente Medico" / "Copia del Record Medico" as a line of its own.
+# : "Copia de Expediente Medico" / "Copia del Record Medico" as a line of its own.
 COPY_COVER_TITLE = re.compile(r"(?i)^\W*copia\s+del?\s+(?:expediente|record|r[eé]cord)\b[^\n]{0,30}$")
 COPY_COVER_MAX_WORDS = 150  # the title, the patient header and the long certification footer; a note has more
 
@@ -1647,13 +1637,13 @@ def placeholder_line(text: str) -> Optional[str]:
     return None
 
 
-# 2026-12-20 (user: 67993561_56071806 page 37 "Scanned Documents" and 67994107_56072389 page 34 "Consents" -- an EMR's
+# : Junk / Cover Page.
 # cover over a scanned document: banner, a section bar, "Document Type: / Service Date/Time: / Result Status: /
 # Document Subject: / Sign Information:", "*** Clinical Documentation Content on Following Page ***"): Junk / Cover Page.
 EMR_COVER_POINTER = re.compile(r"(?i)\bcontents?\s+(?:is\s+|are\s+)?on\s+(?:the\s+)?(?:following|next)\s+pages?\b")
 EMR_COVER_FIELDS = re.compile(r"(?i)\b(?:document\s+type|service\s+date\s*/\s*time|result\s+status|document\s+subject|"
                               r"sign\s+information)\s*:")
-# 2026-12-20 (user: "They have Consents, Graph, Notes or words like that as headers"): the EMR's category bar.
+# : the EMR's category bar.
 EMR_COVER_TITLE = re.compile(r"(?i)^\W*(?:scanned\s+)?(?:documents?|consents?|graphs?|notes?|forms?|correspondence|media|"
                              r"images?|results?|reports?|scanned\s+documents?)\W*$")
 EMR_COVER_TITLE_TAIL = 4  # the bar is among the page's last lines: nothing but the footer below it
@@ -1704,8 +1694,8 @@ def consent_form(text: str) -> Optional[str]:
 
 
 def post_process(verdict: Verdict, inputs: PageInputs) -> Verdict:
-    """After the ladder (2026-11-08, user: the lab result and clinical content keeps are ladder rules):
-    a junked consent / authorization form is Main (2026-12-14, user)."""
+    """After the ladder:
+    a junked consent / authorization form is Main."""
     if verdict.code in (CODE_MAIN, CODE_BLANK, CODE_INVOICE):
         return verdict
     title = consent_form(inputs.text or "")
@@ -1719,13 +1709,13 @@ def post_process(verdict: Verdict, inputs: PageInputs) -> Verdict:
                    strength=rule_strength(CODE_MAIN, CONSENT_RULE, p_keep, p_junk))
 
 
-# 2026-11-06 (user): an ICD-10-CM code as printed ("I11.0", "E11.319", "F03.C0", "Z68.1"):
+# : an ICD-10-CM code as printed ("I11.0", "E11.319", "F03.C0", "Z68.1"):
 # a letter, a digit, a digit or letter, a dot, 1-4 more.
 ICD10_CODE = re.compile(r"(?<![A-Za-z0-9])[A-TV-Z][0-9][0-9A-Z]\.[0-9A-Z]{1,4}(?![A-Za-z0-9])")
 SOCIAL_HISTORY = re.compile(r"(?<![A-Za-z])social\s+history(?![A-Za-z])", re.IGNORECASE)
 SOCIAL_HISTORY_LINE = re.compile(r"^\W*social\s+history\W*$", re.IGNORECASE | re.MULTILINE)
-# 2026-11-15 (user): a medication list with doses is Main, like a lab result. A dose = a number and
-# a unit (mg, mcg, mL, units, mEq ...). 3+ different doses, or a Medication(s) / Rx / Prescription
+# : a medication list with doses is Main, like a lab result. A dose = a number and
+# a unit (mg, mcg, mL, units, mEq...). 3+ different doses, or a Medication(s) / Rx / Prescription
 # word and 2+.
 MEDS_RULE = "MEDS"
 RULE_SUPPORT[MEDS_RULE] = 0.95
@@ -1750,7 +1740,7 @@ RULE_SUPPORT[CLINICAL_CONTENT_RULE] = 0.95
 
 
 def clinical_content_signs(inputs: PageInputs) -> Optional[str]:
-    """2026-11-06 (user): why a junk page is clinical content -- 2+ distinct ICD-10 codes on it
+    """: why a junk page is clinical content -- 2+ distinct ICD-10 codes on it
     (canon ``clinical_content_keep.min_icd_codes``), or a Social History section header (stage 6,
     or a line of its own) -- or None."""
     cfg = canon().raw.get("clinical_content_keep") or {}
@@ -1761,7 +1751,7 @@ def clinical_content_signs(inputs: PageInputs) -> Optional[str]:
     if len(codes) >= int(cfg.get("min_icd_codes", 2)):
         shown = ", ".join(codes[:4]) + (f" (+{len(codes) - 4})" if len(codes) > 4 else "")
         return f"{len(codes)} ICD-10 codes ({shown})"
-    # 2026-11-19 (user): two or more Progress Note sections on the page (pn_headers.py, matched
+    # : two or more Progress Note sections on the page (pn_headers.py, matched
     # loosely: "Orders", "Plan of Care", "Diagnoses") make it a note.
     from modules.blank_junk.pn_headers import clinical_sections_on
 
@@ -1776,7 +1766,7 @@ def clinical_content_signs(inputs: PageInputs) -> Optional[str]:
 
 
 def _keep_clinical_content(verdict: Verdict, inputs: PageInputs) -> Verdict:
-    """2026-11-06 (user): a junk page with ICD-10 codes or a Social History header is Main.
+    """: a junk page with ICD-10 codes or a Social History header is Main.
     Blank stays Blank; a Junk / Invoice page goes to the INVOICE rule."""
     if verdict.code in (CODE_MAIN, CODE_BLANK, CODE_INVOICE):
         return verdict
@@ -1799,33 +1789,33 @@ def _model_probs(inputs: PageInputs) -> tuple[Optional[float], Optional[float], 
     return float(bert["p_keep"]), float(bert["p_junk"]), float(bert.get("p_blank") or 0.0)
 
 
-# 2026-11-08 (user): a contents page -- "Index" / "Contents" as a title and page numbers -- is
+# : a contents page -- "Index" / "Contents" as a title and page numbers -- is
 # Junk / Others. The title is a line of its own (or a section header), so "Body Mass Index"
 # inside a sentence never counts; the page numbers are lines ending in a page number after
-# dot leaders or spaces ("Progress Note ....... 12"), or "Page 3" / "Pages 4-7".
-# 2026-11-21 (user): a "Documents" / "Document List" page (# Date Type Subject, one line per
+# dot leaders or spaces ("Progress Note....... 12"), or "Page 3" / "Pages 4-7".
+# : a "Documents" / "Document List" page (# Date Type Subject, one line per
 # document) is the same kind of list.
 INDEX_TITLE = re.compile(r"^\W*(?:table\s+of\s+contents|contents|(?:document\s+|chart\s+|record\s+)?index"
                          r"|documents|documents?\s+list|list\s+of\s+documents)\W*$",
                          re.IGNORECASE | re.MULTILINE)
-# 2026-12-13 (user; 65308488_55449263 page 1, a fax cover letter: "Interactive Patient Chart Contents:" and
-# 18 dated entries): a few words before "Contents" make a title too ("Patient Chart Contents",
+# : a few words before "Contents" make a title too ("Patient Chart Contents",
+# "Interactive Patient Chart Contents:"). Not "Index" -- "Body Mass Index" must never count.
 # "Interactive Patient Chart Contents:"). Not "Index" -- "Body Mass Index" must never count.
 INDEX_TITLE_WIDE = re.compile(r"^\W*(?:[A-Za-z]+\s+){1,4}contents\W*$", re.IGNORECASE | re.MULTILINE)
 PAGE_NUMBER_LINE = re.compile(r"^(?=.*[A-Za-z]).*?(?:\.{2,}|\s)\s*\d{1,4}\s*$|\bpages?\s*\d{1,4}(?:\s*[-\u2013]\s*\d{1,4})?\b",
                               re.IGNORECASE)
 INDEX_MIN_PAGE_LINES = 3
-# 2026-11-15 (user): a contents page of encounters lists dates, not page numbers
+# : a contents page of encounters lists dates, not page numbers
 # ("Encounter: 4/14/2026 9:15:00 AM"): a line with a date counts as an entry too.
 INDEX_ENTRY_DATE = re.compile(r"(?<!\d)\d{1,2}/\d{1,2}/\d{2,4}(?!\d)|(?<!\d)\d{4}-\d{1,2}-\d{1,2}(?!\d)")
 
 
-# 2026-11-20 (user): the contents title must sit in the top third of the page, and then it is
+# : the contents title must sit in the top third of the page, and then it is
 # enough on its own -- no page numbers or dates needed after it.
 INDEX_TOP_FRACTION = 1 / 3
 # Entries (page numbers or dates) must be at least this share of the lines after the title.
 INDEX_MIN_ENTRY_SHARE = 0.4
-# 2026-12-13 (user): a title lower down the page (a cover letter's list of the records it sends) is a
+# : a title lower down the page (a cover letter's list of the records it sends) is a
 # contents page when a long list follows it: this many entries, and this share of the lines after it.
 INDEX_LOW_MIN_ENTRIES = 8
 INDEX_LOW_MIN_ENTRY_SHARE = 0.6
@@ -1866,7 +1856,7 @@ def _entry(line: str) -> bool:
 
 
 def index_measure(text: str, headings: tuple[str, ...] = (), lines: Any = None) -> Optional[dict[str, Any]]:
-    """A contents page's measures, for its confidence (2026-11-21, user): the share of the lines
+    """A contents page's measures, for its confidence: the share of the lines
     after the title that are entries, and where the title sits; ``margin`` how far both are past
     their cuts (INDEX_MIN_ENTRY_SHARE, INDEX_TOP_FRACTION). None when it is not one."""
     if index_page(text, headings, lines) is None:
@@ -1889,7 +1879,7 @@ def index_measure(text: str, headings: tuple[str, ...] = (), lines: Any = None) 
 def index_page(text: str, headings: tuple[str, ...] = (), lines: Any = None) -> Optional[str]:
     """Why the page is a contents / index page, or None: "Table of Contents" / "Contents" /
     "Index" as a title (a line of its own, or a section header) in the top third of the page,
-    followed by 3+ entries with page numbers or dates (2026-11-20, user)."""
+    followed by 3+ entries with page numbers or dates."""
     title = _index_title(text)
     title_text = title.group(0).strip() if title else next(
         (h for h in headings or () if INDEX_TITLE.fullmatch(str(h).strip())), None)
@@ -1905,8 +1895,8 @@ def index_page(text: str, headings: tuple[str, ...] = (), lines: Any = None) -> 
     numbered = sum(1 for line in rest if _entry(line))
     if numbered < INDEX_MIN_PAGE_LINES:
         return None
-    # 2026-11-20 (user): mostly entries -- a note that opens with a "Table of Contents" bar and
-    # then has its content (with a few dates in it) is not a contents page. 2026-11-21 (user):
+    # : mostly entries -- a note that opens with a "Table of Contents" bar and
+    # then has its content (with a few dates in it) is not a contents page.:
     # the short item names under an entry ("Letter_To_Patient", "APSO Summary", "intake_note")
     # are part of the list: only lines of 4+ words that are not entries count against it.
     content = sum(1 for line in rest if not _entry(line) and len(re.findall(r"[A-Za-z0-9]+", line)) >= 4)
@@ -1918,7 +1908,7 @@ def index_page(text: str, headings: tuple[str, ...] = (), lines: Any = None) -> 
     return f"'{title_text}' {where} and {numbered} lines with page numbers or dates"
 
 
-# 2026-12-05 (user): an EMR print's cover page (eClinicalWorks "Patient Medical Record": a
+# : an EMR print's cover page (eClinicalWorks "Patient Medical Record": a
 # Page(s) table of sections with page ranges and a Total Pages row).
 RECORD_TOTAL_PAGES = re.compile(r"\btotal\s+pages?\b\W*\d{1,4}\b", re.IGNORECASE)
 PAGE_RANGE_CELL = re.compile(r"^(?=.*[A-Za-z]).*?\b\d{1,4}\s*(?:to|-|\u2013)\s*\d{1,4}\s*$", re.IGNORECASE)
@@ -1943,12 +1933,12 @@ def record_cover(text: str) -> Optional[str]:
 
 def index_entries(text: str) -> int:
     """Lines that read as contents entries (a page number or a date), for a contents page's
-    continuation (stage._classify, 2026-11-15)."""
+    continuation."""
     return sum(1 for line in (text or "").splitlines()
                if PAGE_NUMBER_LINE.search(line.strip()) or INDEX_ENTRY_DATE.search(line))
 
 
-# 2026-11-08 (user): the short page rules (stage._classify) read these.
+# : the short page rules (stage._classify) read these.
 END_OF_REPORT = re.compile(r"\bend\s+of\s+(?:the\s+)?report\b", re.IGNORECASE)
 CREDENTIAL = re.compile(
     r"(?<![A-Za-z])(?:M\.?D|D\.?O|N\.?P|PA-?C|P\.?A|FNP(?:-[BC]{1,2})?|APRN|ARNP|DNP|DPM|DDS|DMD|O\.?D|CNM|CRNA|"
@@ -1956,7 +1946,7 @@ CREDENTIAL = re.compile(
 
 
 def provider_in_text(text: str) -> Optional[str]:
-    """A provider in the page text (2026-11-20, user): a name followed by a credential from the
+    """A provider in the page text: a name followed by a credential from the
     credentials canon ("Roberto Velasco MD", "Jane Roe, NP") -- the same reading as kv_extract's
     credentials rule (a state + ZIP or eye notation is not one); the match, or None."""
     from modules.extraction.provider_credentials.extract import (
@@ -2000,7 +1990,7 @@ def provider_or_date(text: str, provider: bool, signer: str = "") -> Optional[st
     return None
 
 
-# RF (2026-11-23, user): a "Financials" / "Financial Summary" heading -- a line that is the
+# RF: a "Financials" / "Financial Summary" heading -- a line that is the
 # heading alone (markdown / table markup aside) or a stage 6 section heading.
 FINANCIAL_HEADING = re.compile(r"^\W*(financials?|financial\s+summary)\W*$", re.IGNORECASE)
 
@@ -2014,7 +2004,7 @@ def financial_heading(text: str, headings: Any = ()) -> Optional[str]:
     return None
 
 
-# RC (2026-11-24, user): the cover sheet a chart-retrieval vendor puts on top of the records.
+# RC: the cover sheet a chart-retrieval vendor puts on top of the records.
 RETRIEVAL_MARK = re.compile(r"^\W*(retrieved\s+by\b|measure\s*/\s*dates?\s+of\s+service\b)", re.IGNORECASE | re.MULTILINE)
 RETRIEVAL_LABELS = re.compile(r"^\W*(patient\s+name|patient\s+date\s+of\s+birth|date\s+of\s+birth|dob|provider|"
                               r"measure|dates?\s+of\s+service)\s*:", re.IGNORECASE | re.MULTILINE)
@@ -2038,7 +2028,7 @@ ANY_DATE = re.compile(
     re.IGNORECASE)
 
 
-# 2026-11-14 (user): every Junk / Invoice page is Main (Invoice / Invoice Page) -- the money
+# : every Junk / Invoice page is Main (Invoice / Invoice Page) -- the money
 # amount + Invoice / Due Date check is gone -- except a terms page. Terms wording: T&C, Terms and
 # Conditions, Payment Terms and the like, and Payment Instructions.
 TERMS_PAGE = re.compile(
@@ -2069,7 +2059,7 @@ TABLE_DOLLAR = re.compile(
 
 def invoice_table(inputs: PageInputs) -> Optional[str]:
     """A dollar amount in a table of Final OCR 1 (Docling), else of the Final OCR text: the
-    amount, or None (2026-11-14, user: a table of dollar amounts is an invoice)."""
+    amount, or None."""
     for text in (inputs.final1_text, inputs.text):
         hit = TABLE_DOLLAR.search(text or "")
         if hit:
@@ -2089,8 +2079,7 @@ def terms_text(text: str) -> Optional[str]:
 
 def terms_page(inputs: PageInputs) -> Optional[str]:
     """The terms wording on a Junk / Invoice page that comes BEFORE anything invoice-like, or
-    None (2026-11-14, user: terms or payment instructions before the invoice = a terms page;
-    after it, e.g. "Please refer to the Payment Terms & Conditions on next page", an invoice).
+    None.
     Final OCR text first, else Tesseract's."""
     for text in (inputs.text or "", inputs.prelim_text or ""):
         hit = TERMS_PAGE.search(text)
@@ -2102,9 +2091,9 @@ def terms_page(inputs: PageInputs) -> Optional[str]:
     return None
 
 
-# The word "card" (2026-12-01): card_rules.card_word, from canon (card / tarjeta).
+# The word "card": card_rules.card_word, from canon (card / tarjeta).
 
-# 2026-11-15 (user): a care provider's own page (a surgery center's billing letter) the model
+# : a care provider's own page (a surgery center's billing letter) the model
 # filed as an invoice, with no invoice wording on it: Main, and page classification decides.
 FACILITY_WORDS = re.compile(
     r"(?<![A-Za-z])(?:surg(?:ery|ical)\s+cent(?:er|re)|ambulatory\s+surgery|hospital|clinics?"
@@ -2117,13 +2106,13 @@ def _invoice_wording(inputs: PageInputs) -> bool:
 
 
 def _keep_invoice(verdict: Verdict, inputs: PageInputs) -> Verdict:
-    """There is no Junk / Invoice (2026-11-07, user). An invoice page is Main (page_classify:
-    Invoice / Invoice Page), unless it is a terms page -> Junk / Others (2026-11-14, user):
+    """There is no Junk / Invoice. An invoice page is Main (page_classify:
+    Invoice / Invoice Page), unless it is a terms page -> Junk / Others:
       1. a table with a dollar amount (Final OCR 1 / Docling) -> Invoice; terms can't overrule it;
       2. terms wording / Payment Instructions before the invoice wording, or with none -> Junk / Others;
       3. no invoice wording (Invoice, Bill To, Amount / Balance Due, Total, a $ amount) but a care
-         provider's name (Surgery Center, Hospital, Clinic, Medical Center ...) -> Main, NOT an
-         invoice: page classification decides its type (2026-11-15, user);
+         provider's name (Surgery Center, Hospital, Clinic, Medical Center...) -> Main, NOT an
+         invoice: page classification decides its type;
       4. otherwise (invoice wording, terms after it or none) -> Invoice.
     A card the model called an invoice is already Junk / Cards (decide)."""
     if verdict.code != CODE_INVOICE:
@@ -2131,8 +2120,8 @@ def _keep_invoice(verdict: Verdict, inputs: PageInputs) -> Verdict:
     table = invoice_table(inputs)
     terms = None if table is not None else terms_page(inputs)
     if terms is not None:
-        # 2026-12-14 (user: "Any communication from hospital to patient including their invoices, bills and all
-        # non clinical is not junk"; "Invoices all together ... are not junk"): every invoice is kept, its terms
+        # : every invoice is kept, its terms
+        # page too -- no longer Junk / Others.
         # page too -- no longer Junk / Others.
         verdict.votes["invoice_terms"] = f"terms page ('{terms}' before the invoice): kept"
     facility = None if table is not None or _invoice_wording(inputs) else FACILITY_WORDS.search(
@@ -2158,7 +2147,7 @@ def _keep_invoice(verdict: Verdict, inputs: PageInputs) -> Verdict:
 
 
 def lab_result_words(inputs: PageInputs) -> Optional[list[str]]:
-    """2026-11-04 (user): the words that make a page a lab result -- one term of every group
+    """: the words that make a page a lab result -- one term of every group
     in canon ``lab_keep.all_of`` (Lab, Reference Range, Value) -- or None."""
     cfg = canon().raw.get("lab_keep") or {}
     if not cfg.get("enabled", True):

@@ -1,4 +1,4 @@
-/** The chart viewer's keys (2026-12-15, user), listed in the profile menu. None fires while typing in a box. */
+/** The chart viewer's keys, listed in the profile menu. None fires while typing in a box. */
 export const KEYBOARD_SHORTCUTS: [string, string][] = [
   ["← / →", "Previous / next page"],
   ["Shift + →", "Next chart"],

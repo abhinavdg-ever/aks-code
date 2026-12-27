@@ -291,8 +291,8 @@ def _blob_client_kwargs() -> dict:
         connection_pool_maxsize=AZURE_BLOB_CONNECTION_POOL_SIZE
     )
     # A page image in one GET (up to 64 MB) rather than 4 MB chunks, with room for a slow
-    # read: a broken chunked read surfaces as "Unable to stream download" (2026-11-10; the
-    # same settings review-ui has had since 2026-10-27).
+    # read: a broken chunked read surfaces as "Unable to stream download".
+    # same settings review-ui has had).
     kwargs.update(
         max_single_get_size=64 * 1024 * 1024,
         max_chunk_get_size=8 * 1024 * 1024,
@@ -518,7 +518,7 @@ def list_chart_prefixes(container: str, prefix: str) -> list[str]:
     pref = normalize_prefix(prefix)
 
     def _list() -> list[str]:
-        # 2026-11-10 (user, Windows laptop): listing every page image under the prefix was
+        # Listing every page image under the prefix was
         # thousands of entries in multi-MB responses, cut off midway on a slow or inspected
         # connection ("Response ended prematurely"). Now: the folder names only (one small
         # response), then each folder's first page of names until an image turns up.

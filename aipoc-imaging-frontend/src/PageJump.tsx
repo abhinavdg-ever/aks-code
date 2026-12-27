@@ -56,7 +56,7 @@ export default function PageJump({
         onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
         onBlur={commit}
         // Full view: the box sits on the page stage and its draggable toolbar. Keep its presses
-        // and keys to itself so neither pan, drag nor a page hotkey takes them (2026-12-08, user).
+        // and keys to itself so neither pan, drag nor a page hotkey takes them.
         onPointerDown={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {

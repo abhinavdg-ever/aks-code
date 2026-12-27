@@ -53,7 +53,7 @@ def _build_variants(data: dict[str, Any]) -> dict[str, frozenset[str]]:
     return {name: frozenset(same) for name, same in out.items()}
 
 
-# resources/canon/member_name_variants_canon.json (2026-10-27, user): Bill = William, Bob = Robert.
+# resources/canon/member_name_variants_canon.json: Bill = William, Bob = Robert.
 _VARIANTS: CanonFile[dict[str, frozenset[str]]] = CanonFile(
     CANON_DIR / "member_name_variants_canon.json", _build_variants
 )
@@ -104,7 +104,7 @@ def _compact(text: str) -> str:
 def is_full(token: str, name: str) -> bool:
     """The token is the whole name part. A part of several words ("Le Blanc", "De La Cruz")
     also matches written as one ("LeBlanc"), and as its words side by side (merge_compound)
-    (2026-10-27, user)."""
+."""
     if not name:
         return False
     if token.casefold() == name.casefold():
@@ -118,7 +118,7 @@ def is_full(token: str, name: str) -> bool:
 def merge_compound(span: list[str], *names: str) -> list[str]:
     """The words of a multi-word name part, side by side in the span, as one token: "Le",
     "Blanc" -> "Le Blanc", so the rules see the part whole. Also a one-word name part
-    written as two or three words (2026-10-29, user): "Miller-Cook" (Miller, Cook) beside a
+    written as two or three words: "Miller-Cook" (Miller, Cook) beside a
     manifest "MillerCook" is "MillerCook"."""
     out = list(span)
     for name in names:
@@ -233,7 +233,7 @@ def _expand(tokens: list[str], start: int, end: int) -> tuple[int, int]:
     return start, end
 
 
-# Client workbook rows 43-48 (2026-11-29, user): for a three-name member, two names matching with a
+# Client workbook rows 43-48: for a three-name member, two names matching with a
 # DIFFERENT full third name ("Ronald Smith Jose", "Robert Smith John" for Robert Smith Jose) is
 # another person. The span keeps that third name instead of trimming to the member's two words.
 WRONG_KINDS = {TWO_FULL_WRONG}
@@ -312,13 +312,13 @@ def _broken_name(span: list[str], names: tuple[str, ...]) -> bool:
         return False
     inside = span[hits[0] : hits[-1] + 1]
     # A date or number, or a field label ("Name", "Phone"), between the name's words:
-    # two fields of a form, not one name (2026-11-01).
+    # two fields of a form, not one name.
     return any(any(c.isdigit() for c in token) or (is_label(token) and not _touches(token, *names))
                for token in inside)
 
 
 def _split_name_hits(span: list[str], names: tuple[str, ...]) -> list[int]:
-    """2026-12-16 (user: "Regex not matching Anderson-Lee on the whole?"; manifest AndersonLee, page "Anderson-Lee"):
+    """:
     the words of a one-word name part written as two or three ("Anderson", "Lee"), as merge_compound joins them --
     so the shown name keeps them instead of stopping at the first name."""
     out: list[int] = []
@@ -335,7 +335,7 @@ def _split_name_hits(span: list[str], names: tuple[str, ...]) -> list[int]:
 
 
 def _name_only(span: list[str], names: tuple[str, ...]) -> str:
-    """The span from its first to its last word of the member's name (2026-11-01): the
+    """The span from its first to its last word of the member's name: the
     widening to name-like neighbours must not keep 'Female' or a heading word after the
     name. A name part written with a hyphen ("Parker-Hill") is shown as written."""
     hits = [i for i, token in enumerate(span) if _touches(token, *names)] + _split_name_hits(span, names)

@@ -36,10 +36,10 @@ export type PageGroundTruth = {
   /** Yes / No. Older rows hold credentials here (see gtCredentials). */
   providerSignature?: string | null;
   providerCredentials?: string | null;
-  /** Free text (2026-10-27, user): page_subtype and provider_specialty. */
+  /** Free text: page_subtype and provider_specialty. */
   pageSubtype?: string | null;
   specialty?: string | null;
-  /** Encounter type (2026-10-27, user): page_ground_truth.encounter_label, since
+  /** Encounter type: page_ground_truth.encounter_label, since
    * encounter_type holds the page-type label of the client sheet. */
   encounterLabel?: string | null;
   tilt?: string | null;
@@ -50,7 +50,7 @@ export type PageGroundTruth = {
   isDuplicate?: string | null;
   /** The Handwritten % band, as picked (page_ground_truth.handwritten_pct). */
   handwrittenPct?: string | null;
-  /** Progress Note section: Note / Additional / Signature (the note-end page); 2026-12-06. */
+  /** Progress Note section: Note / Additional / Signature (the note-end page). */
   noteSection?: string | null;
 };
 
@@ -220,7 +220,7 @@ function codeableMark(
   if (missing(gt)) return [];
   const shown = displayCodeable(gt);
   if (!known || missing(pipeline)) return bit(shown, "unknown");
-  // 2026-11-30 (user): Codable vs Codable or Discharge, Non-Codable vs Non-Codable; else a mismatch
+  // : Codable vs Codable or Discharge, Non-Codable vs Non-Codable; else a mismatch
   // (a ground-truth Discharge or Not Sure too).
   const side = (value: string) => {
     const t = fold(displayCodeable(value));
@@ -232,15 +232,14 @@ function codeableMark(
   return bit(shown, right_ ? "match" : "mismatch");
 }
 
-/** Is Invoice set on the ground truth: Yes / Y / True / 1 (2026-11-14, user: is_invoice = 1
- * counts as well as Yes). */
+/** Is Invoice set on the ground truth: Yes / Y / True / 1. */
 export function invoiceFlag(value: string | null | undefined): boolean {
   const folded = fold(value);
   return /^1(\.0+)?$/.test(folded) || yesNo(folded) === "yes";
 }
 
 /** Blank Page / Junk Page collapsed into the pipeline's own format. An invoice is a Main
- * page (2026-11-14, user: every Junk / Invoice page is Main), so Is Invoice = Yes / 1 means
+ * page, so Is Invoice = Yes / 1 means
  * "No" (not blank / junk) unless Blank or Junk itself says Yes. */
 export function blankJunkTruth(gt: PageGroundTruth): string | null {
   const blank = yesNo(gt.blankPage);
@@ -252,7 +251,7 @@ export function blankJunkTruth(gt: PageGroundTruth): string | null {
 }
 
 /** The ground truth's page type: Encounter Type, else the Page Type cell; Is Invoice = Yes / 1
- * with neither makes it Invoice (2026-11-14, user). */
+ * with neither makes it Invoice. */
 export function gtPageTypeLabel(gt: PageGroundTruth): string | null | undefined {
   const label = missing(gt.encounterType) ? gt.pageType : gt.encounterType;
   return missing(label) && invoiceFlag(gt.isInvoice) ? "Invoice" : label;
@@ -268,7 +267,7 @@ function blankJunkMark(
   if (!expected) return [];
   if (!known || missing(pipeline)) return bit(expected, "unknown");
   const left = fold(expected);
-  // 2026-11-15 (user): duplicates are not part of Blank / Junk -- a duplicate is scored on its
+  // : duplicates are not part of Blank / Junk -- a duplicate is scored on its
   // Blank / Junk value (No) like any page, and on the Is Duplicate row. ``duplicate`` is unused.
   void duplicate;
   const right = fold(pipeline);
@@ -300,7 +299,7 @@ function pageTypeNames(value: string | null | undefined): string[] {
 
 const CANON_FUZZY = new Map<string, string | null>();
 
-/** 2026-12-20 (user: "spelling mistakes like referrel and all can match?"): a GT label's canon entry -- its
+/**: a GT label's canon entry -- its
  * own key, else the one closest canon label within 1 letter (2 for 9+ letters; none under 5 letters, and none
  * when two labels are as close). page_type_canon.py canon_key does the same. */
 function canonEntry(name: string): GtCanonEntry | undefined {
@@ -375,13 +374,13 @@ type GtCanonEntry = { label: string; status: "mapped" | "ambiguous" | "exclude";
 const GT_CANON = (gtPageTypeCanon as { labels: Record<string, GtCanonEntry> }).labels;
 
 /** Every client GT page-type label the canon scores, A to Z: the Page Type ground-truth
- * options (2026-10-26, user). */
+ * options. */
 export const GT_PAGE_TYPE_LABELS: readonly string[] = Object.values(GT_CANON)
   .map((entry) => entry.label)
   .sort((a, b) => a.localeCompare(b));
 
 /** Our L1s, the Page Type ground-truth options, and the L2s under each, which Page
- * Subtype offers once an L1 is picked (pageTaxonomy.json; 2026-10-26, user). */
+ * Subtype offers once an L1 is picked. */
 export const PAGE_L1_CHOICES: readonly string[] = pageTaxonomy.L1;
 const PAGE_L2 = pageTaxonomy.L2 as Record<string, string[]>;
 const OUR_L1 = new Set(PAGE_L1_CHOICES.map((name) => acceptKey(name)).filter((name) => name !== "others"));
@@ -396,7 +395,7 @@ export function pageL2Choices(l1: string | null | undefined): readonly string[] 
   return name ? PAGE_L2[name] ?? [] : ALL_L2;
 }
 
-/** 2026-11-06 (user): a Page Subtype that is not one of its Page Type's L2s is cleared. True
+/**: a Page Subtype that is not one of its Page Type's L2s is cleared. True
  * when the subtype is empty, the type is not one of our L1s (nothing to check against), or the
  * subtype is one of the type's L2s. */
 export function subtypeFitsType(l1: string | null | undefined, l2: string | null | undefined): boolean {
@@ -414,7 +413,7 @@ export const PAGE_L2_ALL: readonly string[] = ALL_L2;
 /** The Specialty ground-truth options. */
 export const SPECIALTY_CHOICES: readonly string[] = pageTaxonomy.specialty;
 /** The Provider Credentials master list: the client's reference list, then the
- * extractor's (pageTaxonomy.json; 2026-10-27, user). */
+ * extractor's. */
 export const CREDENTIAL_CHOICES: readonly string[] = pageTaxonomy.provider_credentials;
 
 /** Our path, L1 first, from a composed page type split by ``splitPageType``:
@@ -423,13 +422,13 @@ export const CREDENTIAL_CHOICES: readonly string[] = pageTaxonomy.provider_crede
 function ourPath(pageType: string | null | undefined, pageSubtype: string | null | undefined): string[] {
   const family = text(pageType);
   const sub = text(pageSubtype);
-  // The sub-type reads "Diagnostic Study (Echocardiogram Report)" since 2026-11-15
+  // The sub-type reads "Diagnostic Study (Echocardiogram Report)"
   // (splitPageType), or "Diagnostic Study) (Echocardiogram Report" before: L2 then L3 either way.
   const nested = /^(.+?)\)?\s+\((.+?)\)?$/.exec(sub);
   // The pipeline's Invoice page (Invoice / Invoice (Invoice Page)) is our Administrative >
-  // Billing & Invoices (2026-11-16, user: a GT Invoice label on it is a full match).
+  // Billing & Invoices.
   if (acceptKey(family) === "invoice") return ["administrative", "billinginvoices"];
-  // The pipeline's Signature Page / Signature Log (2026-11-28, user) is our Progress Note >
+  // The pipeline's Signature Page / Signature Log is our Progress Note >
   // Signature: a GT "Signature page" label on it is a full match.
   if (acceptKey(family) === "signaturepage") return ["progressnote", "signature"];
   // An L2 whose own name has brackets ("Endoscopy (EGD)", "Summary of Care (C-CDA)") is one
@@ -510,7 +509,7 @@ function pageTypeMark(
   if (ownPath.length > 0 && names.some((name) => OUR_L1.has(acceptKey(name)) && acceptKey(name) === ownPath[0])) {
     return bit(shown, "match");
   }
-  // 2026-11-16 (user): the ground-truth label naming our L2 or L3 is a full match
+  // : the ground-truth label naming our L2 or L3 is a full match
   // (Radiology Report on Lab Report > Radiology Report, Echo Report on Lab Report >
   // Diagnostic Study > Echocardiogram Report via its canon target).
   if (ownPath.length > 1 && names.some((name) => ownPath.slice(1).includes(acceptKey(name)))) {
@@ -551,7 +550,7 @@ function pageTypeMark(
 
 /** One ground-truth page-type label against a predicted page type / sub-type:
  * the same rules as the accuracy report (``pageTypeMark``). */
-// 2026-12-13 (user: "if the Page Type matches with speciality then make it a partial match"): a label
+// : a label
 // naming the page's specialty ("Ophthalmology Note" on an Ophthalmology page) is at least a Partial.
 // As backend page_type_canon.specialty_partial: note words dropped, h's dropped, edit distance <= 20%.
 const NOTE_WORDS = new Set(["note", "notes", "visit", "consult", "consultation", "report", "reports", "data", "record",
@@ -609,7 +608,7 @@ function rotationMark(
     return bit(gt, "unknown");
   }
   const turn = (value: number) => ((Math.round(value) % 360) + 360) % 360;
-  // 2026-12-23 (user: "Rotation 90 and 270 show as Match"): a sideways page matches either way round.
+  // : a sideways page matches either way round.
   const side = (value: number) => turn(value) === 90 || turn(value) === 270;
   return bit(gt, turn(expected) === turn(angle) || (side(expected) && side(angle)) ? "match" : "mismatch");
 }
@@ -649,7 +648,7 @@ const LABEL_FIELDS: Array<keyof PageGroundTruth> = [
 /** Provider Credentials ground truth. Rows saved before it had its own column
  * keep the credentials in providerSignature. */
 export function gtCredentials(gt: PageGroundTruth | null | undefined): string {
-  // A stored Not Found (2026-11-14) is no credentials, not a credential called "Not Found".
+  // A stored Not Found is no credentials, not a credential called "Not Found".
   const own = (gt?.providerCredentials ?? "").trim();
   if (own && !missing(own)) return own;
   const legacy = (gt?.providerSignature ?? "").trim();
@@ -659,7 +658,7 @@ export function gtCredentials(gt: PageGroundTruth | null | undefined): string {
 /** Provider Signature ground truth as Yes / No ("" when unlabelled, scored as No). An explicit
  * Yes / No in the signature cell wins; otherwise credentials (in the credentials column, or in an
  * older row's signature cell) mean the page is signed; NA / None means it is not.
- * 2026-12-09 (user): back to this rule -- reading credentials with no signature answer as No made
+ *: back to this rule -- reading credentials with no signature answer as No made
  * nearly every ground-truth page unsigned and Precision / Recall 0%. */
 export function gtSignature(gt: PageGroundTruth | null | undefined): "Yes" | "No" | "" {
   const side = yesNo(gt?.providerSignature);
@@ -672,7 +671,7 @@ export function gtSignature(gt: PageGroundTruth | null | undefined): "Yes" | "No
 /** True when at least one ground-truth cell on the page holds a value. */
 export function hasGroundTruth(gt: PageGroundTruth | null | undefined): boolean {
   if (!gt) return false;
-  // Member Name / DOB "Not Found" and "Skipped" are answers (2026-10-28, user).
+  // Member Name / DOB "Not Found" and "Skipped" are answers.
   const answered = (value: string | null | undefined) => /^(not found|skipped)$/i.test((value ?? "").trim());
   if (answered(gt.memberName) || answered(gt.memberDob)) return true;
   return LABEL_FIELDS.some((field) => !missing(gt[field] as string | null | undefined));
@@ -706,7 +705,7 @@ export function groundTruthBits(input: {
   dosTo: string | null | undefined;
   dosKnown: boolean;
   blankOrJunk: string | null | undefined;
-  /** A full duplicate: the ground truth's Yes (Junk / Blank) is a match (2026-11-03, user). */
+  /** A full duplicate: the ground truth's Yes (Junk / Blank) is a match. */
   isDuplicate?: boolean | null;
   junkKnown: boolean;
   pageType: string | null | undefined;
@@ -715,7 +714,7 @@ export function groundTruthBits(input: {
   pageTypeKnown: boolean;
   /** Backend semantic similarity of the ground-truth page type (accuracy report). */
   pageTypeSemantic?: number | null;
-  /** 2026-12-13: the page's specialty (a label naming it is a Partial). */
+  /**: the page's specialty (a label naming it is a Partial). */
   pageSpecialty?: string | null;
   isCodeable: string | null | undefined;
   codeableKnown: boolean;
@@ -749,7 +748,7 @@ export function groundTruthBits(input: {
     // The ground-truth page type lives in the Encounter Type column; the Page
     // Type cell is the fallback when Encounter Type is empty.
     // Is Invoice = Yes / 1 and the pipeline's page type is Invoice: a Match whatever the
-    // label says (2026-11-14, user).
+    // label says.
     pageType:
       invoiceFlag(gt.isInvoice) && input.pageTypeKnown && /^\s*invoice\b/i.test(text(input.pageType))
         ? bit(text(gtPageTypeLabel(gt)) || "Invoice", "match")

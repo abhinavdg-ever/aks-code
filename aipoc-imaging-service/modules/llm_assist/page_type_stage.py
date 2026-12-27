@@ -1,4 +1,4 @@
-"""Stage ``llm_page_type`` (2026-12-12, user; overhaul doc stage 5): the low-confidence page types go to
+"""Stage ``llm_page_type``: the low-confidence page types go to
 the LLM before continuity, because continuity reads page types. It replaces the ``llm_assist`` stage at
 the same place in the chain.
 
@@ -8,8 +8,7 @@ the same place in the chain.
   image INSTEAD when it is handwritten, mixed, a form, visual or read Low -- with the top leaves and
   their probabilities, the previous and next pages' types, the previous page's encounter type and the
   encounter model's. The LLM keeps the encounter: never an unrelated family at random inside a note.
-* The answer (2026-12-12, user: Extracted = the stage tables, Final = imaging_final, Final (LLM) =
-  imaging_final_llm): a taxonomy leaf and the page's encounter type, kept in
+* The answer: a taxonomy leaf and the page's encounter type, kept in
   ``staging/llm_answers.json`` (common/llm_answers) for llm_final, which writes them on the page's
   imaging_final_llm row. Continuity and Final read the model's page type and encounter. Each
   confidence = min(original + 0.20, the LLM's) (``confidence.after_llm``).
@@ -38,7 +37,7 @@ logger = logging.getLogger(__name__)
 STAGE = "llm_page_type"
 MODULE = "page_type"
 TASK = "page_type"
-# 2026-12-21 (user: "For visual, uncertain, handwritten - image should go"): Uncertain too.
+# : Uncertain too.
 IMAGE_KINDS = ("handwritten", "mixed", "form", "visual", "uncertain")
 
 
@@ -63,7 +62,7 @@ PROGRESS_NOTE = "Progress Note"
 
 def keeps_progress_note(kind: str, own: Optional[dict[str, Any]], previous: Optional[dict[str, Any]],
                         following: Optional[dict[str, Any]]) -> bool:
-    """2026-12-13 (user: "Tell LLM not to change visual pages within the progress notes"): a visual page
+    """: a visual page
     whose own, previous or next type is a Progress Note keeps its type -- the LLM's change is refused."""
     return kind == "visual" and any(str((row or {}).get("page_type") or "").strip() == PROGRESS_NOTE
                                     for row in (own, previous, following))
@@ -77,7 +76,7 @@ def encounter_types() -> list[str]:
 
 def encounter_of(kind: dict[str, Any]) -> Optional[dict[str, Any]]:
     """The page's Extracted encounter: the encounter model's (``axes.encounter_model``). The LLM's
-    answer goes to Final (LLM) only (2026-12-12, user)."""
+    answer goes to Final (LLM) only."""
     from modules.continuity import encounter
     from modules.page_classify import result as page_result
 
@@ -88,7 +87,7 @@ INVOICE_LEAF = "Administrative > Billing & Invoices"
 
 
 def invoice_note(page_flags: Optional[list[dict[str, Any]]]) -> str:
-    """The prompt's INVOICE CHECK (flag T3, 2026-12-21, user)."""
+    """The prompt's INVOICE CHECK."""
     found = next((f for f in page_flags or [] if f.get("code") == "T3"), None)
     if found is None:
         return "none"
@@ -185,13 +184,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             return caller.ask(TASK, facts, module=MODULE, text=text, chart_id=chart_id, page_id=pid,
                               codes=tuple(f.get("code") for f in flagged[pid]))
 
-        # 2026-12-13 (user: "visual page under Progress Note -> don't send to LLM, only for page
+        # : a visual page beside a Progress Note is not asked its page type.
         # classification"): a visual page beside a Progress Note is not asked its page type.
         def held(pid: int) -> bool:
             i = at[pid]
             previous = kinds.get(content[i - 1]["id"]) if i > 0 else None
             following = kinds.get(content[i + 1]["id"]) if i + 1 < len(content) else None
-            # An invoice check (T3) is always asked (2026-12-21, user).
+            # An invoice check (T3) is always asked.
             if any(f.get("code") == "T3" for f in flagged.get(pid) or []):
                 return False
             return keeps_progress_note(page_kind(quality.get(pid) or {}), kinds.get(pid), previous, following)
@@ -253,11 +252,11 @@ def _page_type_answer(page: dict[str, Any], kind: dict[str, Any], page_flags: Op
                                                          "page_subtype": kind.get("page_subtype"), "path": own["path"]})
     if checked is None:
         detail.setdefault("error", "answer not usable (not a leaf of the taxonomy)")
-        kept[pid] = {"method": "rejected", "detail": detail}  # sent, not used (2026-12-12, user)
+        kept[pid] = {"method": "rejected", "detail": detail}  # sent, not used
         rows.append(llm_checks.row(STAGE, page, "page_type", case=codes, sent=True, answer=got, extracted=own,
                                    method="rejected", error=detail["error"]))
         return 0
-    # 2026-12-21 (user): a page typed Invoice that the LLM files under Billing & Invoices stays Invoice / Invoice Page.
+    # : a page typed Invoice that the LLM files under Billing & Invoices stays Invoice / Invoice Page.
     if kind.get("page_type") == "Invoice" and checked["path"] == INVOICE_LEAF:
         from apps.worker.stages._support import INVOICE_PAGE_SUBTYPE, INVOICE_PAGE_TYPE
 
@@ -266,7 +265,7 @@ def _page_type_answer(page: dict[str, Any], kind: dict[str, Any], page_flags: Op
     kept[pid] = {"page_type": checked["page_type"], "page_subtype": checked["page_subtype"],
                  "classification_category": checked["category"], "confidence": checked["confidence"],
                  "encounter": checked.get("encounter"), "detail": detail}
-    # 2026-12-21 (user): the invoice check (T3) is answered by its leaf, and may junk the page ("It can make a page junk
+    # : the invoice check (T3) is answered by its leaf, and may junk the page ("It can make a page junk
     # also!"); only on a T3 page.
     if any(f.get("code") == "T3" for f in page_flags):
         from modules.llm_assist.schemas import JUNK_ANSWERS

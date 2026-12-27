@@ -1,26 +1,25 @@
-"""Page Type and Codability confidence from how the two approaches agree (2026-11-24, user: "top
-matches from both approach types, model and rule"; on the FAMILY since 2026-11-25).
+"""Page Type and Codability confidence from how the two approaches agree.
 
 The leaf model and the keyword canon each rank the page's candidate types. The ground truth grades
-the page type mostly on its family (the L1: Progress Note, Lab Report ...), and the 2026-11-24 leaf
+the page type mostly on its family (the L1: Progress Note, Lab Report...), and the 2026-11-24 leaf
 tiers did not separate accuracy (model 2nd-3rd / same family was the most accurate tier; only "the
 families differ" fell). So the tier is read on the chosen type's family F: each approach's families
 are ranked by their best path (the first family met is #1).
 
-  A  the model's #1 family and the keywords' #1 family are both F
-  B  the model's #1 family is F, the keywords rank F 2nd or 3rd
-  C  the model's #1 family is F, the keywords rank F lower or not at all
-  D  the model ranks F 2nd or 3rd; with no model, the keywords' #1 family is F
-  E  the model ranks F lower or not at all (the approaches disagree on the family), or neither ranks F
+  A the model's #1 family and the keywords' #1 family are both F
+  B the model's #1 family is F, the keywords rank F 2nd or 3rd
+  C the model's #1 family is F, the keywords rank F lower or not at all
+  D the model ranks F 2nd or 3rd; with no model, the keywords' #1 family is F
+  E the model ranks F lower or not at all (the approaches disagree on the family), or neither ranks F
 
-A model over ``sure_model_at`` (0.90) sure of F weighs more (2026-11-29, user): B and C move
+A model over ``sure_model_at`` (0.90) sure of F weighs more: B and C move
 ``sure_model_pull`` (half) of the way back to the mass (C 0.735 at mass 0.98 -> 0.8575).
 
 Page type confidence starts from the model's probability over every type in F (its family mass;
 a leaf's own probability is split between sibling leaves): A that mass; B x ``b_factor``; C x
 ``c_factor`` and at most ``c_cap`` (Medium); D ``d_base + d_slope x mass`` at most ``d_cap``
 (40-69%); E ``e_base + e_slope x mass`` at most ``e_cap`` (20-49%) -- spread, not one value each
-(2026-11-25, user). With no model D is ``d_value``, E ``e_value``. An Others leaf keeps
+. With no model D is ``d_value``, E ``e_value``. An Others leaf keeps
 ``confidence.backup``.
 
 Codability is right whenever the type's codability is, so its confidence is the model's
@@ -37,20 +36,20 @@ from typing import Any, Callable, Optional
 
 SEP = " > "
 TIERS = ("A", "B", "C", "D", "E")
-# 2026-11-25 (user: "no pile on, the confidences distributed"): D and E follow the model's family
+# : D and E follow the model's family
 # probability (base + slope x mass, capped under the next band) instead of one fixed value each;
 # d_value / e_value stay only for a page with no model (nothing to spread by).
 DEFAULTS = {"enabled": True, "b_factor": 0.90, "c_factor": 0.75, "c_cap": 0.79,
             "d_base": 0.40, "d_slope": 0.50, "d_cap": 0.69,
             "e_base": 0.20, "e_slope": 0.50, "e_cap": 0.49,
             "d_value": 0.55, "e_value": 0.30,
-            # 2026-11-29 (user): a model over sure_model_at sure of the chosen family weighs more --
+            # : a model over sure_model_at sure of the chosen family weighs more --
             # tiers B / C (the keywords disagree) move sure_model_pull of the way back to its mass.
             "sure_model_at": 0.90, "sure_model_pull": 0.5}
 
 
 def sure_model(value: float, p: float, s: dict[str, Any]) -> float:
-    """2026-11-29 (user): ``value`` lifted toward the model's ``p`` when the model is sure (p over
+    """: ``value`` lifted toward the model's ``p`` when the model is sure (p over
     ``sure_model_at``): by ``sure_model_pull`` of the gap. Below it, ``value`` as it is."""
     if p > float(s.get("sure_model_at", 0.90)) and p > value:
         return value + float(s.get("sure_model_pull", 0.5)) * (p - value)
@@ -132,7 +131,7 @@ def codability_confidence(codeability: Optional[str], probs: dict[str, float], m
         return round(mass, 4), "model and keywords' firsts share it: model mass"
     if m_agrees or k_agrees:
         value = min(mass * float(s["c_factor"]), float(s["c_cap"]))
-        if m_agrees:  # 2026-11-29 (user): a sure model weighs more
+        if m_agrees:  # : a sure model weighs more
             lifted = sure_model(value, mass, s)
             if lifted > value:
                 return round(lifted, 4), "the model's first shares it (sure model)"

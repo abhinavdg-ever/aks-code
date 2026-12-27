@@ -1,12 +1,11 @@
-"""The plain-English part of every ``staging/*.json`` (2026-11-29, user: "simplify the staging json
-so it is understandable -- the features, common English and status; which rule / probability").
+"""The plain-English part of every ``staging/*.json``.
 
 Every staging file now starts the same way::
 
-    {"version": ..., "chart_name": ..., "updated_at": ...,
-     "about":   {"what": "...", "fields": {"status": "...", ...}},
-     "summary": [ {one row per page (or per pair of pages): status, rule, probability, features}, ... ],
-     ...the detailed sections the pipeline reads, unchanged...}
+    {"version":..., "chart_name":..., "updated_at":...,
+     "about": {"what": "...", "fields": {"status": "...",...}},
+     "summary": [ {one row per page (or per pair of pages): status, rule, probability, features},... ],
+...the detailed sections the pipeline reads, unchanged...}
 
 ``summary`` is for people: plain words, percentages as "93%", Yes / No. The sections after it keep
 their keys and numbers because stages and review-ui read them.
@@ -79,7 +78,7 @@ def write_json(path: Path, body: dict[str, Any], indent: int = 1) -> Optional[Pa
     import threading
     import time
 
-    # 2026-12-20 (VM log: WinError 32): a temp name of its own per writer, and a short retry while Windows holds the
+    # A temp name of its own per writer, and a short retry while Windows holds the
     # target open (a reader, an antivirus scan).
     tmp = path.with_suffix(f"{path.suffix}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:

@@ -1,11 +1,11 @@
-"""One confidence scale for every decided value (2026-10-25, user).
+"""One confidence scale for every decided value.
 
 Every stage's confidence reads the same way, so a reviewer can trust the number
 without knowing which module produced it:
 
-    >= 0.80   good       take it
-    0.50-0.80 passable   check when time allows
-    <  0.50   review     flagged for manual review
+    >= 0.80 good take it
+    0.50-0.80 passable check when time allows
+    < 0.50 review flagged for manual review
 
 A confidence is never a fixed constant. It is built in three steps:
 
@@ -22,22 +22,22 @@ A confidence is never a fixed constant. It is built in three steps:
 Then an optional per-module calibration (fitted from labelled pages) and a clip to
 [0, 1]. The numbers live in ``resources/canon/confidence_canon.json``.
 
-**Final values (2026-11-14, user; docs/specials/CONFIDENCE_LOGIC.md section 12).** Every
+**Final values.** Every
 Final metric now reads "how sure we are the value is correct", without keyword lift or
 penalty multipliers:
 
-- :func:`chosen` -- the deciding model's own probability for the value it chose;
-- :func:`backup` -- a backup technique decided (rules / keywords only, NER, a neighbour's
+-:func:`chosen` -- the deciding model's own probability for the value it chose;
+-:func:`backup` -- a backup technique decided (rules / keywords only, NER, a neighbour's
   value, a default): ``backup_low`` (0.40);
-- :func:`flipped` -- a rule or veto went against the model's top answer: ``flipped_low``
+-:func:`flipped` -- a rule or veto went against the model's top answer: ``flipped_low``
   (0.30);
-- :func:`carried` -- a value carried from the document's anchor page: anchor x
+-:func:`carried` -- a value carried from the document's anchor page: anchor x
   ``carried_factor`` (0.90);
-- :func:`measured` -- a measured fact (no ink, no OCR text): 1.0;
-- :func:`pass1_rule` -- a blank / junk pass-1 text-pattern rule: ``pass1_rule`` (0.95);
-- :func:`duplicate_match` / :func:`duplicate_no` -- the duplicate Yes / Partial and No curves.
+-:func:`measured` -- a measured fact (no ink, no OCR text): 1.0;
+-:func:`pass1_rule` -- a blank / junk pass-1 text-pattern rule: ``pass1_rule`` (0.95);
+-:func:`duplicate_match` /:func:`duplicate_no` -- the duplicate Yes / Partial and No curves.
 
-:func:`score`, :func:`backed` and the penalties stay for the values section 12.3 leaves as
+:func:`score`,:func:`backed` and the penalties stay for the values section 12.3 leaves as
 they are (rotation, continuity, sequencing).
 """
 from __future__ import annotations
@@ -58,7 +58,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "thin_text_chars": 150,
     "calibration": {},
-    # Section 12 (2026-11-14, user): the fixed values of the one rule.
+    # Section 12: the fixed values of the one rule.
     "backup_low": 0.4,
     "flipped_low": 0.3,
     "carried_factor": 0.9,
@@ -146,9 +146,9 @@ def under_bar(p: float, bar: float, *, module: str = "") -> Optional[float]:
 
 
 def absent(candidate_scores: Iterable[Optional[float]], *reasons: str, module: str = "") -> Optional[float]:
-    """How sure "not found" is (2026-11-14, user, section 12.3): something was found and
+    """How sure "not found" is: something was found and
     turned down: 1 - the best rejected candidate's model probability (a near miss at 0.7
-    reads 0.3, flagged). No model scored anything: :func:`backup`. ``reasons`` are
+    reads 0.3, flagged). No model scored anything::func:`backup`. ``reasons`` are
     accepted for older callers and ignored (no penalties on Final values)."""
     scores = [_clip(s) for s in candidate_scores if s is not None]
     if scores:

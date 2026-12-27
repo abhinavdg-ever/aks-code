@@ -102,7 +102,7 @@ KV_SURE_WHEN_EMPTY = frozenset({"electronic_signature"})
 
 def absent_confidences(fields: dict[str, list[dict[str, Any]]], reasons: tuple[str, ...] = ()) -> dict[str, float]:
     """Each field the page has no accepted row for: how sure "not found" is
-    (``confidence.absent``, 2026-11-14): 1 - the best turned-down candidate's model
+: 1 - the best turned-down candidate's model
     probability; no candidate the model scored -> backup. A signature with no candidate at all
     -> 1.0 (``KV_SURE_WHEN_EMPTY``). ``reasons`` is ignored."""
     out: dict[str, float] = {}
@@ -111,7 +111,7 @@ def absent_confidences(fields: dict[str, list[dict[str, Any]]], reasons: tuple[s
             continue
         scores = [_number(row.get("model_score")) for row in rows]
         if field_id in KV_SURE_WHEN_EMPTY and not rows:
-            # 2026-11-14 (user): kv_extract read the page and nothing looked like a signature:
+            # : kv_extract read the page and nothing looked like a signature:
             # that is its answer, "no signature", as sure as a measured fact.
             out[field_id] = conf.measured()
             continue
@@ -173,7 +173,7 @@ class StagedPage:
         self.height = data.get("height")
         self.fields: dict[str, list[dict[str, Any]]] = data.get("fields") or {}
         # How sure "not found" is, per field with no accepted row (absent_confidences).
-        # Always worked out from the candidates (2026-11-14), so staging written under the
+        # Always worked out from the candidates, so staging written under the
         # older rule reads the same as new staging.
         self.absent: dict[str, float] = absent_confidences(self.fields)
 

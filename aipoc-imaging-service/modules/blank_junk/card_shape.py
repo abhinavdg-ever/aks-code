@@ -1,4 +1,4 @@
-"""Card shape (2026-12-01, user, card step 3): does the page hold a card-shaped thing? Two measures,
+"""Card shape: does the page hold a card-shaped thing? Two measures,
 numbers only, recorded in the card profile (they decide nothing yet):
 
   a) image -- 4-sided regions with a card's proportions (aspect 1.45-1.75 either way round), 5-60% of

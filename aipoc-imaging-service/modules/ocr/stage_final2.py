@@ -494,7 +494,7 @@ def _edge_checked(conn: Any, chart_id: int, page_id: int, raw: Optional[str], te
         if fixed != content:
             page_doc["content"] = fixed
             page_doc["markdown"] = fix_text(str(page_doc.get("markdown") or content), tess)
-    # 2026-12-06 (user): the spacing-only fix, on Docling text an earlier run made too.
+    # : the spacing-only fix, on Docling text an earlier run made too.
     from modules.ocr.edge_check import spacing_fix
 
     spaced, n = spacing_fix(str(page_doc["content"]), tess)
@@ -516,7 +516,7 @@ def route_pages(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
     tesseract = get_ocr_texts(conn, chart_id, "tesseract")
     decisions: dict[int, dict[str, Any]] = {}
     for page_id, row in get_quality_map(conn, chart_id).items():
-        # 2026-11-20 (user): Docling text an earlier run made (Reuse OCR) never had its first /
+        # : Docling text an earlier run made (Reuse OCR) never had its first /
         # last row checked against Tesseract: check it now, and store the fixed text.
         fixed_raw = _edge_checked(conn, chart_id, page_id, docling.get(page_id), tesseract.get(page_id), row)
         if fixed_raw is not None:
@@ -542,8 +542,8 @@ def _store_route(conn: Any, page_id: int, row: dict[str, Any], detail: dict[str,
     final = decision.get("final_quality")
     new_review = True if final == "low" and page_type(row) != "blank" and decision["row"] != BLANK_ROW else before
     detail.pop("ocr_overlap", None)
-    # Readability (2026-11-29, user: the rules R0-R6 are the only logic; docs/specials/
-    # READABILITY_V2_LOGIC.md). Before Doc Intel (route_pages) there is no profile yet: nothing is
+    # Readability. Before Doc Intel (route_pages) there is no profile yet: nothing is
+    # set, and the after-Doc-Intel pass writes it.
     # set, and the after-Doc-Intel pass writes it.
     extra: dict[str, Any] = {}
     v2 = decision.get("readability") or {}
@@ -552,7 +552,7 @@ def _store_route(conn: Any, page_id: int, row: dict[str, Any], detail: dict[str,
         extra = {"readability_score": v2.get("score"), "readability_confidence": v2.get("confidence"),
                  "readability_rule": v2.get("rule"), "readability_review_required": v2.get("review")}
     detail["routing"] = {**{k: v for k, v in decision.items()}, "review_required_before": before}
-    # 2026-12-06 (user; Overview stage 1): a grade flip (a match-rate downgrade, a Low page raised
+    # : a grade flip (a match-rate downgrade, a Low page raised
     # after Azure) caps the score into the new band; the analyzer's raw score stays in the detail.
     from modules.image_preprocess.quality_label_postprocess import score_in_band
 
@@ -626,7 +626,7 @@ def _write_readability(conn: Any, chart_id: int, by_id: dict[int, dict[str, Any]
             set_readability_llm(conn, chart_id=chart_id, page_id=pid, value=value)
             changed += 0 if value["is_readable"] == v2.get("is_readable") else 1
         else:
-            # 2026-12-12 (user): kept as sent-but-not-used, so Final (LLM) can show the field was asked.
+            # : kept as sent-but-not-used, so Final (LLM) can show the field was asked.
             set_readability_llm(conn, chart_id=chart_id, page_id=pid, value={
                 "method": "rejected", "error": str(got.get("error") or "answer not usable")[:200],
                 "model": got.get("model"), "prompt_version": got.get("prompt_version")})
@@ -644,8 +644,7 @@ def _write_readability(conn: Any, chart_id: int, by_id: dict[int, dict[str, Any]
 
 def _ask_readability(chart_id: int, chart_name: str, pages: list[dict[str, Any]],
                      decisions: dict[int, dict[str, Any]], quality: dict[int, dict[str, Any]]) -> dict[str, int]:
-    """The readability LLM on this chart's unsure pages, in the stage (2026-12-12, user; overhaul doc
-    stage 2): 20-50% match or a broken edge. Each answer goes to ``quality_detail.readability_llm``; a
+    """The readability LLM on this chart's unsure pages, in the stage: 20-50% match or a broken edge. Each answer goes to ``quality_detail.readability_llm``; a
     page not asked this run has an earlier answer cleared. Rows in staging/llm_checks.csv."""
     from common import llm_checks, llm_flags
     from modules.ocr import readability_llm
@@ -662,7 +661,7 @@ def _ask_readability(chart_id: int, chart_name: str, pages: list[dict[str, Any]]
     on = readability_llm.ready()
     answers: dict[int, dict[str, Any]] = {}
     if on and cases:
-        # 2026-12-19 (user; LLM design stage 4): the scenario registry's prompts, the chart's pages batched.
+        # : the scenario registry's prompts, the chart's pages batched.
         answers = readability_llm.ask_all(chart_id, chart_name, by_id, cases,
                                           {pid: (decisions[pid].get("readability") or {}).get("profile") or {}
                                            for pid in cases})
@@ -700,13 +699,13 @@ def finish_readability(chart_id: int, chart_name: str, pages: list[dict[str, Any
             docling = _docling_content(texts["docling"].get(page_id) or "")
             decision = after_docintel(decision, [texts["tesseract"].get(page_id), docling, azure])
             decision["final_ocr"] = final_ocr(decision, bool(azure.strip()), bool(docling.strip()))
-            # Readability (2026-11-28, user; docs/specials/READABILITY_V2_LOGIC.md): the profile
+            # Readability: the profile
             # and R1-R6 on the best text (R0 blank applied in imaging_final).
             q = quality.get(page_id) or {}
             detail_q = _detail(q) if q else {}
             image_path = page_image_path(chart_name, names.get(page_id, "")) if page_id in names else None
             try:
-                # 2026-12-05 (user): text cut at the page edge, beside R1-R6 (E1).
+                # : text cut at the page edge, beside R1-R6 (E1).
                 from modules.ocr.edge_cut import measure_page
 
                 edge = measure_page(azure_raw=stored.get(page_id), docling_raw=texts["docling"].get(page_id),
@@ -726,12 +725,12 @@ def finish_readability(chart_id: int, chart_name: str, pages: list[dict[str, Any
             row = quality.get(page_id)
             if row is not None:
                 _store_route(conn, page_id, row, _detail(row), decision)
-        # 2026-11-29 (user): staging/readability.json, one plain-English row per page.
+        # : staging/readability.json, one plain-English row per page.
         try:
             readability_mod.write_staging(chart_name, pages, decisions, get_quality_map(conn, chart_id))
         except Exception as exc:  # noqa: BLE001 - a debugging file must never stop the stage
             logger.warning("staging/readability.json not written: %s", exc)
-    # 2026-12-12 (user; overhaul doc stage 2): the readability LLM inside this stage, no budget --
+    # : the readability LLM inside this stage, no budget --
     # 20-50% match and every broken edge (modules/ocr/readability_llm.py). Asked with no database
     # connection open; the answers are written after.
     llm_readability = _ask_readability(chart_id, chart_name, pages, decisions, quality)
@@ -739,7 +738,7 @@ def finish_readability(chart_id: int, chart_name: str, pages: list[dict[str, Any
 
 
 def readability_only(chart_id: int, chart_name: str, pages: list[dict[str, Any]]) -> dict[str, int]:
-    """2026-12-12 (user: "rerun is not running all LLM"): a skip_ocr rerun skips this stage, and the
+    """: a skip_ocr rerun skips this stage, and the
     quality refresh before it rewrites quality_detail -- so the routing, the readability rule and the
     readability LLM were never redone. Rebuilds them from the stored OCR, no Azure call."""
     with connect() as conn:
@@ -760,7 +759,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
-            # 2026-12-06 (user; Overview stage 4): the Azure rule alone decides. Blank / junk
+            # : the Azure rule alone decides. Blank / junk
             # pass 1 no longer keeps a page from Azure; a page with no ink (row 0) is not sent.
             from modules.ocr.routing import BLANK_ROW
 
@@ -791,7 +790,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 "section_headers": item.get("section_headers") or [],
                 "languages": item.get("languages") or [],
                 "features": item.get("features") or [],
-                # 2026-11-28 (user): True only when Azure analysed the page. An empty row
+                # : True only when Azure analysed the page. An empty row
                 # (Azure not configured, no image) is owed Doc Intel on a skip_ocr re-run.
                 "sent": bool(item.get("sent")),
             }
@@ -804,7 +803,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             )
             mark_completed(conn, ctx, item["page_id"])
 
-        # 2026-12-26 (memory): each page is written as it comes back (in page order) and dropped; only its
+        # Each page is written as it comes back (in page order) and dropped; only its
         # id / sent / error are kept for the summary (was every page's Azure layout until the last page).
         results: list[dict[str, Any]] = []
         if todo:
@@ -829,7 +828,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
         # Rebuild the combined JSON from the database, covering every page.
         # HQ-printed / blank-junk skips are stamped so review-ui can explain why.
-        # 2026-12-26 (memory): one page at a time -- parsed, written, dropped (was every page in one list,
+        # One page at a time -- parsed, written, dropped (was every page in one list,
         # then one json.dumps of the whole chart).
         def out_pages():
             for page in ctx.pages:
@@ -903,7 +902,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             "pages_done": ctx.done,
             # Pages Azure analysed (billed): what run_stats / run_usage count.
             "azure_pages": azure_pages,
-            # 2026-12-06 (user): which pages, for page_usage (apps/worker/usage.py).
+            # : which pages, for page_usage (apps/worker/usage.py).
             "azure_page_ids": azure_page_ids,
             "azure_failed": azure_failed,
             "routing_rows": {str(r): n for r, n in sorted(by_row.items())},

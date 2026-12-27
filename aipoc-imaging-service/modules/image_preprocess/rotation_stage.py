@@ -1,4 +1,4 @@
-"""Stage: rotation (2026-12-06, user; Imaging Pipeline Overview stage 2) -> ocr_quality_results
+"""Stage: rotation -> ocr_quality_results
 (orientation_angle, tilt_angle, mirrored, rotation_applied, quality_detail.confidences /
 .rotation) and ``corrected-pages/``.
 
@@ -7,8 +7,8 @@ and its handwritten share (which reads tall, vertically spread ink) included -- 
 
 * Tesseract OSD and the OpenCV letter-shape check (``osd`` / ``rotation_cv``); agreeing, they turn
   the page; disagreeing, the reading check (``rotation.orientation_that_reads``) decides.
-* The rotation LLM (2026-12-12, user; overhaul doc stage 1): when OSD or OpenCV, either one, suggests a
-  turn, or the rules' final turn is not 0 (2026-12-14, user), the LLM decides from the page image
+* The rotation LLM: when OSD or OpenCV, either one, suggests a
+  turn, or the rules' final turn is not 0, the LLM decides from the page image
   (``modules/llm_assist/rotation.py``, LLM_ROTATION, no budget); its degrees win. Confidence =
   min(the algorithm's + 0.25, the LLM's, 0.90). A page left at 0 by both detectors and the rules is
   never sent.
@@ -77,7 +77,7 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
             tilt_that_reads,
         )
 
-        # 2026-11-07 (user): on a visual page the turn is measured with VISUAL_CROP trimmed off
+        # : on a visual page the turn is measured with VISUAL_CROP trimmed off
         # every side, so a thin upright header / footer round a sideways card does not decide
         # it. The correction is still applied to the whole page.
         _hw_label, _hw_conf, _hw_method, tags = _classify_hw(image_path)
@@ -106,15 +106,15 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         # reads best is kept, and a page nothing reads keeps OSD's turn. An
         # empty sheet has nothing to read and keeps OSD's answer.
         orientation, mirrored = float(proposed), False
-        # 2026-11-03 (user): a second opinion from the page's letter shapes (rotation_cv).
+        # : a second opinion from the page's letter shapes (rotation_cv).
         # OSD and it agreeing decide the turn, 0 included (no reading search); when they
         # disagree the reading rule decides as before. Both 0 on a page that does not read
         # well: only the mirror is tried, at 0, and kept when the flipped page reads and
-        # reads more English (a face-down scan; 2026-11-03, user).
+        # reads more English.
         cv_turn, cv_detail = _cv_result(seen)
         agreed = osd is not None and cv_turn is not None and cv_turn == proposed
         small = None
-        # 2026-11-06 (user): on a visual page CV's quarter-turn (90 / 270) is final, whatever OSD
+        # : on a visual page CV's quarter-turn (90 / 270) is final, whatever OSD
         # says -- no reading search (a picture has too little text to read either way).
         cv_final = tags.get("document_type") == "visual" and cv_turn in (90, 270)
         if tags.get("document_type") != "blank":
@@ -131,7 +131,7 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
                     if flipped.reads and flipped.english > chosen_read.english:
                         mirrored, chosen_read, method = True, flipped, "readability"
                 elif proposed == 180:
-                    # 2026-11-07 (user): both can agree on a wrong 180 (an upright form read
+                    # : both can agree on a wrong 180 (an upright form read
                     # upside down by both). An agreed 180 stands only when the page as it
                     # arrived does not read better. Agreed 90 / 270 stand as before.
                     as_is = read_page(small, 0)
@@ -145,23 +145,23 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         elif agreed:
             method = "osd_cv_agree"
 
-        # 2026-12-12 (user; overhaul doc stage 1): when Tesseract OSD or OpenCV, either one, suggests
+        # : when Tesseract OSD or OpenCV, either one, suggests
         # a turn (90, 180 or 270), the rotation LLM gets the page as it arrived and both suggestions,
         # outside any budget. Its degrees win when they differ from the algorithm's (no reading
         # check against it). A page both leave at 0 is never sent and keeps the algorithm's confidence.
         r1: Optional[dict[str, Any]] = None
         llm_answer: Optional[dict[str, Any]] = None
         algo_method, algo_read = method, chosen_read if small is not None else None
-        # 2026-12-19 (user): Extracted keeps the algorithm's turn; the LLM's turns the image and goes to Final (LLM).
+        # : Extracted keeps the algorithm's turn; the LLM's turns the image and goes to Final (LLM).
         algo_turn, algo_mirrored = int(orientation) % 360, bool(mirrored)
         from modules.llm_assist import rotation as rotation_llm
 
-        # 2026-12-14 (user: "any page predicted non zero by the algorithm has to go into llm ... Final non zero
-        # prediction goes for check"): also a page the agreement / reading rules turn (or flip) when neither
+        # : also a page the agreement / reading rules turn (or flip) when neither
         # detector suggested a turn.
         # The detectors' unsure guesses (Tesseract under its confidence floor, OpenCV with a note) count too.
-        # 2026-12-23 (user: "Blank image as 90 degrees"; "blank images shouldn't go to llm"): a page that is not a
+        # : a page that is not a
         # picture and on which Tesseract reads almost nothing, at the chosen turn or as it arrived, has nothing to
+        # turn: 0 degrees, no flip, and it is not sent to the rotation LLM.
         # turn: 0 degrees, no flip, and it is not sent to the rotation LLM.
         if (small is not None and tags.get("document_type") != "visual" and osd is None
                 and int(getattr(chosen_read, "tokens", EMPTY_PAGE_TOKENS) or 0) < EMPTY_PAGE_TOKENS
@@ -185,7 +185,7 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
                                    if osd_weak else "none"),
                 "opencv_deg": cv_turn if cv_turn is not None else (f"{cv_guess} (unsure)" if cv_guess is not None else "no answer"),
                 "opencv_conf": cv_detail.get("sideways_score" if cv_turn in (90, 270) else "flip_score", "none"),
-                # 2026-12-22: the turn the page is sent to the LLM with (llm_assist/rotation.pre_turn).
+                # : the turn the page is sent to the LLM with (llm_assist/rotation.pre_turn).
                 "stage_turn": int(orientation) % 360,
             }
             r1 = {"code": rotation_llm.CODE, "candidates": candidates, "asked": ask is not None,
@@ -196,7 +196,7 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
                 sure_algo = _rotation_confidences(algo_method, osd_confidence, algo_read, 0.0)[0]
                 if ("rotation" in got and int(got["rotation"]) % 360 != algo_turn
                         and sure_algo is not None and float(sure_algo) >= LLM_OVERTURN_BELOW):
-                    # 2026-12-23 (user; 56201346_48816027 page 8: an upside-down form the algorithm turned 180 at
+                    # : the LLM does not overturn a turn the algorithm is this sure of.
                     # 99.5%, the LLM put back to 0): the LLM does not overturn a turn the algorithm is this sure of.
                     r1["kept"] = "algorithm"
                     r1["rejected"] = (f"the algorithm's {algo_turn} at {float(sure_algo):.1%} >= "
@@ -235,12 +235,12 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         if llm_answer is not None:
             from modules import confidence as _conf
 
-            # min(the algorithm's + raise_max, the LLM's, high_ceiling) -- 2026-12-12, user. Final (LLM)'s.
+            # min(the algorithm's + raise_max, the LLM's, high_ceiling). Final (LLM)'s.
             orientation_conf = _conf.rotation_after_llm(orientation_conf, None, llm_answer["confidence"])
             if r1 is not None:
                 r1["llm_turn"] = int(llm_answer["rotation"]) % 360
                 r1["llm_confidence"] = orientation_conf
-        # 2026-11-04 (user): both detectors' own answers, for staging/rotation.json.
+        # : both detectors' own answers, for staging/rotation.json.
         debug = {
             "osd": (
                 {"rotation": int(osd["rotation"]), "confidence": round(float(osd["confidence"]), 3),
@@ -263,7 +263,7 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         }
         return {
             "orientation_angle": orientation,
-            # 2026-12-19 (user): what Extracted stores -- the algorithm's turn, flip and confidence.
+            # : what Extracted stores -- the algorithm's turn, flip and confidence.
             "algo_orientation_angle": float(algo_turn),
             "algo_mirrored": algo_mirrored,
             "algo_orientation_confidence": algo_conf,
@@ -271,7 +271,7 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
             "mirrored": mirrored,
             "orientation_confidence": orientation_conf,
             "tilt_confidence": tilt_conf,
-            # 2026-12-06 (user): a tilt over the limit is straightened by the limit, so any
+            # : a tilt over the limit is straightened by the limit, so any
             # tilt makes a corrected copy (was: over the limit, recorded only).
             "needs_correction": bool(orientation != 0 or mirrored or abs(tilt) > 0),
             "rotation_applied": False,
@@ -299,7 +299,7 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         }
 
 
-# Share of each side trimmed off a visual page before its turn is measured (2026-11-07, user: 5%).
+# Share of each side trimmed off a visual page before its turn is measured.
 VISUAL_CROP = 0.05
 
 
@@ -337,22 +337,21 @@ def _cv_result(image: Any) -> tuple[Optional[int], dict[str, Any]]:
         "details": result.details,
     }
     if result.note:
-        # 2026-12-14 (user): the unsure turn is kept as raw_rotation -- it sends the page to the rotation LLM only.
+        # : the unsure turn is kept as raw_rotation -- it sends the page to the rotation LLM only.
         return None, {**detail, "rotation": None, "raw_rotation": int(result.rotation) % 360}
     return int(result.rotation) % 360, detail
 
 
-# 2026-12-23 (user): a page (not a picture, no OSD answer) Tesseract reads fewer tokens than this on is not turned.
+# : a page (not a picture, no OSD answer) Tesseract reads fewer tokens than this on is not turned.
 EMPTY_PAGE_TOKENS = 5
-# 2026-12-23 (user): the rotation LLM's turn is used only when the algorithm's own turn confidence is under this.
+# : the rotation LLM's turn is used only when the algorithm's own turn confidence is under this.
 LLM_OVERTURN_BELOW = 0.95
 
 
 def _rotation_confidences(
     method: str, osd_confidence: float, read: Any, tilt: float
 ) -> tuple[Optional[float], Optional[float]]:
-    """How sure the turn (and flip) and the tilt are (modules/confidence.py,
-    2026-10-26, user). Turn: Tesseract OSD's own confidence, open-ended, mapped to
+    """How sure the turn (and flip) and the tilt are. Turn: Tesseract OSD's own confidence, open-ended, mapped to
     0-1 as 1 - exp(-c / osd_scale), backed by how well the page reads as English at the
     chosen turn (the share of English words; the reading test confirms it); when the
     reading test overruled OSD: that share x overturned; no OSD answer: that share x
@@ -456,7 +455,7 @@ def _write_corrected(
 
 
 def _write_rotation_json(chart_name: str, measured: list[dict[str, Any]]) -> Optional[Path]:
-    """2026-11-04 (user): ``staging/rotation.json``: per page, Tesseract OSD's answer, the
+    """: ``staging/rotation.json``: per page, Tesseract OSD's answer, the
     OpenCV letter-shape detector's answer (rotation_cv), whether they agree, how the chosen
     turn reads, and the decision. Pages of an earlier run that this run did not measure stay."""
     import json
@@ -510,7 +509,7 @@ ROTATION_ABOUT = {
 
 
 def _rotation_row(name: str, page: dict[str, Any]) -> dict[str, Any]:
-    """rotation.json 'summary' (2026-11-29, user): one plain-English row per page."""
+    """rotation.json 'summary': one plain-English row per page."""
     from common.staging_files import drop_empty, pct, yes_no
 
     if page.get("error") or "decision" not in page:
@@ -567,13 +566,13 @@ def _rotation_log_line(chart_name: str, item: dict[str, Any], stamp: str) -> Opt
 
 
 def _append_rotation_log(chart_name: str, measured: list[dict[str, Any]]) -> None:
-    """2026-11-04 (user): ``<LOG_DIR>/rotation.log``, appended on every run: one line per page
+    """: ``<LOG_DIR>/rotation.log``, appended on every run: one line per page
     where Tesseract OSD or the OpenCV detector gives a turn other than 0, with both angles
     and the decision."""
     from common.ist import now_ist
     from common.logging_setup import resolve_log_dir
 
-    stamp = now_ist().isoformat(timespec="seconds")  # IST, like every log (2026-12-07)
+    stamp = now_ist().isoformat(timespec="seconds")  # IST, like every log
     lines = [line for item in measured if not item.get("error")
              if (line := _rotation_log_line(chart_name, item, stamp))]
     if not lines:
@@ -607,7 +606,7 @@ def _measure(args: tuple[dict[str, Any], Path, str, Optional[Callable[..., dict[
 
 
 def _record_llm_checks(chart_name: str, pages: list[dict[str, Any]], measured: list[dict[str, Any]]) -> None:
-    """2026-12-12 (user: all the LLM staging files): the R1 pages' rotation LLM in
+    """: the R1 pages' rotation LLM in
     staging/llm_checks.csv (and so llm_assist.csv). Never raises."""
     from common import llm_checks
 
@@ -635,7 +634,7 @@ def _record_llm_checks(chart_name: str, pages: list[dict[str, Any]], measured: l
                 confidence=(got or {}).get("confidence") if usable else None,
                 agrees=(int(got["rotation"]) % 360 == int(stage_turn or 0) % 360) if usable else None))
         llm_checks.record(chart_name, "rotation", rows)
-        # 2026-12-20 (user: "llm_usage also doesn't seem correct"): the rotation calls' tokens too.
+        # : the rotation calls' tokens too.
         from common import llm_usage
 
         llm_usage.record(chart_name, "rotation", "rotation", llm_checks.usage_rows(rows, "rotation", "rotation"))
@@ -708,7 +707,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     mark_failed(conn, ctx, item["page_id"], item["error"], item["page_name"])
                     continue
                 rot = item["rot"]
-                # 2026-12-19 (user): Extracted = the algorithm's turn and confidence (the image follows the LLM's).
+                # : Extracted = the algorithm's turn and confidence (the image follows the LLM's).
                 algo_conf = rot.get("algo_orientation_confidence", rot.get("orientation_confidence"))
                 confidences = {k: v for k, v in {
                     "orientation": algo_conf,

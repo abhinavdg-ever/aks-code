@@ -65,7 +65,7 @@ _CHART_STATUS_TO_OCR: dict[str, str] = {
 }
 
 
-# 2026-12-26 (user: "show at the end of few stages (Stage 1/4).. dont show till 17.. some logical split"): the
+# : the
 # pipeline's stages in four phases, shown while a chart runs as "Stage 2/4 · Extraction".
 RUN_PHASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Images & OCR", ("download", "rotation", "ocr_quality", "ocr_prelim", "ocr_final1", "ocr_final2",
@@ -107,7 +107,7 @@ def ocr_status_for(status: str | None, current_stage: str | None) -> OcrRunStatu
     return mapped  # type: ignore[return-value]
 
 
-# The History columns' own values (2026-11-05, user: filters on those columns).
+# The History columns' own values.
 REVIEWED_OPTIONS = ["Yes", "No"]
 TRUTH_OPTIONS = ["Yes", "No"]
 
@@ -132,27 +132,27 @@ class FolderListParams:
     measure: list[str] = field(default_factory=list)
     retrieval: list[str] = field(default_factory=list)
     scope: list[str] = field(default_factory=list)
-    # 2026-11-07 (user): charts with any of these tags ("(Blank)": charts with none).
+    # : charts with any of these tags ("(Blank)": charts with none).
     tag: list[str] = field(default_factory=list)
-    # 2026-11-15 (user): chart_list.chart_cluster ("(Blank)": charts not clustered).
+    # : chart_list.chart_cluster ("(Blank)": charts not clustered).
     cluster: list[str] = field(default_factory=list)
-    # 2026-11-05 (user): Reviewed / Not Reviewed and With / No Ground Truth.
+    # : Reviewed / Not Reviewed and With / No Ground Truth.
     reviewed: list[str] = field(default_factory=list)
     truth: list[str] = field(default_factory=list)
     # Only charts last run at or after this moment (None = any time).
     run_after: Optional[datetime] = None
-    # 2026-11-25 (user): the Pages column (page_count, inclusive) and the Confidence column:
+    # : the Pages column (page_count, inclusive) and the Confidence column:
     # levels (High / Medium / Low, "(Blank)" = not scored) and a % range on the shown value.
     pages_min: Optional[int] = None
     pages_max: Optional[int] = None
     confidence: list[str] = field(default_factory=list)
     confidence_min: Optional[int] = None
     confidence_max: Optional[int] = None
-    # 2026-11-25 (user): the QA Ground Truth column (Yes / No), shown to the testing user.
+    # : the QA Ground Truth column (Yes / No), shown to the testing user.
     qa: list[str] = field(default_factory=list)
-    # 2026-12-20 (user: "remove spanish toggle in chart dropdown"): leave out charts whose chart_list.language is spanish.
+    # : leave out charts whose chart_list.language is spanish.
     remove_spanish: bool = False
-    # 2026-12-21 (user: "same as that of Accuracy View"): the Chart column's Language filter (language_label).
+    # : the Chart column's Language filter (language_label).
     language: list[str] = field(default_factory=list)
     sort: SortKey = "updated"
     sort_dir: SortDir = "desc"
@@ -287,7 +287,7 @@ def filter_sort_page(
     """
     # Review UI never lists Queued charts — drop them before facets/filters.
     active = [f for f in rows if f.ocr_status != "QUEUED"]
-    # 2026-12-16 (user): charts with an archived tag are hidden, unless an admin shows archived (tag_archive).
+    # : charts with an archived tag are hidden, unless an admin shows archived (tag_archive).
     from app.services import tag_archive
 
     if not tag_archive.showing():
@@ -321,7 +321,7 @@ def filter_sort_page(
         for attr, _ in metadata_filters
     }
     run_after = _aware(params.run_after) if params.run_after else None
-    # Tags (2026-11-07, user): a chart has any number; it passes with any one wanted.
+    # Tags: a chart has any number; it passes with any one wanted.
     tag_set = {s for s in params.tag if s}
     tag_options = sorted({t for f in active for t in f.tags}, key=lambda s: s.casefold()) + (
         [BLANK_OPTION] if any(not f.tags for f in active) else []
@@ -331,7 +331,7 @@ def filter_sort_page(
     language_options = sorted({language_label(f.language) for f in active}, key=lambda s: s.casefold())
 
     # Batch options are locked to selected run(s).
-    # Reviewed / Ground Truth (2026-11-05, user): two fixed options each.
+    # Reviewed / Ground Truth: two fixed options each.
     reviewed_set = {s for s in params.reviewed if s}
     truth_set = {s for s in params.truth if s}
     qa_set = {s for s in params.qa if s}
@@ -350,7 +350,7 @@ def filter_sort_page(
 
     filtered: list[FolderSummary] = []
     for f in active:
-        # 2026-12-16 (user): a finished chart's Status is its review -- Review Completed (marked Reviewed), Review In
+        # : a finished chart's Status is its review -- Review Completed (marked Reviewed), Review In
         # Progress (some pages with ground truth), else Imaging Completed -- and the Status filter reads the same.
         shown_status = display_status(f)
         if q and q not in (f.name or "").casefold():
@@ -506,7 +506,7 @@ def _review_fields(review) -> dict:
         "reviewed_by": review.reviewedBy,
         "reviewed_by_id": review.reviewedById,
         # model_copy(update=...) skips validation: a str here made pydantic warn on every
-        # History response (PydanticSerializationUnexpectedValue, 2026-11-05).
+        # History response.
         "reviewed_at": _as_datetime(review.reviewedAt),
     }
 

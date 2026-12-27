@@ -1,8 +1,8 @@
-"""Chart confidence for the History list (2026-11-19, user).
+"""Chart confidence for the History list.
 
 The same rule as the frontend's ``confidenceLevel.ts`` (keep the two in step):
 
-* 2026-12-13 (user: "Averages doesn't work"): each counted feature is scored 1-5 from its confidence
+*: each counted feature is scored 1-5 from its confidence
   through its table in ``app/data/confidenceScores.json`` (the frontend's copy is identical); the
   page's score is the sum over 5 x features (0-1), weighted (Page Type and Codability 0.5), banded by the page
   zones (High 0.90+, Medium 0.50+, else Low; confidenceScores.json page_zones). The average / penalty rule below is history.
@@ -11,12 +11,11 @@ The same rule as the frontend's ``confidenceLevel.ts`` (keep the two in step):
   Member DOB), DOS, Blank / Junk, Page Type, Codability, Provider Signature, Orientation -- each
   from ``imaging_final.confidences``. A Blank / Junk or duplicate page counts Blank / Junk and
   Codability only. High >= 0.80, Medium 0.50-0.80, Low < 0.50.
-* Page (2026-11-30, user): the Page Score -- the plain average of the counted features' confidences,
-  at least the 20% floor -- is the page's value, and its level is that score banded (was NPS-like,
-  2026-11-22 to 11-29).
-* Chart (2026-11-30, user): the average of its pages' scores, a critical page (CRITICAL_PAGE_TYPES by
+* Page: the Page Score -- the plain average of the counted features' confidences,
+  at least the 20% floor -- is the page's value, and its level is that score banded.
+* Chart: the average of its pages' scores, a critical page (CRITICAL_PAGE_TYPES by
   its Final page type) counting twice, banded (High 0.80+, Medium 0.50-0.80, Low under 0.50); was
-  the pages' levels weighted High 1.0 / Medium 0.6 / Low 0 (2026-11-23 to 11-29).
+  the pages' levels weighted High 1.0 / Medium 0.6 / Low 0.
 * A page's % is capped by its level: Medium at most 79%, Low at most 49% (LEVEL_CAP).
 """
 
@@ -44,8 +43,7 @@ def metric_score(key: str, value: float) -> int:
 
 
 def metric_weight(key: str) -> float:
-    """A feature's weight in the page score (confidenceScores.json weights; 2026-12-13, user: Page Type
-    and Codability 0.5 each); 1 when not listed."""
+    """A feature's weight in the page score; 1 when not listed."""
     found = (_SCORES.get("weights") or {}).get(key)
     return float(found) if isinstance(found, (int, float)) else 1.0
 
@@ -53,30 +51,30 @@ def metric_weight(key: str) -> float:
 def score_level(score: int) -> str:
     """High 5, Medium 4 / 3, Low 2 / 1."""
     return "high" if score >= 5 else "medium" if score >= 3 else "low"
-# The % never contradicts the level (2026-11-19, user): Medium at most 79%, Low at most 49%.
+# The % never contradicts the level: Medium at most 79%, Low at most 49%.
 LEVEL_CAP = {"high": 1.0, "medium": 0.79, "low": 0.49}
 
-# 2026-11-23 (user): a Low page of these Final page types (their family) makes the chart Low, and
+# : a Low page of these Final page types (their family) makes the chart Low, and
 # they count twice in its score.
 CRITICAL_PAGE_TYPES = ("Discharge Summary", "Operative Note", "Procedure Note")
 CHART_WEIGHTS = {"high": 1.0, "medium": 0.6, "low": 0.0}
 CRITICAL_WEIGHT = 2.0
 
-# 2026-11-23 (user): a member field with no confidence (not found) reads this; 0.90 since
-# 2026-12-01 (user), as every Not Found (a DOS with none too).
+# : a member field with no confidence (not found) reads this; 0.90 since
+# , as every Not Found (a DOS with none too).
 NOT_FOUND = 0.9
 MEMBER_NOT_FOUND = NOT_FOUND
-# 2026-12-01 (user): 5 points off the page's average for each feature below 75%.
+# : 5 points off the page's average for each feature below 75%.
 PENALTY_BELOW = 0.75
 PENALTY_EACH = 0.05
-# 2026-12-02 (user): Blank / Junk is penalised from below 95% (not 75%).
+# : Blank / Junk is penalised from below 95% (not 75%).
 PENALTY_BELOW_FEATURE = {"blank_junk": 0.95}
 FEATURES = ["member", "dos", "blank_junk", "page_type", "codability", "provider", "orientation"]
 BLANK_JUNK_FEATURES = {"blank_junk", "codability"}
 
 
 def page_bucket(value: float, lowest_score: int) -> tuple[str, bool, float]:
-    """2026-12-13 (user): (level, very_high, value), no caps. Very High 29+ / 30; High 25+ with no metric
+    """: (level, very_high, value), no caps. Very High 29+ / 30; High 25+ with no metric
     at 3 or below; Medium 18+ with no metric at 1; Low the rest."""
     zones = _SCORES["page_zones"]
     if value >= zones["very_high_at"]:
@@ -93,14 +91,14 @@ def band(value: float) -> str:
 
 
 # Per-feature cuts (High at, Low below), as the frontend: Orientation High from 90%, Low under 60%
-# (2026-11-25, user; was 95% / 75%); DOS High from 75%; Blank / Junk and Provider Signature High from 99% (2026-11-24,
+# ; DOS High from 75%; Blank / Junk and Provider Signature High from 99%, Low under 75%. Others: 80% / 50%.
 # user; was 95%), Low under 75%. Others: 80% / 50%.
 FEATURE_CUTS = {"blank_junk": (0.99, 0.75), "provider": (0.99, 0.75), "orientation": (0.90, 0.60),
                 "dos": (0.75, 0.50)}
 
 
 def band_for(key: str, value: float) -> str:
-    """A feature's level: its score's (2026-12-13, user; was its own cuts, FEATURE_CUTS)."""
+    """A feature's level: its score's."""
     return score_level(metric_score(key, value))
 
 
@@ -144,38 +142,38 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
         if blank_junk_or_duplicate and key not in BLANK_JUNK_FEATURES:
             continue
         if key == "member":
-            # 2026-11-23 (user): the average of Name and DOB; one with no confidence (not found) reads
-            # MEMBER_NOT_FOUND (0.90 since 2026-12-01).
+            # : the average of Name and DOB; one with no confidence (not found) reads
+            # MEMBER_NOT_FOUND.
             parts = [MEMBER_NOT_FOUND if v is None else v
                      for v in (_num(conf.get("member_name")), _num(conf.get("member_dob")))]
             # Only on a page the Final stage scored (any confidence of its own).
             value = sum(parts) / len(parts) if any(_num(v) is not None for v in conf.values()) else None
         elif key == "dos":
-            # 2026-12-01 (user): no DOS (none stored on a scored page) reads NOT_FOUND (0.90).
+            # : no DOS (none stored on a scored page) reads NOT_FOUND (0.90).
             value = _num(conf.get(key))
             if value is None and any(_num(v) is not None for v in conf.values()):
                 value = NOT_FOUND
         else:
             value = _num(conf.get(key))
         if value is not None:
-            # 2026-11-24: 4 decimals before banding, as the frontend (round4): 0.79999... is 0.80.
+            # : 4 decimals before banding, as the frontend (round4): 0.79999... is 0.80.
             values[key] = round(value, 4)
             if key in (calibration or {}):
-                # 2026-11-24 (user): Page Type / Codability through their fitted curve, as the frontend.
+                # : Page Type / Codability through their fitted curve, as the frontend.
                 from app.services.confidence_calibration import apply
 
                 values[key] = apply(calibration[key], values[key])
-            # 2026-11-30 (user): the Discharge Summary Codability cap (49%) is undone, as the frontend.
+            # : the Discharge Summary Codability cap (49%) is undone, as the frontend.
     return _scored(values, page_type)
 
 
 def _scored(values: dict[str, float], page_type: Any) -> Optional[tuple[str, float, bool]]:
     if not values:
         return None
-    # 2026-12-13 (user: "add the scores ... and then normalize to 100"): each feature's score 1-5, the
-    # sum over 5 x features is the page's score; its band the level. (Was the features' average less
-    # 5 points per feature under 75%, 2026-11-30 to 12-12.)
-    # 2026-12-13 (user): weighted -- Page Type and Codability count half (metric_weight).
+    # : each feature's score 1-5, the
+    # sum over 5 x features is the page's score; its band the level.
+    # : weighted -- Page Type and Codability count half (metric_weight).
+    # : weighted -- Page Type and Codability count half (metric_weight).
     scores = {k: metric_score(k, v) for k, v in values.items()}
     points = sum(metric_weight(k) * s for k, s in scores.items())
     score = round(points / (5 * sum(metric_weight(k) for k in values)), 4)
@@ -196,7 +194,7 @@ def view_page_level(page: dict[str, Any], calibration: Optional[dict[str, Any]] 
     """One page's (level, score, critical) from a page shaped as the page view sends it
     (ImagingPageResult field names): line for line the frontend's pageConfidence on Final
     (confidenceLevel.ts, finalView.ts), so the History list's chart confidence is the one shown
-    inside the chart (2026-12-10, user)."""
+    inside the chart."""
     final_conf = {k: float(v) for k, v in (page.get("finalConfidences") or {}).items() if _num(v) is not None}
     has_final = page.get("hasFinal") is True
     member_name = page.get("finalMemberName") if has_final else page.get("memberName")
@@ -247,8 +245,7 @@ def nps_level(counts: dict[str, int]) -> dict[str, Any]:
 
 def chart_level(pages: Iterable[Optional[tuple]]) -> dict[str, Any]:
     """{level, value, reason, counts} of a chart from its pages' (level, value, critical); None =
-    a page not scored (2026-11-30, user: the pages' scores averaged, critical x2; the level is the
-    average's band)."""
+    a page not scored."""
     counts = {"high": 0, "medium": 0, "low": 0}
     total = weight = 0.0
     for page in pages:
@@ -257,14 +254,14 @@ def chart_level(pages: Iterable[Optional[tuple]]) -> dict[str, Any]:
         level, critical = page[0], bool(page[2]) if len(page) > 2 else False
         counts[level] += 1
         w = CRITICAL_WEIGHT if critical else 1.0
-        # 2026-11-30 (user): the page's score (was its level's weight, CHART_WEIGHTS).
+        # : the page's score (was its level's weight, CHART_WEIGHTS).
         total += float(page[1]) * w
         weight += w
     n = sum(counts.values())
     if not n:
         return {"level": None, "value": None, "reason": None, "counts": counts}
     value = round(max(FLOOR, total / weight), 4)  # rounded first: 80% exactly is High
-    # 2026-11-23 (user): the level is the score's band, no guardrails.
+    # : the level is the score's band, no guardrails.
     level, reason = ("high" if value >= HIGH_AT else "medium" if value >= LOW_BELOW else "low"), ""
     return {"level": level, "value": round(value, 4), "reason": reason, "counts": counts}
 
@@ -283,6 +280,6 @@ def for_charts_cosmos(names: list[str]) -> dict[str, dict[str, Any]]:
             out[name] = chart_level([])
             continue
         document = summaries.document(summary)
-        # The chart view's own pages (2026-12-10, user): scored as the frontend scores them.
+        # The chart view's own pages: scored as the frontend scores them.
         out[name] = chart_level(view_page_level(page.model_dump(), calibration) for page in document.pages)
     return out

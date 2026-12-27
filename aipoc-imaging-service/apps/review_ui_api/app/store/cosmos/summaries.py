@@ -1,4 +1,4 @@
-"""Precomputed per-chart summaries on Cosmos (2026-11-09, user): what the Accuracy View and
+"""Precomputed per-chart summaries on Cosmos: what the Accuracy View and
 Search by value need from a chart, kept as one compressed document per chart so neither has to
 read every page document on every request.
 
@@ -7,8 +7,8 @@ Container ``metrics`` (partition key ``/period``), all summaries in the partitio
     {id: "summary-<chart>", period: "summary", chart_name, version, fingerprint, built_at,
      run_id, batch_id, page_count, last_verified_at,
      document_gz: the chart's imaging document with its latest ground truth (gzip + base64),
-     bulk_gz:     page number -> its latest spreadsheet-load ground truth,
-     values_gz:   the Search by value rows: page number, page name, imaging_final, ground truth}
+     bulk_gz: page number -> its latest spreadsheet-load ground truth,
+     values_gz: the Search by value rows: page number, page name, imaging_final, ground truth}
 
 A summary is current while its fingerprint matches: the chart document's _etag, and the ids and
 _etags of the chart's ground-truth and manifest documents (one narrow cross-partition read of

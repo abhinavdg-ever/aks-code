@@ -1,5 +1,4 @@
-"""Small CSV files for people, written whole and atomically (2026-12-08, user: the LLM outputs as
-CSV, not JSON). UTF-8 with a BOM, so Excel opens them with the right letters."""
+"""Small CSV files for people, written whole and atomically. UTF-8 with a BOM, so Excel opens them with the right letters."""
 from __future__ import annotations
 
 import csv
@@ -27,7 +26,7 @@ def read_rows(path: Path) -> list[dict[str, str]]:
 
 
 def drop_old_json(path: Path) -> None:
-    """The file's JSON from before 2026-12-08 (same name, .json), so only the CSV is left."""
+    """The file's JSON from (same name,.json), so only the CSV is left."""
     old = path.with_suffix(".json")
     try:
         if old.is_file():

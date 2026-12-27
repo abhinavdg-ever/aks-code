@@ -141,8 +141,8 @@ def inherit_duplicate_blank_junk(pages: list[ImagingPageResult]) -> list[Imaging
             and (original.blankOrJunk or "").strip().lower().startswith("yes")
         ):
             page = page.model_copy(update={"blankOrJunk": original.blankOrJunk})
-        # 2026-12-09 (user: "for duplicates db should copy from the seed.. the final ui should just
-        # show db values"): nothing is copied from the original here -- imaging_final already holds
+        # : nothing is copied from the original here -- imaging_final already holds
+        # the original's values for a duplicate (take_original); Extracted stays the page's own.
         # the original's values for a duplicate (take_original); Extracted stays the page's own.
         out.append(page)
     return out
@@ -196,13 +196,13 @@ def undotted(credentials: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", text.replace(".", "")).strip()
 
 
-# 2026-11-01 (user): a signature block's role words are never part of a provider's name
+# : a signature block's role words are never part of a provider's name
 # (core-pipeline modules/names.py PROVIDER_ROLE_WORDS; rows written before it still have them).
 _PROVIDER_ROLE_WORDS = (
     "legal authenticator", "legal authority", "signing authority", "signing authenticator",
     "authenticator", "authenticated by", "authenticated", "authority", "authorized by",
     "legal", "signing", "signed by", "e-signed by", "electronically signed by", "signer",
-    # 2026-11-03 (user): "Provider Dianne Kreptowski".
+    # : "Provider Dianne Kreptowski".
     "rendering provider", "attending provider", "provider name", "provider",
 )
 _PROVIDER_ROLE = re.compile(
@@ -212,7 +212,7 @@ _PROVIDER_ROLE = re.compile(
 )
 
 
-# 2026-11-02 (user): a leading By / Street / Road is never part of a name (core-pipeline
+# : a leading By / Street / Road is never part of a name (core-pipeline
 # modules/names.py NAME_PREFIX_WORDS; rows written before it still have them).
 _NAME_PREFIX = re.compile(r"^(?:(?:by|street|road)(?![A-Za-z])[\s:.,;\-]*)+", re.IGNORECASE)
 
@@ -228,9 +228,9 @@ def without_role_words(name: str) -> str:
 
 def provider_fields(name: str | None, credentials: str | None) -> tuple[str, str]:
     """A provider's name and credentials as the pipeline stored them. Rows written since the
-    provider-signature rule (2026-10-18) carry ``provider_credentials`` beside a bare name;
+    provider-signature rule carry ``provider_credentials`` beside a bare name;
     an older row (``credentials`` None: no such column) keeps them inside the name. Role
-    words (Legal Authenticator, Signing Authority ...) come off the name."""
+    words (Legal Authenticator, Signing Authority...) come off the name."""
     bare_name, credentials_in_name = signature_people(without_role_words(name or ""))
     if credentials is None:
         return bare_name, undotted(credentials_in_name)
@@ -247,7 +247,7 @@ def provider_fields(name: str | None, credentials: str | None) -> tuple[str, str
 
 
 def provider_version(value: Any) -> int:
-    """The provider-signature rule a row was written by: 2 (2026-10-18) or 1 (older; also
+    """The provider-signature rule a row was written by: 2 or 1 (older; also
     a row with no version at all)."""
     try:
         return int(str(value).strip()) if value not in (None, "") else 1

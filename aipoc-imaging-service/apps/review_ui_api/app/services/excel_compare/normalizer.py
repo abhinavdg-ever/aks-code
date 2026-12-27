@@ -55,10 +55,10 @@ def clean_date(value):
 def display_date(value):
     """
     A date as YYYY-MM-DD for the screen and the report, as the chart
-    view shows it (2026-10-29, user), so the two files' spellings
+    view shows it, so the two files' spellings
     (03/15/2024, 2024-03-15) read alike. Anything that is not a date
-    ("-", blank, free text, "2222-02-22 (E: ...)") is shown as given.
-    """
+    ("-", blank, free text, "2222-02-22 (E:...)") is shown as given.
+"""
 
     if pd.isna(value):
         return ""
@@ -144,7 +144,7 @@ def normalize_labelled_yes_no(value):
         return match.group(1)
 
     # The screen's Duplicate column: "Yes (to page 4)" is a Yes (above). Only Yes is a
-    # duplicate (2026-11-16, user: Duplicate accuracy shows only the Yes ones): "Partial (to
+    # duplicate: "Partial (to
     # page 4)" is a No, as are older exports' "Copy of 4" (today's Partial) and "Repeated
     # Content (To Page 4)". "Duplicate of 4" / "Duplicate (To Page 4)" are a Yes.
     if re.fullmatch(r"duplicate(\s+of\s+.*|\s*\(.*\))?", text):
@@ -201,7 +201,7 @@ _CODABLE_ALIASES = {
     "noncodeable": "non codable",
     "not codable": "non codable",
     "not codeable": "non codable",
-    # 2026-11-30 (user): Discharge stays Discharge here; field_comparator.codable_match lets the
+    # : Discharge stays Discharge here; field_comparator.codable_match lets the
     # pipeline's Discharge match a ground-truth Codable (and nothing else).
 }
 
@@ -312,9 +312,9 @@ def clean_identifier(value):
 
 # =============================================================
 # NEAR-MISS NAME AND ID MATCH
-#
+# 
 # As the chart view and the Accuracy tab match a member name
-# (memberMatch.ts, 2026-10-29, user): any order, titles dropped,
+# : any order, titles dropped,
 # one letter of OCR error in a word of five letters or more,
 # first-name variants (Bill = William), and with three names two
 # are enough, with two one may be an initial. A different full
@@ -411,8 +411,7 @@ def identifiers_match(gt_value, system_value):
 
 
 def same_identifier_core(a, b):
-    """Equal, or one is the other plus a "00" suffix (2026-11-10, user: 968645600-00 =
-    968645600 = 96864560000)."""
+    """Equal, or one is the other plus a "00" suffix."""
     if not a or not b:
         return False
     if a == b:

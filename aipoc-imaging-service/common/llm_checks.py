@@ -1,6 +1,6 @@
-"""What each stage's own LLM checks did (2026-12-12, user; overhaul doc): ``staging/llm_checks.csv``,
+"""What each stage's own LLM checks did: ``staging/llm_checks.csv``,
 one row per page and check -- the stage, the check (rotation, readability, bj_spill_over, page_type,
-continuity, final_dos ...), its case, whether it was sent (or why not), what the stage had, the LLM's
+continuity, final_dos...), its case, whether it was sent (or why not), what the stage had, the LLM's
 answer and reason, the value kept, its method and confidence, the model, the prompt version and the
 call's tokens. No page text. Each stage replaces its own rows, so a re-run never keeps stale ones.
 """
@@ -51,7 +51,7 @@ def _found(value: Any) -> str:
 
 
 def needed_answer(check: str, found: dict[str, Any]) -> str:
-    """The answer a question needs, as field=value (2026-12-20, user)."""
+    """The answer a question needs, as field=value."""
     if not found:
         return ""
     name = check.lower()
@@ -92,7 +92,7 @@ def row(stage: str, page: dict[str, Any], check: str, *, case: str = "", sent: b
         "stage": stage, "page": page.get("page_number"), "page_name": page.get("page_name"), "check": check,
         "case": case, "sent": "yes" if sent else "no", "not_sent_why": not_sent_why,
         "extracted": _text(extracted),
-        # 2026-12-20 (user: "llm_answer should show the answer we need. Not found should come in answer"): the
+        # : the
         # field values the question asks for, Not Found when the LLM found none; its confidence has its own column.
         "llm_answer": needed_answer(check, found or {}),
         "llm_confidence": "" if not isinstance((found or {}).get("confidence"), (int, float))
@@ -123,13 +123,13 @@ def record(chart_name: str, stage: str, rows: Iterable[dict[str, Any]]) -> Optio
         return None
 
 
-# 2026-12-12 (user: "I need the llm_assist and all to be written, all the same staging files"): the
+# : the
 # one LLM stage's staging/llm_assist.csv, in its columns, now rebuilt from every stage's checks each
 # time one records -- one row per page and question (``stage`` says which stage asked), the case's
 # numbers from llm_flags.csv, then a SUMMARY row.
 ASSIST_FILE = "llm_assist.csv"
-# 2026-12-20 (user: "llm_confidence and the final confidence side by side").
-# 2026-12-20 (user: "can we just have #cases flagged and case as list"): cases_flagged + cases (this question's own).
+# .
+# : cases_flagged + cases (this question's own).
 ASSIST_COLUMNS = ("page", "page_name", "question", "cases_flagged", "cases", "sent", "not_sent_why", "extracted",
                   "llm_answer", "llm_confidence", "final_confidence", "llm_reason", "kept", "method", "agrees",
                   "error", "image", "engine", "model", "input_tokens", "output_tokens", "stage", "prompt_version")

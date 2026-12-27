@@ -1,11 +1,10 @@
 """The keyword canon for page classification: ``resources/canon/page_keywords.json`` --
-the one keyword file (2026-11-22, user: a single source of truth; it replaced page_canon.json,
-leaf_keywords.json, page_keyword_weights.json and class_keywords.json).
+the one keyword file.
 
 Keywords sit on any node of the taxonomy -- an L1, an "L1 > L2" or a whole leaf -- and a
 leaf takes its own and every ancestor's. Five lists per node:
 
-* **deciding** -- the node's page titles (Superbill, Discharge Summary ...): one makes the
+* **deciding** -- the node's page titles (Superbill, Discharge Summary...): one makes the
   node sure.
 * **must_have** -- at least one must be on the page, else no leaf under the node can be
   the page's (a Deciding word of the node also satisfies it).
@@ -24,8 +23,8 @@ The file also holds ``priority`` (the family priority rules), ``specialty_titles
 phrase -> its specialty, for the specialty step), ``codability_conflicts`` (for a person to
 settle; codability comes from page_taxonomy.json only) and ``cleanup_log``.
 
-    python -m modules.page_classify.leaf_canon export out.xlsx  # nodes + specialty titles
-    python -m modules.page_classify.leaf_canon import in.xlsx   # read them back
+    python -m modules.page_classify.leaf_canon export out.xlsx # nodes + specialty titles
+    python -m modules.page_classify.leaf_canon import in.xlsx # read them back
 """
 from __future__ import annotations
 

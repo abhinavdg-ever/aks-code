@@ -2,9 +2,9 @@
 
 Container ``imaging-models`` (``RESOURCES_CONTAINER``)::
 
-    manifest.json                     which version of each item is live, with fingerprints
-    models/<name>/<version>/...       e.g. models/sequencing/v1/order_gbm/model.pkl
-    canon/<version>/*.json            e.g. canon/2026-11-08a/continuity_canon.json
+    manifest.json which version of each item is live, with fingerprints
+    models/<name>/<version>/... e.g. models/sequencing/v1/order_gbm/model.pkl
+    canon/<version>/*.json e.g. canon/2026-11-08a/continuity_canon.json
 
 ``manifest.json``::
 
@@ -302,7 +302,7 @@ def _sync_item(container, blob_prefix: str, files: dict[str, dict[str, Any]],
         try:
             from common.azure_retry import call_with_retry
 
-            # A transfer cut off midway is tried again (2026-11-10); a fingerprint mismatch is not.
+            # A transfer cut off midway is tried again; a fingerprint mismatch is not.
             call_with_retry(lambda: _download_verified(container, f"{blob_prefix}/{rel}", dest, expected),
                             attempts=3, base_delay=2.0, max_delay=20.0, label=f"resources:{rel}")
             cache.sha256(dest)

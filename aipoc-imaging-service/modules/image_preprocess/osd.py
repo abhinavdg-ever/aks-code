@@ -88,7 +88,7 @@ def detect_rotation(image: Any, weak: Optional[dict[str, Any]] = None) -> Option
         logger.debug("OSD returned a non-quadrant rotation: %s", rotation)
         return None
     if confidence < MIN_CONFIDENCE:
-        # 2026-12-14 (user: "any page predicted non zero by the algorithm has to go into llm"): the unsure
+        # : the unsure
         # guess is handed back in ``weak`` -- it sends the page to the rotation LLM, it never turns it.
         if weak is not None:
             weak.update(rotation=rotation, confidence=confidence)

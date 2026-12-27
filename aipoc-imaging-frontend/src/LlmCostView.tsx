@@ -12,10 +12,7 @@ type Props = {
 
 type Row = LlmCostResponse["items"][number];
 
-/** 2026-12-20 (user: "llm cost add to review UI under the profile for admin"; "chart_name as row, types as
- * columns"; "Show number of pages"; "LLM Cost just name it"; "Format this same as other table. some 15 in a page and
- * paginate ... cost per page ... a row with cost per page across all and cost per chart (assuming 60 pages per
- * chart) ... filters by tag, run, batch"): chart_llm_cost, one row per chart's last run. */
+/**: chart_llm_cost, one row per chart's last run. */
 const TYPE_LABELS: Record<string, string> = {
   rotation: "Rotation", readability: "Readability", blank_junk: "Blank / Junk", page_type: "Page Type",
   member: "Member", signature: "Signature", dos: "DOS", encounter: "Encounter", duplicates: "Duplicates",
@@ -48,7 +45,7 @@ const sorted = (values: Iterable<string>) => [...new Set(values)].sort((a, b) =>
 export default function LlmCostView({ onBack, chartHref }: Props) {
   const [data, setData] = useState<LlmCostResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // 2026-12-22 (user: "The llm cost show loading when it is loading").
+  // .
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [reload, setReload] = useState(0);

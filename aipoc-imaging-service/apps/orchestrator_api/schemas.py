@@ -254,8 +254,7 @@ class BatchRequest(ChartRunOptions):
 
 
 class TagBatchRequest(BaseModel):
-    """Every chart carrying a tag (``chart_list.tags``), across runs and batches (2026-11-21,
-    user). Each chart is read from the Blob folder it was read from before and written to its
+    """Every chart carrying a tag (``chart_list.tags``), across runs and batches. Each chart is read from the Blob folder it was read from before and written to its
     own Processed folder (both recorded on the chart), so no input or output path is given."""
 
     model_config = ConfigDict(extra="forbid")
@@ -270,7 +269,7 @@ class TagBatchRequest(BaseModel):
     )
     only: Optional[list[str]] = Field(None, description=f"Run only these stages. {_STAGE_HELP}")
     run_through: Optional[str] = Field(None, description=f"Stop after this stage. {_STAGE_HELP}")
-    # 2026-12-10 (user): True by default, as the Playground's Tag Run -- a tag run reruns charts run
+    # : True by default, as the Playground's Tag Run -- a tag run reruns charts run
     # before, so it reuses their OCR unless asked not to.
     skip_ocr: bool = Field(
         True,
@@ -394,8 +393,7 @@ def _names(value: Any, what: str) -> Any:
 
 
 class ClusterBatchRequest(BaseModel):
-    """Every chart in the cluster(s) (``chart_list.chart_cluster``, 2026-12-09, user: "like tag we
-    should also have a function to trigger all with cluster"). As batch-run-tag: each chart from its
+    """Every chart in the cluster(s). As batch-run-tag: each chart from its
     recorded Blob folder into its own Processed folder."""
 
     model_config = ConfigDict(extra="forbid")
@@ -419,8 +417,7 @@ class ClusterBatchRequest(BaseModel):
 
 
 class RerunChartsRequest(BaseModel):
-    """Rerun charts by name only (2026-12-09, user: "a rerun API which skips everything and you can
-    give just chart names -- runs the minimum"): each chart from its recorded Blob folder into its own
+    """Rerun charts by name only: each chart from its recorded Blob folder into its own
     Processed folder, OCR reused (no Azure bill), page images reused, and only the stages from
     ``from_stage`` through ``through``."""
 
@@ -428,10 +425,10 @@ class RerunChartsRequest(BaseModel):
 
     chart_names: list[str] = Field(..., description="Chart name(s) (list, or one comma-separated string).",
                                    examples=[["52765461_44709796"], "52765461_44709796, 52759708_47675146"])
-    # 2026-12-13 (user: "ensure rerun runs full including llm and marks complete"): the whole chain by
+    # : the whole chain by
     # default, OCR reused -- the rotation, readability, blank / junk, page-type, Final (LLM) and encounter
     # LLM calls all run again, and page sequencing and the chart member decision after them (was
-    # kv_extract .. imaging_final, which left Final (LLM), the sequence and the decision stale).
+    # kv_extract.. imaging_final, which left Final (LLM), the sequence and the decision stale).
     from_stage: str = Field("rotation", description=f"First stage to run (default rotation: the whole chain, OCR reused). {_STAGE_HELP}")
     through: str = Field("member_decision", description=f"Last stage to run (default member_decision, the last). {_STAGE_HELP}")
 
@@ -442,8 +439,7 @@ class RerunChartsRequest(BaseModel):
 
 
 class FirstRunRequest(BaseModel):
-    """Run registered charts by name, the whole chain from scratch (2026-12-26, user: "first-run kind of api like
-    rerun where I just give the name"): each chart from the Blob folder POST /api/charts/register (or an earlier
+    """Run registered charts by name, the whole chain from scratch: each chart from the Blob folder POST /api/charts/register (or an earlier
     run) recorded, into its own Processed folder; pages downloaded, fresh OCR (Azure Document Intelligence is billed
     per page), every stage. Unknown chart names and charts with no recorded Blob folder are listed, not run."""
 

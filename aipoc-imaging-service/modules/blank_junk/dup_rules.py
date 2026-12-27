@@ -1,11 +1,10 @@
-"""Duplicate-check helpers (2026-12-23, user: "Duplicates: logic and LLM calls"; the check itself is
-``modules/continuity/dup_check.py``, the description docs/specials/DUPLICATE_LOGIC.md).
+"""Duplicate-check helpers.
 
 The page body (header / footer lines repeated on ``repeated_line_pages`` pages, print stamps and "Page x of y"
 out), the OCR fold (0/O, 1/l/I, 5/S, 8/B), the page score (word 3-gram overlap over the longer page), the
 misread test for a blocked pair, the distance factor, the page-image ink overlap and the per-page Outcome.
 The old in-pass duplicate rules (``find``: exact within 3 pages, Rules A / B, Review Conflict) were removed on
-2026-12-23: only the duplicates stage marks duplicates.
+: only the duplicates stage marks duplicates.
 """
 from __future__ import annotations
 
@@ -21,7 +20,7 @@ DEFAULTS: dict[str, float] = {
     "repeated_line_pages": 3,
     "head_lines": 4,
     "foot_lines": 3,
-    # 2026-12-23 (user: "Duplicates: logic and LLM calls"; canon duplicate_logic).
+    # .
     "encounter_copy": 0.98,  # Case 1: every page pair of a whole encounter copy at least this
     "standalone_exact": 1.00,  # Case 2: a standalone page is a duplicate in code only at this match
     "llm_low": 0.95,  # Cases 2 / 3: from this to the code band, the LLM decides (DU4 / DU5)
@@ -41,7 +40,7 @@ DEFAULTS: dict[str, float] = {
     "floor": 0.80,  # never under this
     "reverse": 0.80,  # an earlier page made the copy of a later one
     "min_conf": 0.30,  # every Yes: at least this
-    # 2026-12-23 (user): a copy and its original are never more than max(range_pages, range_pct x chart pages)
+    # : a copy and its original are never more than max(range_pages, range_pct x chart pages)
     # chart pages apart (encounters: their first pages).
     "range_pages": 50,
     "range_pct": 0.10,
@@ -55,7 +54,7 @@ BLOCK_DOS = "date of service"
 BLOCK_PROVIDER = "provider"  # the header provider differs
 BLOCK_SCAN = "same scan, text differs"  # the same image hash, other OCR text (DU7)
 
-# "Page 8 of 11", "Pg 8/11", "Page 8 out of 11" (2026-11-15), or a line "8 of 11" / "8 out of 11".
+# "Page 8 of 11", "Pg 8/11", "Page 8 out of 11", or a line "8 of 11" / "8 out of 11".
 _PAGINATION = re.compile(r"\b(?:page|pg)\.?\s*[:#]?\s*\d{1,4}\s*(?:(?:out\s+)?of|/)\s*\d{1,4}\b"
                          r"|^\s*\d{1,4}\s+(?:out\s+)?of\s+\d{1,4}\s*$", re.I)
 _STAMP = re.compile(
@@ -150,7 +149,7 @@ def is_date_or_number(word: str) -> bool:
     return any(ch.isdigit() for ch in word) or word in _MONTHS
 
 
-# --- 2026-12-19 (user: "Duplicates: logic and LLM calls") ------------------------------------------
+# --- 2026-12-19 ------------------------------------------
 # OCR confusions made the same inside tokens before comparing: 0/O, 1/l/I, 5/S, 8/B.
 _FOLD = str.maketrans({"0": "o", "1": "l", "i": "l", "5": "s", "8": "b"})
 
@@ -246,18 +245,18 @@ class Outcome:
     distance: int = 0
     # The closest page looked at (any score), for blank_junk.json.
     closest: Optional[dict[str, Any]] = None
-    # 2026-12-05 (user): every page compared (its 3 most similar earlier pages, plus its earliest
+    # : every page compared (its 3 most similar earlier pages, plus its earliest
     # exact match), best first: page id, similarity, exact, the hard block that stopped it.
     compared: list[dict[str, Any]] = field(default_factory=list)
-    # 2026-12-19 (user: "Duplicates: logic and LLM calls"): the verdict's confidence, who decided it (code / llm),
+    # : the verdict's confidence, who decided it (code / llm),
     # the LLM case (DU1-DU6) when one was asked, and the deciding rule (R1-R7, same scan, E1-E5).
     confidence: Optional[float] = None
     decided_by: str = ""
     case: str = ""
-    # 2026-12-22 (user): the best page-to-page match, and the page's encounter's best match to another encounter.
+    # : the best page-to-page match, and the page's encounter's best match to another encounter.
     page_match: Optional[float] = None
     encounter_match: Optional[float] = None
-    # 2026-12-23 (user): a Main page copying a Junk page becomes Junk, like its original (Case 3).
+    # : a Main page copying a Junk page becomes Junk, like its original (Case 3).
     becomes_junk: bool = False
     junk_subtype: Optional[str] = None
 

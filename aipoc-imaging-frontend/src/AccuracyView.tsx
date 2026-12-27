@@ -176,7 +176,7 @@ function ruleSections(title: string, rule: string): InfoSection[] {
   return out;
 }
 
-// One width for every info box (2026-11-14, user): the Member stats tables fit without overflow.
+// One width for every info box: the Member stats tables fit without overflow.
 const POP_WIDTH = 440;
 const POP_MARGIN = 8;
 
@@ -211,7 +211,7 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** Copy a table (or all of them) for Excel (2026-11-14, user): just an icon, top right of
+/** Copy a table (or all of them) for Excel: just an icon, top right of
  * the table; a tick once copied. */
 function CopyButton({ label, text }: { label: string; text: () => string }) {
   const [state, setState] = useState<"idle" | "done" | "failed">("idle");
@@ -241,7 +241,7 @@ function domTableTsv(table: HTMLTableElement | null | undefined, heading: string
   return lines.join("\n");
 }
 
-/** 2026-11-25 (user): copy the table of the section it sits in (Confidence Analysis). */
+/**: copy the table of the section it sits in (Confidence Analysis). */
 function CopySectionTable({ label = "Copy table" }: { label?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   return (
@@ -496,7 +496,7 @@ function Donut({
 }: {
   label: string;
   detail: string;
-  /** Replaces the default info sections (Member, 2026-11-14). */
+  /** Replaces the default info sections. */
   info?: InfoSection[];
   tally: Tally;
   /** Match or No Match only. */
@@ -577,7 +577,7 @@ const EXTRA_POP_WIDTH = 460;
 
 
 /** Precision · Recall · F1 · Accuracy, then the 2 x 2 counts. */
-/** Invoice / Duplicate (2026-11-14, user): only the pages either side calls Yes, so only
+/** Invoice / Duplicate: only the pages either side calls Yes, so only
  * Precision and Recall (no Accuracy: the pages both call No are left out). */
 function PrecisionRecallTable({ tp, fp, fn }: { tp: number; fp: number; fn: number }) {
   const ratio = (num: number, den: number) => (den > 0 ? `${Math.round((100 * num) / den)}%` : "—");
@@ -604,8 +604,8 @@ function PrecisionRecallTable({ tp, fp, fn }: { tp: number; fp: number; fn: numb
 }
 
 /** "Additional Metrics": a link at the top right of By metric (above Orientation) opening Readability
- * (2026-11-30, user) for the charts shown. Not part of the seven streams. Invoice and Duplicate moved to the
- * Confidence Analysis, by confidence (2026-12-19, user: "I dont need it in the other button"). */
+ * for the charts shown. Not part of the seven streams. Invoice and Duplicate moved to the
+ * Confidence Analysis, by confidence. */
 function AdditionalMetrics({ readability }: { readability: ClassRates }) {
   const [place, setPlace] = useState<{ top: number; right: number } | null>(null);
   const linkRef = useRef<HTMLButtonElement>(null);
@@ -692,9 +692,9 @@ function share(num: number, den: number): string {
   return den > 0 ? `${num} / ${den} = ${Math.round((100 * num) / den)}%` : `${num} / 0 = —`;
 }
 
-/** Member's info (2026-11-14, user): Match rules, Page matches, Accuracy & precision
+/** Member's info: Match rules, Page matches, Accuracy & precision
  * calculation with the real numbers, and Stats as ground truth x pipeline counts. */
-/** The Yes universe (2026-11-14, user): the cases either side calls Yes, as a 2 x 2 cross tab
+/** The Yes universe: the cases either side calls Yes, as a 2 x 2 cross tab
  * without the No / No cell; its accuracy, precision and recall on that denominator. */
 function yesSection(classLabel: string, rates: ClassRates): InfoSection {
   const { tp, fp, fn } = rates;
@@ -733,7 +733,7 @@ function classTable(caption: string, rates: ClassRates) {
 }
 
 /** Each row's total on the right, and a Total row under it: the pipeline's column totals
- * (2026-11-14, user). */
+ *. */
 function withTotals(rows: (string | number)[][]): (string | number)[][] {
   const sum = (cells: (string | number)[]) => cells.reduce<number>((a, b) => a + (typeof b === "number" ? b : 0), 0);
   const body = rows.map((row) => [...row, sum(row.slice(1))]);
@@ -766,7 +766,7 @@ function rateLines(rates: ClassRates, classLabel: string): string[] {
   return lines;
 }
 
-/** Every other metric's info (2026-11-14, user): the same four sections as Member. */
+/** Every other metric's info: the same four sections as Member. */
 function metricInfo(rule: string, tally: Tally, binary: boolean, rates?: ClassRates, classLabel = "",
                     extraTables: InfoTable[] = []): InfoSection[] {
   const accuracy = binary
@@ -788,8 +788,8 @@ function metricInfo(rule: string, tally: Tally, binary: boolean, rates?: ClassRa
   ];
 }
 
-/** Provider Signature (2026-11-14, user): Credentials match on the pages whose ground truth has
- * credentials (any one shared is a match), the last section, one row. Since 2026-12-10 (user) only
+/** Provider Signature: Credentials match on the pages whose ground truth has
+ * credentials (any one shared is a match), the last section, one row. only
  * pages both the ground truth and the pipeline call signed. */
 function credentialSection(rates: ClassRates): InfoSection {
   const cases = rates.credCases ?? 0;
@@ -806,7 +806,7 @@ function credentialSection(rates: ClassRates): InfoSection {
   };
 }
 
-/** Codability Stats (2026-11-14, user): ground truth Codable / Non-Codable x pipeline. */
+/** Codability Stats: ground truth Codable / Non-Codable x pipeline. */
 function codableTables(matrix: MemberMatrix) {
   const at = (gt: string, pipe: string) => matrix.cells[`cod|${gt}|${pipe}`] ?? 0;
   const sides = [["codable", "Codable"], ["non_codable", "Non-Codable"], ["discharge", "Discharge"]] as const;
@@ -819,7 +819,7 @@ function codableTables(matrix: MemberMatrix) {
   }];
 }
 
-/** DOS Yes (2026-11-14, user): Yes = a date on at least one side (both Not Found left out),
+/** DOS Yes: Yes = a date on at least one side (both Not Found left out),
  * counted once per page. */
 function dosYesSection(matrix: MemberMatrix): InfoSection {
   const n = (k: string) => matrix.cells[`page|${k}`] ?? 0;
@@ -845,12 +845,12 @@ function dosYesSection(matrix: MemberMatrix): InfoSection {
   };
 }
 
-/** DOS Stats (2026-11-14, user): From / To as Match, No Match, Not Found; then Both. */
+/** DOS Stats: From / To as Match, No Match, Not Found; then Both. */
 function dosTables(matrix: MemberMatrix): InfoTable[] {
   const at = (key: string) => matrix.cells[key] ?? 0;
   const both = at("both|2");
   const notBoth = at("both|1") + at("both|0");
-  // 2026-11-14 (user): From Match, To Match and Both Match in one table; Not Found = Not Found
+  // : From Match, To Match and Both Match in one table; Not Found = Not Found
   // counts as a Match.
   return [{
     caption: "DOS (Not Found = Not Found is a Match)",
@@ -864,7 +864,7 @@ function dosTables(matrix: MemberMatrix): InfoTable[] {
   }];
 }
 
-/** Both (2026-11-14, user): one row -- pages where both fields match, one does, neither. */
+/** Both: one row -- pages where both fields match, one does, neither. */
 function bothTable(matrix: MemberMatrix, caption = "Both (Name & DOB, pages with both labelled)") {
   const n = (k: number) => matrix.cells[`both|${k}`] ?? 0;
   return {
@@ -1046,15 +1046,15 @@ function fullOverall(verdict: Verdict | null | undefined): Verdict | null {
 }
 
 function scorePct(score: LevelScore): string {
-  // 2026-12-14 (user): a Partial counts as a full match for now (PARTIAL_WEIGHT).
+  // : a Partial counts as a full match for now (PARTIAL_WEIGHT).
   return score.pages ? `${Math.round((100 * (score.yes + PARTIAL_WEIGHT * score.maybe)) / score.pages)}%` : "—";
 }
 
-/** Confidence (2026-11-19, user), beside Additional Metrics: over the filtered charts' scored
+/** Confidence, beside Additional Metrics: over the filtered charts' scored
  * pages, how confidence is spread (overall and per metric), the cross tab of page confidence
  * against the page's overall match, and each metric's accuracy at each of its confidence levels
  * -- High should be the most accurate. */
-/** The Codability tab's i (2026-11-25, user; was the Agreement tab): Page Type and Codability
+/** The Codability tab's i: Page Type and Codability
  * accuracy per model / keyword agreement tier. */
 function agreementInfo(agreement: Map<string, { pageType: LevelScore; codable: LevelScore; conf: number; confN: number }>): InfoSection[] {
   return [{
@@ -1077,10 +1077,10 @@ function agreementInfo(agreement: Map<string, { pageType: LevelScore; codable: L
   }];
 }
 
-/** The page classifier's model / keyword agreement tiers, best first (2026-11-24). */
+/** The page classifier's model / keyword agreement tiers, best first. */
 const AGREEMENT_TIERS = ["A", "B", "C", "D", "E"] as const;
 
-/** Confidence bands, top first: [label, lowest value] (2026-11-22, user): steps of 5 above 70%,
+/** Confidence bands, top first: [label, lowest value]: steps of 5 above 70%,
  * of 10 from 30% to 70%, one band under 30%. */
 const BANDS: [string, number][] = [
   ...[95, 90, 85, 80, 75, 70].map((lo) => [`${lo}-${lo + 5}%`, lo / 100] as [string, number]),
@@ -1090,22 +1090,22 @@ const BANDS: [string, number][] = [
 
 /** The % bands as table rows, coloured by the level each band falls in. */
 const BAND_ROWS: [string, string][] = BANDS.map(([label, lo]) => [label, lo >= HIGH_AT ? "high" : lo >= LOW_BELOW ? "medium" : "low"]);
-/** 2026-12-13 (user: "for page confidence view - below 50% group into single"): the Page Confidence
+/**: the Page Confidence
  * view's bands, everything under 50% one row. */
 const PAGE_BANDS: [string, number][] = [...BANDS.filter(([, lo]) => lo >= 0.5), ["<50%", 0]];
 const PAGE_BAND_ROWS: [string, string][] = PAGE_BANDS.map(([label, lo]) => [label, lo >= HIGH_AT ? "high" : lo >= LOW_BELOW ? "medium" : "low"]);
-/** 2026-12-04 (user): the page buckets, Very High (every field at its own minimum) apart from High. */
+/**: the page buckets, Very High (every field at its own minimum) apart from High. */
 const BUCKET_ROWS: [string, string][] = [["Very High", "high"], ["High", "high"], ["Medium", "medium"], ["Low", "low"]];
 const bucketIndex = (pc: { level: Level | null; veryHigh?: boolean }) =>
   pc.veryHigh ? 0 : pc.level === "high" ? 1 : pc.level === "medium" ? 2 : 3;
 
-/** 2026-11-23 (user): Orientation -- 1-point bands from 95. */
+/**: Orientation -- 1-point bands from 95. */
 const STRICT_BANDS: [string, number][] = [
   ...[99, 98, 97, 96, 95].map((lo) => [`${lo}-${lo + 1}%`, lo / 100] as [string, number]),
   ...BANDS.slice(1),
 ];
 
-/** 2026-11-24 (user): Blank / Junk and Provider Signature -- 99-100% (High), 95-99% as one band. */
+/**: Blank / Junk and Provider Signature -- 99-100% (High), 95-99% as one band. */
 const TOP_BANDS: [string, number][] = [["99-100%", 0.99], ["95-99%", 0.95], ...BANDS.slice(1)];
 const TOP_FEATURES = new Set(["blank_junk", "provider"]);
 
@@ -1116,8 +1116,7 @@ function bandIndex(value: number, bands: [string, number][] = BANDS): number {
 }
 
 /** A metric's bands and the level of a band's lower edge (its row colour). */
-/** 2026-12-21 (user: "I want like 10 bands only for each.. basis the distribution. min 6 - max 10"; "these should
- * be in 1s or in 5s"): 10 bands, top first. Half the pages or more at 95%+: 1% bands 99-100 .. 95-96, then 5% bands;
+/**: 10 bands, top first. Half the pages or more at 95%+: 1% bands 99-100.. 95-96, then 5% bands;
  * else 5% bands from 95-100. The last band is everything below. Empty bands at the bottom are merged into it (6 kept).
  * No values: BANDS. */
 function distributionBands(values: number[], max = 10, min = 6, floor?: number): [string, number][] {
@@ -1125,7 +1124,7 @@ function distributionBands(values: number[], max = 10, min = 6, floor?: number):
   if (!v.length) return BANDS;
   const top = v.filter((x) => x >= 0.95).length * 2 >= v.length;
   const lows: number[] = top ? [99, 98, 97, 96, 95] : [95];
-  // floor (2026-12-21, user): 5% bands down to it, then "<floor" -- however many bands that makes.
+  // floor: 5% bands down to it, then "<floor" -- however many bands that makes.
   while (floor != null ? lows[lows.length - 1] > floor : lows.length < max - 1) lows.push(lows[lows.length - 1] - 5);
   // An empty bottom band ("<X") goes: the band above becomes the bottom one ("<Y"), 6 bands kept.
   while (lows.length + 1 > min && !v.some((x) => x * 100 < lows[lows.length - 1] - 1e-9)) lows.pop();
@@ -1139,16 +1138,16 @@ function bandsFrom(lows: number[]): [string, number][] {
   return out;
 }
 
-/** Page Type, Codability, Provider Signature and Invoice (2026-12-21, user: "Invoice follow same as the page classification"). */
+/** Page Type, Codability, Provider Signature and Invoice. */
 const PAGE_TYPE_BANDS = bandsFrom([95, 90, 85, 80, 70, 60, 50, 40]);
 
-/** 2026-12-21 (user: "for member <50% combined; for DOS 60-80% combined; 40-60% combine, <40%; for blank junk <50%"). */
+/**. */
 function metricBandSet(id: MetricId, values: number[]): [string, number][] {
   if (!values.length) return BANDS;
   if (id === "dos") return bandsFrom([95, 90, 85, 80, 60, 40]);
-  // 2026-12-21 (user: "Oritentaion 80-90 combine; 70-80, 50-70; <50%").
+  // .
   if (id === "orientation") return bandsFrom([99, 98, 97, 96, 95, 90, 80, 70, 50]);
-  // 2026-12-21 (user: "page type - 70-80 combine; <30% not needed"; "same for codabiity"; "providersignature also same").
+  // .
   if (id === "pageType" || id === "codeable" || id === "signature") return PAGE_TYPE_BANDS;
   if (id === "member" || id === "blankJunk") return distributionBands(values, 10, 6, 50);
   return distributionBands(values);
@@ -1163,7 +1162,7 @@ function metricBands(id: MetricId): [string, number][] {
 /** The scores, top first, for the accuracy-by-score tables. */
 const SCORES = [5, 4, 3, 2, 1] as const;
 
-/** 2026-11-24 (user): fit Page Type / Codability's confidence curves on these pages' raw
+/**: fit Page Type / Codability's confidence curves on these pages' raw
  * confidences and verdicts (yes 1, partial 0.5, no 0). feature -> {knots, pages}; a feature with
  * under 30 scored pages is left out. */
 function fitCalibration(rows: ChartAccuracy[]): Record<string, { knots: number[][]; pages: number }> {
@@ -1187,7 +1186,7 @@ function fitCalibration(rows: ChartAccuracy[]): Record<string, { knots: number[]
 }
 
 /** The pages the Accuracy view lists now (every filter and the search), for the profile menu's
- * Calibrate (2026-11-25, user: moved off the Confidence Analysis into the menu). */
+ * Calibrate. */
 let calibrationRows: ChartAccuracy[] = [];
 
 export function calibrationStatus(): string {
@@ -1218,11 +1217,10 @@ export async function runCalibration(clear: boolean): Promise<string | null> {
 
 type ConfidenceTab = "overview" | "invoice" | "duplicate" | "sequencing" | "report" | "serviceYear" | MetricId;
 
-/** 2026-12-19 (user: "Can the Invoice and Duplicate by confidence be part of the confidence analysis?"): one
+/**: one
  * yes / no call by the pipeline's confidence band (a page with none is in the lowest band). Yes accuracy = both Yes /
  * Yes on either side (as the Accuracy view's Invoice / Duplicate Match); accuracy = every page. */
-/** 2026-12-21 (user: "have another view on Precision, recall, fscore - not broken by confidence at the top. For
- * Blank/Junk also"): one row over every scored page. */
+/**: one row over every scored page. */
 function YesNoSummary({ rows, title, pick }: {
   rows: ChartAccuracy[]; title: string;
   pick: (page: PageAccuracy) => { expected: boolean; predicted: boolean } | null | undefined;
@@ -1281,8 +1279,7 @@ function CallsByConfidence({ rows, title, pick, rule, fixedBands }: {
     }
   }
   const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "—");
-  // 2026-12-21 (user: "For Invoice Pages and duplicate Both Yes, Pipeline Only, GT only, Both No, Precision, Recall,
-  // F-score (Yes Accuracy)").
+  // .
   const line = (label: string, c: Cell, className?: string) => (
     <tr key={label} className={className}>
       <td>{label}</td>
@@ -1292,7 +1289,7 @@ function CallsByConfidence({ rows, title, pick, rule, fixedBands }: {
       <td className="num">{pct(2 * c.tp, 2 * c.tp + c.fp + c.fn)}</td>
     </tr>
   );
-  // 2026-12-21 (user: "Show like of the pages marked as invoice - how many were match or no match like blank junk"):
+  // :
   // the pages the pipeline called Yes, by that call's confidence; Match = the ground truth says Yes too.
   const called = (c: Cell) => ({ pages: c.tp + c.fp, match: c.tp, no: c.fp });
   const calledLine = (label: string, c: Cell, className?: string) => {
@@ -1349,7 +1346,7 @@ function CallsByConfidence({ rows, title, pick, rule, fixedBands }: {
   );
 }
 
-/** 2026-12-19 (user: "sequencing accuracy by confidence too"): pages with a ground-truth sequence, the Algo.'s Main
+/**: pages with a ground-truth sequence, the Algo.'s Main
  * pages by v9's page confidence (none: the lowest band), then its B/J pages (no confidence). Match = the same number,
  * J for J. A Main page with no Algo. number is left out. */
 function SequencingByConfidence({ rows }: { rows: ChartAccuracy[] }) {
@@ -1400,7 +1397,7 @@ function SequencingByConfidence({ rows }: { rows: ChartAccuracy[] }) {
 
 function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
   const [open, setOpen] = useState(false);
-  // 2026-12-14 (user: "Overall Confidence analysis give filter by Tag and Cluster or both"): every tab reads the
+  // : every tab reads the
   // charts of the chosen tag and / or cluster.
   // The report's own tick-list filters ("Tag: All"), none ticked = all.
   const [tagPicks, setTagPicks] = useState<string[]>([]);
@@ -1414,7 +1411,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
     : allRows.filter((r) => clusterPicks.includes(r.chartCluster || NO_CLUSTER)), [allRows, clusterPicks]);
   const rows = useMemo(() => !tagPicks.length ? clusterRows
     : clusterRows.filter((r) => tagPicks.some((t) => reportTagOf([r], t).length)), [clusterRows, tagPicks]);
-  // 2026-11-19 (user): Overview, then one tab per metric with its accuracy by confidence decile.
+  // : Overview, then one tab per metric with its accuracy by confidence decile.
   const [tab, setTab] = useState<ConfidenceTab>("overview");
   useEffect(() => {
     if (!open) return undefined;
@@ -1429,15 +1426,15 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
     if (!open) return null;
     const pageLevels: Record<Level, number> = { high: 0, medium: 0, low: 0 };
     const scored: { level: Level; value: number; critical: boolean }[] = [];
-    // 2026-11-23 (user): pages by their own confidence band, against Match = every metric matching.
+    // : pages by their own confidence band, against Match = every metric matching.
     const pageBands: LevelScore[] = Array.from({ length: PAGE_BANDS.length }, emptyScore);
-    // 2026-11-23 (user): per metric, its accuracy on the pages of each PAGE confidence band.
+    // : per metric, its accuracy on the pages of each PAGE confidence band.
     const pageMetricBands = new Map<MetricId, LevelScore[]>();
     for (const metric of LIVE_METRICS) pageMetricBands.set(metric.id, Array.from({ length: PAGE_BANDS.length }, emptyScore));
-    // 2026-11-25 (user): per band, pages by how many streams match (0/7 .. 7/7).
+    // : per band, pages by how many streams match (0/7.. 7/7).
     const streamRow = () => new Array<number>(OVERALL_STREAMS + 1).fill(0);
     const pageStreams = Array.from({ length: PAGE_BANDS.length }, streamRow);
-    // 2026-12-04 (user): the same, by page bucket (Very High / High / Medium / Low).
+    // : the same, by page bucket (Very High / High / Medium / Low).
     const bucketBands: LevelScore[] = Array.from({ length: BUCKET_ROWS.length }, emptyScore);
     const bucketMetricBands = new Map<MetricId, LevelScore[]>();
     for (const metric of LIVE_METRICS) bucketMetricBands.set(metric.id, Array.from({ length: BUCKET_ROWS.length }, emptyScore));
@@ -1446,7 +1443,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
     const cross: Record<Level, LevelScore> = { high: emptyScore(), medium: emptyScore(), low: emptyScore() };
     const byMetric = new Map<MetricId, Record<Level, LevelScore>>();
     for (const metric of LIVE_METRICS) byMetric.set(metric.id, { high: emptyScore(), medium: emptyScore(), low: emptyScore() });
-    // 2026-12-13 (user): per metric, its pages by their score 5..1.
+    // : per metric, its pages by their score 5..1.
     const scoreBuckets = new Map<MetricId, LevelScore[]>();
     for (const metric of LIVE_METRICS) scoreBuckets.set(metric.id, SCORES.map(emptyScore));
     // Per metric, its pages by their own confidence band (BANDS, top first).
@@ -1464,13 +1461,13 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
     const metricBands = (id: MetricId) => bandSets.get(id)!;
     const deciles = new Map<MetricId, LevelScore[]>();
     for (const metric of LIVE_METRICS) deciles.set(metric.id, Array.from({ length: metricBands(metric.id).length }, emptyScore));
-    // 2026-12-15 (user): Blank / Junk's F1 (Yes = blank or junk) in each of its confidence bands.
+    // : Blank / Junk's F1 (Yes = blank or junk) in each of its confidence bands.
     const bjRates: ClassRates[] = Array.from({ length: metricBands("blankJunk").length }, emptyRates);
-    // 2026-12-17 (user): the pages the algorithm called Blank / Junk, by that call's confidence.
+    // : the pages the algorithm called Blank / Junk, by that call's confidence.
     const bjCalled: LevelScore[] = Array.from({ length: metricBands("blankJunk").length }, emptyScore);
-    // 2026-11-23 (user): charts by their own confidence band; Match = a page with every metric matching.
+    // : charts by their own confidence band; Match = a page with every metric matching.
     const chartBands = Array.from({ length: BANDS.length }, () => ({ charts: 0, pages: 0, yes: 0, streams: new Array<number>(OVERALL_STREAMS + 1).fill(0) }));
-    // 2026-11-25 (user): per metric, its accuracy on the pages of each CHART confidence band.
+    // : per metric, its accuracy on the pages of each CHART confidence band.
     const chartMetricBands = new Map<MetricId, LevelScore[]>();
     for (const metric of LIVE_METRICS) chartMetricBands.set(metric.id, Array.from({ length: BANDS.length }, emptyScore));
     const chartValues: number[] = [];
@@ -1508,7 +1505,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
           }
           addVerdict(cross[pc.level], fullOverall(page.overall));
         }
-        // Each metric on every page the accuracy scores it (2026-11-19, user): Blank / Junk
+        // Each metric on every page the accuracy scores it: Blank / Junk
         // pages included, with that metric's own confidence.
         for (const metric of LIVE_METRICS) {
           const verdict = page.scores[metric.id];
@@ -1530,7 +1527,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
       }
     }
     const total = pageLevels.high + pageLevels.medium + pageLevels.low;
-    // 2026-11-30 (user): the average of the pages' scores (critical pages x2), banded.
+    // : the average of the pages' scores (critical pages x2), banded.
     const score = chartScore(scored);
     // Every metric pooled, per level (each metric on each page it scores counts once).
     const pooled: Record<Level, LevelScore> = { high: emptyScore(), medium: emptyScore(), low: emptyScore() };
@@ -1539,7 +1536,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
         pooled[l].pages += by[l].pages; pooled[l].yes += by[l].yes; pooled[l].maybe += by[l].maybe; pooled[l].no += by[l].no;
       }
     }
-    // 2026-11-24 (user): Page Type and Codability accuracy per model / keyword agreement tier.
+    // : Page Type and Codability accuracy per model / keyword agreement tier.
     const agreement = new Map<string, { pageType: LevelScore; codable: LevelScore; conf: number; confN: number }>();
     for (const t of AGREEMENT_TIERS) agreement.set(t, { pageType: emptyScore(), codable: emptyScore(), conf: 0, confN: 0 });
     for (const row of rows) {
@@ -1615,8 +1612,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                   const byScore = data.scoreBuckets.get(metric.id)!;
                   const partial = buckets.some((b) => b.maybe > 0);
                   const all = buckets.reduce((t, b) => ({ pages: t.pages + b.pages, yes: t.yes + b.yes, maybe: t.maybe + b.maybe, no: t.no + b.no }), emptyScore());
-                  // 2026-12-21 (user: "Orientation pages, Match, No Match, Non 0 Match, Non 0 No Match, Overall Accuracy,
-                  // Non Zero Recall"): the pages the ground truth turns (not 0°), by the same bands.
+                  // : the pages the ground truth turns (not 0°), by the same bands.
                   const orient = metric.id === "orientation";
                   const nonZero = data.bandSets.get(metric.id)!.map(() => ({ yes: 0, no: 0 }));
                   const turned = data.bandSets.get(metric.id)!.map(() => ({ yes: 0, no: 0 }));
@@ -1626,7 +1622,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                         const verdict = page.scores.orientation;
                         const value = page.features?.[feature];
                         const gt = String(page.values?.["GT_Orientation"] ?? "").trim();
-                        // 2026-12-21 (user: "Add another view like for match/no match with non zero predictions"): the
+                        // : the
                         // pages the pipeline turned (not 0°), by the same bands.
                         const algo = String(page.values?.["Algo_Orientation"] ?? "").trim();
                         if (verdict != null && value != null && algo && Number(algo) !== 0) {
@@ -1820,46 +1816,43 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
   );
 }
 
-/** 2026-12-14 (user: "a Confidence Report ... one tab per tag ... all metrics together with chart level
- * confidence. Individually and 2 sets of overall accuracy, one on 7 metrics and other on 3"): per chart tag, every
+/**: per chart tag, every
  * metric's accuracy (plus DOS From / To / Year) by the chart's confidence band, Overall on the seven streams and on
  * Member + Blank / Junk + Orientation. The Excel has one tab per tag, each band's charts grouped under it. */
-/** The report's page bands (2026-12-14, user: "<60% combine as single"). */
+/** The report's page bands. */
 const REPORT_BANDS: [string, number][] = [...PAGE_BANDS.filter(([, lo]) => lo >= 0.6), ["<60%", 0]];
-/** 2026-12-14 (user: "Member, Blank Junk, Orientation first, then [their] accuracy ... then the other metrics ... From,
- * To, Year in separate color and then overall on all"): the report's column groups, each with its colour. */
+/**: the report's column groups, each with its colour. */
 const REPORT_GROUPS: { title: string; color: string; columns: { key: string; label: string }[] }[] = [
   { title: "Member · Blank / Junk · Orientation", color: "#dbeafe", columns: [
     { key: "member", label: "Member" }, { key: "blankJunk", label: "Blank / Junk" },
     { key: "orientation", label: "Orientation" }] },
   { title: "Other metrics", color: "#ede9fe", columns: [
     { key: "dos", label: "DOS" }, { key: "pageType", label: "Page Type" }, { key: "codeable", label: "Codability" },
-    // 2026-12-24 (user: "Invoice pages will have Invoice in page type only"): no Invoice column -- Page Type has it.
+    // : no Invoice column -- Page Type has it.
     { key: "signature", label: "Provider Signature" }] },
-  // 2026-12-14 (user: "name and dob as separate member detail").
+  // .
   { title: "Member detail", color: "#fce7f3", columns: [
     { key: "memberName", label: "Member Name" }, { key: "memberDob", label: "Member DOB" }] },
   { title: "DOS detail", color: "#fef3c7", columns: [
     { key: "dosFrom", label: "DOS From" }, { key: "dosTo", label: "DOS To" }, { key: "dosYear", label: "DOS Year" }] },
-  // 2026-12-15 (user: "Top row - Remove the overall 3"): the use-case views below replace it.
+  // : the use-case views below replace it.
   { title: "Overall", color: "#dcfce7", columns: [{ key: "overall7", label: "Overall (7)" }] },
 ];
-/** 2026-12-17 (user): the pages the algorithm tagged Blank / Junk are measured on Blank / Junk and Orientation
+/**: the pages the algorithm tagged Blank / Junk are measured on Blank / Junk and Orientation
  * only; Overall (2) = both match. */
 const BJ_GROUPS: typeof REPORT_GROUPS = [
   { title: "Blank / Junk · Orientation", color: "#dbeafe", columns: [
     { key: "blankJunk", label: "Blank / Junk" }, { key: "orientation", label: "Orientation" }] },
   { title: "Overall", color: "#dcfce7", columns: [{ key: "overall2", label: "Overall (2)" }] },
 ];
-/** 2026-12-21 (user: "In Invoice Page - Page Classification, DOS (if part of the metric) and Orientation will be
- * considered"): the pages the algorithm tagged Invoice. */
+/**: the pages the algorithm tagged Invoice. */
 const INVOICE_GROUPS: typeof REPORT_GROUPS = [
-  // 2026-12-24 (user: "Name pagetype in invoice table as Invoice").
+  // .
   { title: "Invoice · DOS · Orientation", color: "#dbeafe", columns: [
     { key: "pageType", label: "Invoice" }, { key: "dos", label: "DOS" }, { key: "orientation", label: "Orientation" }] },
   { title: "Overall", color: "#dcfce7", columns: [{ key: "overallInvoice", label: "Overall (3)" }] },
 ];
-/** The same colours, lighter, for the rows (2026-12-14, user: "rows ... light of the color their column headers are"). */
+/** The same colours, lighter, for the rows. */
 const REPORT_TINT: Record<string, string> = { "#dbeafe": "#eff6ff", "#ede9fe": "#f5f3ff", "#fef3c7": "#fffbeb", "#dcfce7": "#f0fdf4",
   "#fce7f3": "#fdf2f8" };
 /** A set of column groups as keys, labels and each column's colour / tint (the Excel's fills). */
@@ -1910,7 +1903,7 @@ function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
   const out: Record<string, Verdict | null> = {};
   for (const metric of LIVE_METRICS) out[metric.id] = page.scores[metric.id] ?? null;
   if (page.scores.dos != null) {
-    // A side with no labelled date is Not Found: no pipeline date matches it (2026-12-14, user).
+    // A side with no labelled date is Not Found: no pipeline date matches it.
     const v = page.values ?? {};
     const side = (field: "From" | "To") => {
       const gt = reportIso(v[`GT_DOS ${field}`]);
@@ -1924,13 +1917,12 @@ function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
     const gtYear = (from.gt || to.gt).slice(0, 4);
     const algoYears = [...from.algo, ...to.algo].map((d) => d.slice(0, 4));
     out.dosYear = (gtYear ? algoYears.includes(gtYear) : !algoYears.length) ? "yes" : "no";
-    // DOS detail (2026-12-15, user: abstraction): From and To both right.
+    // DOS detail: From and To both right.
     out.dosDetail = from.verdict === "yes" && to.verdict === "yes" ? "yes" : "no";
   }
   if (page.scores.member != null) {
-    // 2026-12-14 (user: "member name and dob separate accuracy"): each field as the Member metric scores it --
-    // Yes / No / Not Found on both sides agree (a Skipped field is Not Found; 2026-12-25, user: an unlabelled
-    // field is not scored).
+    // : each field as the Member metric scores it --
+    // Yes / No / Not Found on both sides agree.
     const v = page.values ?? {};
     const side = (text: string | undefined) => {
       const t = (text ?? "").trim().toLowerCase();
@@ -1943,32 +1935,32 @@ function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
     if (name) out.memberName = name;
     if (dob) out.memberDob = dob;
   }
-  // 2026-12-21 (user): Invoice in the RR sets -- both sides agree on Invoice (Yes or No).
+  // : Invoice in the RR sets -- both sides agree on Invoice (Yes or No).
   if (page.invoiceCall) out.invoice = page.invoiceCall.expected === page.invoiceCall.predicted ? "yes" : "no";
-  // 2026-12-24 (user: "In Algo tagged invoice. convert Page Type to Invoice. and compare that"): a page the algorithm
+  // : a page the algorithm
   // tagged Invoice has Page Type Invoice -- a match when the ground truth calls it an Invoice, whatever else.
   if (algoCalledInvoice(page) && page.invoiceCall) out.pageType = page.invoiceCall.expected ? "yes" : "no";
   out.overall7 = fullOverall(page.overall);
   out.overall2 = out.blankJunk == null ? null : out.blankJunk !== "no" && out.orientation !== "no" ? "yes" : "no";
-  // 2026-12-21 (user): an Invoice page's Overall -- Page Type, DOS (when scored) and Orientation all match.
+  // : an Invoice page's Overall -- Page Type, DOS (when scored) and Orientation all match.
   {
     const parts = [out.pageType, out.dos, out.orientation].filter((x): x is Verdict => x != null);
     out.overallInvoice = parts.length ? (parts.every((x) => x !== "no") ? "yes" : "no") : null;
   }
-  // 2026-12-17 (user: "Not scored should count as match"): on a page both sides call Blank / Junk, a field the
-  // accuracy leaves unscored (Member, DOS, Provider Signature ...) is a Match -- every column on the same pages.
+  // : on a page both sides call Blank / Junk, a field the
+  // accuracy leaves unscored (Member, DOS, Provider Signature...) is a Match -- every column on the same pages.
   if (page.blankJunkCall?.expected && page.blankJunkCall.predicted && page.overall) {
     for (const key of [...REPORT_KEYS, "dosDetail"]) if (key !== "overall7" && out[key] == null) out[key] = "yes";
   }
   return out;
 }
 
-/** A report line's accuracy cells: each key's % (2026-12-17, user: no F1 in the report). */
+/** A report line's accuracy cells: each key's %. */
 function reportCells(scores: LevelScore[]): string[] {
   return scores.map((score) => scorePct(score));
 }
 
-/** 2026-12-17 (user: "Algo Tagged Non Blank Junk ... 7 metrics, ... Algo Tagged Blank Junk ... 2 metrics"): every
+/**: every
  * table of the report twice -- the pages the algorithm did not tag Blank / Junk on their metrics, the pages it tagged
  * Blank / Junk on Blank / Junk and Orientation. */
 type ReportSubset = "main" | "bj" | "invoice" | "total";
@@ -1977,12 +1969,12 @@ function algoCalledBlankJunk(page: PageAccuracy): boolean {
   return page.blankJunkCall?.predicted === true;
 }
 
-/** 2026-12-21 (user): a page the algorithm tagged Invoice (its Final page type), not Blank / Junk. */
+/**: a page the algorithm tagged Invoice (its Final page type), not Blank / Junk. */
 function algoCalledInvoice(page: PageAccuracy): boolean {
   return !algoCalledBlankJunk(page) && page.invoiceCall?.predicted === true;
 }
 
-/** 2026-12-22 (user: "keep it like algo says blank junk, invoice and non.. remove that or GT"): the algorithm's call
+/**: the algorithm's call
  * alone puts a page in a table. */
 function subsetOf(page: PageAccuracy): Exclude<ReportSubset, "total"> {
   return algoCalledBlankJunk(page) ? "bj" : algoCalledInvoice(page) ? "invoice" : "main";
@@ -1993,13 +1985,13 @@ function inSubset(page: PageAccuracy, subset: ReportSubset): boolean {
   return subset === "total" || subsetOf(page) === subset;
 }
 
-/** A page's verdicts in a subset. Total (2026-12-17, user: "Total (Weighted Average)"): a page the algorithm tagged
+/** A page's verdicts in a subset. Total: a page the algorithm tagged
  * Blank / Junk counts only on Blank / Junk and Orientation, its Overall = both match; any other page on everything --
  * so each Total cell is the two tables' accuracies weighted by their pages. */
 function subsetVerdicts(page: PageAccuracy, subset: ReportSubset): Record<string, Verdict | null> {
   const v = pageVerdicts(page);
   const own = subsetOf(page);
-  // 2026-12-24 (user: "Invoice pages will have Invoice in page type only"): an invoice page is scored on Page Type
+  // : an invoice page is scored on Page Type
   // (Invoice against the ground truth's type), with no Invoice column of its own.
   if (own === "main" || subset !== "total") return v;
   if (own === "bj") return { blankJunk: v.blankJunk, orientation: v.orientation, overall7: v.overall2, overall2: v.overall2 };
@@ -2025,10 +2017,10 @@ function reportScores(pages: PageAccuracy[], keys: string[], subset: ReportSubse
   return keys.map((k) => by.get(k)!);
 }
 
-/** 2026-12-15 (user): the three uses of a page, each scored on its own metrics and banded by the average of
+/**: the three uses of a page, each scored on its own metrics and banded by the average of
  * those metrics' confidences only (sequencing, time frame and Provider Signature left out for now). Member is the
- * combined Member metric (Name + DOB, 2026-12-15, user). Accuracy = every scored metric of the set matches (a Page Type Partial counts). */
-// 2026-12-21 (user: "organize like this into 4. No need of sequencing, timeframe and duplicate for now"): RR Only,
+ * combined Member metric. Accuracy = every scored metric of the set matches (a Page Type Partial counts). */
+// : RR Only,
 // RR + RADV (+ Provider Signature), Coding (RR + Page Type incl. invoice + DOS Year + Provider Signature), Abstraction
 // (RR + Page Type incl. invoice + DOS detail + Provider Signature). Each its own tab.
 const RR_METRICS = [{ key: "member", label: "Member (Name + DOB)" }, { key: "blankJunk", label: "Blank / Junk" },
@@ -2058,8 +2050,8 @@ const CONFIDENCE_LABEL: Record<string, string> = Object.fromEntries(CONFIDENCE_F
  * Orientation (and their confidences for the band) on the pages it tagged Blank / Junk. */
 function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (typeof USE_CASES)[number] {
   if (subset === "invoice") {
-    // 2026-12-21 (user): Page Type, DOS (when the set has it) and Orientation.
-    // 2026-12-24 (user: "So Invoice pages only Page type, DOS and Orientation to be compared"): in every view.
+    // : Page Type, DOS (when the set has it) and Orientation.
+    // : in every view.
     return { ...use, metrics: use.metrics.filter((m) => m.key === "pageType" || m.key.startsWith("dos") || m.key === "orientation")
       .map((m) => (m.key === "pageType" ? { ...m, label: "Invoice" } : m)),
       confidence: use.confidence.filter((k) => k === "page_type" || k === "dos" || k === "orientation") };
@@ -2071,7 +2063,7 @@ function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (type
 function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number], subset: ReportSubset,
   everyBand = false): (string | number)[][] {
   const use = useCaseOn(whole, subset);
-  // 2026-12-17 (user: "No confidence ... club with <60%"): a page with no confidence is in the lowest band.
+  // : a page with no confidence is in the lowest band.
   const labels = REPORT_BANDS.map(([label]) => label);
   const bands = labels.map(() => ({ pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore(), bj: emptyRates() }));
   const total = { pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore(), bj: emptyRates() };
@@ -2082,9 +2074,9 @@ function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number],
       // Total: a page the algorithm tagged Blank / Junk on Blank / Junk and Orientation (and their confidences) only.
       const own = subset === "total" ? useCaseOn(whole, subsetOf(page)) : use;
       const counted = new Set(own.metrics.map((m) => m.key));
-      // 2026-12-15 (user: "same approach ... use 5, 4, 3 and then scale up to 100"): as the page confidence --
+      // : as the page confidence --
       // each metric's confidence to its 1-5 score (metricScore), the points over 5 x the metrics. Every metric
-      // weighs 1 here, Page Type too (2026-12-15, user; the page confidence keeps its half).
+      // weighs 1 here, Page Type too.
       const present = own.confidence.filter((k) => typeof page.features?.[k] === "number");
       const mean = present.length
         ? present.reduce((sum, k) => sum + metricScore(k, page.features![k]), 0) / (5 * present.length)
@@ -2103,7 +2095,7 @@ function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number],
   const row = (label: string, b: typeof total) => [label, b.pages, share(b.pages),
     ...b.metrics.map((score) => scorePct(score)),
     scorePct(b.all)];
-  // ``everyBand`` (2026-12-17, user: "align them properly"): the side-by-side tables show every band, so their rows line up.
+  // ``everyBand``: the side-by-side tables show every band, so their rows line up.
   return [...bands.map((b, i) => (b.pages || everyBand ? row(labels[i], b) : null)).filter((r): r is (string | number)[] => r != null),
     row("Total", total)];
 }
@@ -2114,7 +2106,7 @@ function useCaseHeader(whole: (typeof USE_CASES)[number], subset: ReportSubset):
     "Accuracy (all match)"], subset);
 }
 
-/** 2026-12-17 (user: "no need of () data ... keep that in overall/total tables only"): the tagged tables' headers drop
+/**: the tagged tables' headers drop
  * their bracketed detail ("Member (Name + DOB)" -> "Member", "Overall (7)" -> "Overall"); the Total tables keep it. */
 function subsetLabels(labels: string[], subset: ReportSubset): string[] {
   return subset === "total" ? labels : labels.map((l) => l.replace(/\s*\([^)]*\)\s*$/, ""));
@@ -2162,7 +2154,7 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
   );
 }
 
-/** 2026-12-17 (user): a use case's box with the three tables. */
+/**: a use case's box with the three tables. */
 function UseCaseReport({ rows, only }: { rows: ChartAccuracy[]; only: string }) {
   return (
     <>
@@ -2187,10 +2179,10 @@ function UseCaseReport({ rows, only }: { rows: ChartAccuracy[]; only: string }) 
   );
 }
 
-/** 2026-12-17 (user: "column width and the overflow ... finesse"): fixed widths for the band, Pages and % columns,
+/**: fixed widths for the band, Pages and % columns,
  * the metric columns sharing the rest evenly, so no column overflows and side-by-side tables match. */
 
-/** A box of the Confidence Report (2026-12-17, user: "4 boxes"). */
+/** A box of the Confidence Report. */
 function ReportBox({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="confidence-report-box">
@@ -2200,7 +2192,7 @@ function ReportBox({ title, children }: { title: string; children: React.ReactNo
   );
 }
 
-/** 2026-12-17 (user): Service Window -- the algorithm's Progress Note pages, in or out of the chart's service window
+/**: Service Window -- the algorithm's Progress Note pages, in or out of the chart's service window
  * (the manifest's service note) by the algorithm's DOS and by the ground truth's DOS: a cross tab, then by the page's
  * DOS confidence. A page with no date of its own takes its continuity document's first Progress Note date. Kept on
  * its own tab for now. */
@@ -2210,11 +2202,11 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
   type Tally = { pages: number; cross: Record<string, number>; match: number; algoDated: number; gtDated: number };
   const empty = (): Tally => ({ pages: 0, cross: {}, match: 0, algoDated: 0, gtDated: 0 });
   const bands = metricBands("dos");
-  // 2026-12-17 (user): a page with no DOS confidence is in the lowest band.
+  // : a page with no DOS confidence is in the lowest band.
   const labels = bands.map(([label]) => label);
   const tallies = labels.map(empty);
   const total = empty();
-  // 2026-12-18 (user: "Can we get match rate by page types also?").
+  // .
   const families = new Map(SERVICE_FAMILIES.map((f) => [f, empty()]));
   let charts = 0;
   for (const chart of rows) {
@@ -2232,7 +2224,7 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
       }
     }
   }
-  // 2026-12-18 (user): "0 decimal place rounding".
+  // : "0 decimal place rounding".
   const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "—");
   const n = (t: Tally, algo: ServiceCall | null, gt: ServiceCall | null) => CALLS.reduce((sum, a) => sum + CALLS.reduce(
     (inner, g) => inner + ((algo == null || algo === a) && (gt == null || gt === g) ? t.cross[`${a}|${g}`] ?? 0 : 0), 0), 0);
@@ -2365,8 +2357,8 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
   );
 }
 
-/** 2026-12-14 (user: "a tab before Report on Page Sequencing"): the chart Page Sequencing table's measures over
- * every chart with a sequencing ground truth. 2026-12-17 (user): Charts, Pages and Breaks sections, the sequencing
+/**: the chart Page Sequencing table's measures over
+ * every chart with a sequencing ground truth.: Charts, Pages and Breaks sections, the sequencing
  * accuracy last with an i; no cluster table. Accuracy = 1 - breaks / Main-page joins. */
 function SequencingReport({ rows }: { rows: ChartAccuracy[] }) {
   const t = emptySequencing();
@@ -2426,15 +2418,15 @@ function SequencingReport({ rows }: { rows: ChartAccuracy[] }) {
 type ReportBand = { label: string; charts: number; byCluster: { cluster: string; charts: number; pages: PageAccuracy[] }[];
   pages: PageAccuracy[]; scores: LevelScore[] };
 
-/** The report's bands (2026-12-14, user: "Confidence Report is at page level"): each page by its own confidence
+/** The report's bands: each page by its own confidence
  * (the Page Confidence bands, top first, then pages with none). */
 function reportBands(charts: ChartAccuracy[], subset: ReportSubset): { bands: ReportBand[]; total: ReportBand } {
   const keys = REPORT_SUBSETS.find((x) => x.subset === subset)!.columns.keys;
-  // 2026-12-17 (user: "No confidence ... club with <60%"): a page with no confidence is in the lowest band.
-  // 2026-12-22 (user: "lets do basis the aggregate only"): every table by the page's own (aggregate) confidence.
+  // : a page with no confidence is in the lowest band.
+  // : every table by the page's own (aggregate) confidence.
   const bandSet = REPORT_BANDS;
   const labels = bandSet.map(([label]) => label);
-  // 2026-12-14 (user: "expandable collapsible to see the metric by cluster"): each band's pages by chart cluster.
+  // : each band's pages by chart cluster.
   type Cell = { pages: PageAccuracy[]; charts: Set<string> };
   const grouped = labels.map(() => new Map<string, Cell>());
   const all = new Map<string, Cell>();
@@ -2472,11 +2464,10 @@ function reportTagOf(rows: ChartAccuracy[], tag: string): ChartAccuracy[] {
 /** ``rows``: the charts of the chosen tag and cluster (the screen); ``tagRows``: the cluster's charts, one Excel
  * tab per tag. */
 /** ``rows``: the charts of the chosen tag and cluster (the screen); ``tagRows``: the cluster's charts, one Excel
- * tab per tag and subset. 2026-12-17 (user): one view -- the Algo Tagged Non Blank / Junk table, then the Algo Tagged
+ * tab per tag and subset.: one view -- the Algo Tagged Non Blank / Junk table, then the Algo Tagged
  * Blank / Junk one, and the same for RR, Coding and Abstraction. */
 function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartAccuracy[]; tagRows: ChartAccuracy[] }) {
-  // 2026-12-18 (user: "Toggle by pages (Remove pages out of service) Yes/No ... the junk and all will still be
-  // considered"): Yes leaves out the pages the algorithm puts out of the Service Window; every other page stays.
+  // : Yes leaves out the pages the algorithm puts out of the Service Window; every other page stays.
   const [dropOut, setDropOut] = useState(false);
   const [view, setView] = useState("all");
   const rows = useMemo(() => (dropOut ? withoutOutOfService(allRows) : allRows), [allRows, dropOut]);
@@ -2507,7 +2498,7 @@ function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartA
         return { name: `${name.slice(0, 31 - set.tab.length)}${set.tab}`, header: reportHeader(subsetLabels(set.columns.labels, set.subset)), rows: out,
                  outline, header_colors: ["", "", "", ...set.columns.colors], body_colors: ["", "", "", ...set.columns.tints] };
       }));
-      // 2026-12-15 (user): the RR / Coding / Abstraction views, one tab each per subset, over the charts on screen.
+      // : the RR / Coding / Abstraction views, one tab each per subset, over the charts on screen.
       for (const whole of USE_CASES) {
         for (const set of REPORT_SUBSETS) {
           const head = useCaseHeader(whole, set.subset);
@@ -2571,13 +2562,13 @@ function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartA
   );
 }
 
-/** The charts with the pages the algorithm puts out of the Service Window left out (2026-12-18, user). */
+/** The charts with the pages the algorithm puts out of the Service Window left out. */
 function withoutOutOfService(rows: ChartAccuracy[]): ChartAccuracy[] {
   return rows.map((r) => (r.pages.some((p) => p.service?.algo === "out")
     ? { ...r, pages: r.pages.filter((p) => p.service?.algo !== "out") } : r));
 }
 
-// 2026-12-14 (user): "Charts remove"; "the Distribution of pages along with the count": % of pages beside the count.
+// : "Charts remove"; "the Distribution of pages along with the count": % of pages beside the count.
 const reportHeader = (labels: string[]) => ["Page confidence", "Pages", "% of pages", ...labels];
 const reportShare = (n: number, all: number) => (all ? `${Math.round((1000 * n) / all) / 10}%` : "—");
 const reportLine = (b: ReportBand, all: number): (string | number)[] =>
@@ -2657,15 +2648,14 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
   );
 }
 
-/** The Overview tables' Band and Charts column widths (2026-11-25, user: aligned across groups). */
+/** The Overview tables' Band and Charts column widths. */
 const BAND_COL = "6rem";
 const CHARTS_COL = "4.2rem";
 
-/** 0/7 .. 7/7: pages by how many of the seven streams match (2026-11-25, user). */
+/** 0/7.. 7/7: pages by how many of the seven streams match. */
 const STREAM_HEADS = Array.from({ length: OVERALL_STREAMS + 1 }, (_, k) => `${k}/${OVERALL_STREAMS}`);
 
-/** One Overview group (2026-11-25, user: Chart Confidence, Page Confidence, Page Score, each
- * clearly set apart with two tables): pages by the measure's band (Match = every metric
+/** One Overview group: pages by the measure's band (Match = every metric
  * matching), then each metric's accuracy by the same band. ``charts``: the chart group's
  * chart counts per band. */
 function BandTables({ title, note, unit, bands, charts, metricBands, streams, rows = BAND_ROWS }: {
@@ -2676,7 +2666,7 @@ function BandTables({ title, note, unit, bands, charts, metricBands, streams, ro
 }) {
   const streamTotal = streams.reduce((acc, row) => acc.map((n, k) => n + row[k]), new Array<number>(OVERALL_STREAMS + 1).fill(0));
   const share = (n: number, total: number) => (total ? `${Math.round((100 * n) / total)}%` : "—");
-  // Accuracy (6/7), 2026-11-25 (user): pages with at least 6 of the 7 streams matching, of the
+  // Accuracy (6/7): pages with at least 6 of the 7 streams matching, of the
   // pages counted by streams.
   const nearShare = (row: number[]) => share(row[OVERALL_STREAMS - 1] + row[OVERALL_STREAMS], row.reduce((sum, n) => sum + n, 0));
   const t = bands.reduce((acc, b) => ({ pages: acc.pages + b.pages, yes: acc.yes + b.yes }), { pages: 0, yes: 0 });
@@ -2820,14 +2810,14 @@ function yesMatchPercent(rates: ClassRates | undefined): number | null {
   return total === 0 ? null : Math.round((100 * rates.tp) / total);
 }
 
-/** Beside B/J (2026-11-14, user): sliders for Invoice and Duplicate Match, e.g. to list the
+/** Beside B/J: sliders for Invoice and Duplicate Match, e.g. to list the
  * files under 100%. Duplicate = Yes only (Partial counts as No). */
 const BJ_EXTRA_MEASURES = [
   { key: "invoiceMatch", label: "Invoice Match", percent: (row: ChartAccuracy) => yesMatchPercent(row.invoiceRates) },
   { key: "duplicateMatch", label: "Duplicate Match", percent: (row: ChartAccuracy) => yesMatchPercent(row.duplicateRates) },
 ] as const;
 
-/** Readable accuracy (2026-11-30, user): a chart's Readability match on its scored pages (matching /
+/** Readable accuracy: a chart's Readability match on its scored pages (matching /
  * scored; blank, Not Applicable and unlabelled pages left out). Null when no page is scored. */
 function readableAccuracyPercent(row: ChartAccuracy): number | null {
   const r = row.readabilityRates;
@@ -2835,7 +2825,7 @@ function readableAccuracyPercent(row: ChartAccuracy): number | null {
   return r && total ? Math.round((100 * (r.tp + r.tn)) / total) : null;
 }
 
-/** Beside Orientation (2026-11-30, user): a slider for Readable Accuracy (Readability is an
+/** Beside Orientation: a slider for Readable Accuracy (Readability is an
  * Additional Metric, not a column). */
 const ORIENTATION_EXTRA_MEASURES = [
   { key: "readableAccuracy", label: "Readable Accuracy", percent: readableAccuracyPercent },
@@ -2853,8 +2843,7 @@ type Filters = Partial<Record<ScoreColumn, ColumnRanges>>;
 
 const NO_TALLY: Tally = { yes: 0, no: 0, maybe: 0, scored: 0, na: 0 };
 
-/** A column's tally; a column that is no longer a metric (a saved view from before it was removed,
- * e.g. Readability, 2026-11-30) reads as nothing scored instead of breaking the page. */
+/** A column's tally; a column that is no longer a metric reads as nothing scored instead of breaking the page. */
 function columnTally(row: ChartAccuracy, column: ScoreColumn): Tally {
   return (column === "overall" ? row.overall : row.metrics[column]) ?? NO_TALLY;
 }
@@ -3065,7 +3054,7 @@ function isActive(value: ColumnRanges | undefined): boolean {
 }
 
 /** The filter button on the Last Run At header: keep files last run from a date and time, up
- * to another (a range, 2026-12-04, user). Same button and popover as the score columns. */
+ * to another. Same button and popover as the score columns. */
 function RunAfterColumnFilter({
   value,
   onChange,
@@ -3096,9 +3085,9 @@ function RunAfterColumnFilter({
   );
 }
 
-/** chart_list.language says Spanish (2026-12-18, user). */
+/** chart_list.language says Spanish. */
 const isSpanish = (value: string | null | undefined) => (value ?? "").trim().toLowerCase() === "spanish";
-/** 2026-12-20 (user: "Remove Spanish Remove ... Instead in Chart column give like a filter to filter language"): the
+/**: the
  * chart's language for the filter; no language on record reads English. */
 const languageOf = (value: string | null | undefined) => {
   const v = (value ?? "").trim().toLowerCase();
@@ -3106,7 +3095,7 @@ const languageOf = (value: string | null | undefined) => {
 };
 
 /** A chart's values for one metadata filter: one for Scope / Source / Measure / Retrieval,
- * any number for Tag (2026-11-07). None reads "(Blank)". */
+ * any number for Tag. None reads "(Blank)". */
 function metaValues(row: ChartAccuracy, key: MetaFilterKey): string[] {
   if (key === "tag") return row.tags ?? [];
   if (key === "cluster") return row.chartCluster ? [row.chartCluster] : [];
@@ -3146,7 +3135,7 @@ function rowRatesFor(row: ChartAccuracy, id: MetricId): ClassRates | undefined {
 /** The number a column sorts on: a time, a page count or an accuracy percent. */
 function sortValue(row: ChartAccuracy, key: Exclude<SortKey, "name">): number | null {
   if (key === "run") return timeOf(row.lastUpdatedAt);
-  // 2026-11-19 (user): the Confidence column (was Last Verified At): High > Medium > Low, then the %.
+  // : the Confidence column (was Last Verified At): High > Medium > Low, then the %.
   if (key === "verified") {
     const cc = row.confidence;
     if (!cc?.level) return null;
@@ -3180,7 +3169,7 @@ function scoringKey(): string {
 }
 
 
-/** 2026-12-16 (user: "make each mode have a URL at top"): ?view=extracted | final | llm | client. */
+/**:?view=extracted | final | llm | client. */
 const VIEW_PARAM = "view";
 const VIEW_OF: Record<AccuracyBasis, string> = { raw: "extracted", final: "final", final_llm: "llm", client: "client" };
 const BASIS_OF: Record<string, AccuracyBasis> = { extracted: "raw", final: "final", llm: "final_llm", client: "client" };
@@ -3190,8 +3179,7 @@ function finalTableOf(basis: AccuracyBasis): "final" | "final_llm" | "client" {
   return basis === "final_llm" || basis === "client" ? basis : "final";
 }
 
-/** The page's view (2026-12-16, user: "In main also default to Client on opening"; "in client - accuracy view -
- * show only Client"): the client's copy is always Client; ours takes the URL's ?view= (a refresh keeps it), else
+/** The page's view: the client's copy is always Client; ours takes the URL's?view= (a refresh keeps it), else
  * opens on Client. */
 function savedBasis(): AccuracyBasis {
   if (isClientCopy()) return "client";
@@ -3223,7 +3211,7 @@ function writeViewParam(basis: AccuracyBasis): void {
   }
 }
 
-/** Accuracy page: Extracted, Final or Final (LLM) (2026-12-12, user). Opens on Final. */
+/** Accuracy page: Extracted, Final or Final (LLM). Opens on Final. */
 function BasisToggle({ value, onChange }: { value: AccuracyBasis; onChange: (next: AccuracyBasis) => void }) {
   return (
     <span className="accuracy-truth-toggle" role="group" aria-label="Score on Extracted, Final, Final (LLM) or Client"
@@ -3241,7 +3229,7 @@ function BasisToggle({ value, onChange }: { value: AccuracyBasis; onChange: (nex
   );
 }
 
-/** 2026-11-25 (user): the testing user scores on Client or QA ground truth (this browser). */
+/**: the testing user scores on Client or QA ground truth (this browser). */
 function TruthToggle({ value, onChange }: { value: AccuracyTruth; onChange: (next: AccuracyTruth) => void }) {
   if (!isQaUser()) return null;
   return (
@@ -3261,10 +3249,9 @@ function TruthToggle({ value, onChange }: { value: AccuracyTruth; onChange: (nex
   );
 }
 
-/** Download Page Level Accuracy (2026-11-16, user): verdicts only (the default), or with the
+/** Download Page Level Accuracy: verdicts only (the default), or with the
  * values each metric compared, as GT_ / Algo_ columns after the verdicts. Always a CSV. */
-/** Where a running accuracy download is (2026-11-29, user: show the pages as they are built and
- * the file as it streams in). */
+/** Where a running accuracy download is. */
 type DownloadProgress = {
   step: "pages" | "sending" | "receiving" | "csv";
   done: number;
@@ -3393,14 +3380,13 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
   const [loading, setLoading] = useState(cached === null);
   const [refreshing, setRefreshing] = useState(false);
   const [reloads, setReloads] = useState(0);
-  // The testing user's Client / QA ground truth (2026-11-25); everyone else: Client.
+  // The testing user's Client / QA ground truth; everyone else: Client.
   const [truth, setTruth] = useState<AccuracyTruth>(accuracyTruth());
   const changeTruth = (next: AccuracyTruth) => {
     setAccuracyTruth(next);
     setTruth(next);
   };
-  // 2026-12-12 (user): opens on Final (LLM). 2026-12-13 (user: "Refresh at top bring you back to the LLM Final
-  // or Final view or Extracted as per previous"): the last choice, kept across a refresh.
+  // : opens on Final (LLM).: the last choice, kept across a refresh.
   const [basis, setBasis] = useState<AccuracyBasis>(savedBasis);
   const changeBasis = (next: AccuracyBasis) => {
     setAccuracyBasis(next);
@@ -3435,16 +3421,15 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     meta: MetaFilters;
     runs: string[];
     batches: string[];
-    /** Pages (scored pages) and Confidence column filters (2026-11-25, user). */
+    /** Pages (scored pages) and Confidence column filters. */
     pagesRange?: NumberRange | null;
     confidenceFilter?: ConfidenceFilter | null;
-    /** 2026-12-20 (user): the Chart column's Language filter; unset = every language but Spanish (2026-12-17, user:
-     * "Spanish charts are removed from Accuracy View"), [] = every language. */
+    /**: the Chart column's Language filter; unset = every language but Spanish, [] = every language. */
     languages?: string[];
   }>("accuracy", {
     query: "", page: 1, sortKey: "run", sortDir: "desc", filters: {}, runAfter: null, meta: {}, runs: [], batches: [],
   });
-  // 2026-11-30: a saved sort / filter on a column that no longer exists (Readability moved to
+  // : a saved sort / filter on a column that no longer exists (Readability moved to
   // Additional Metrics) is dropped, not read.
   const known = new Set<string>(["overall", ...METRICS.map((metric) => metric.id)]);
   const { query, page, sortDir } = view;
@@ -3689,7 +3674,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
   const overall = useMemo(() => sumTallies(filtered.map((row) => row.overall)), [filtered]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / CHARTS_PER_PAGE));
-  // Back from a chart: the scroll position too, once the rows are back (2026-11-16, user).
+  // Back from a chart: the scroll position too, once the rows are back.
   const scrollRef = useScrollRestore("accuracy", !loading && filtered.length > 0);
   const currentPage = Math.min(page, totalPages);
   const pageRows = filtered.slice(
@@ -3754,9 +3739,9 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
             ? "Date = Yes"
             : "Blank/Junk = Yes";
 
-  // 2026-11-19 (user): one .xlsx, two tabs: Pages (page level) and Charts (chart level). If
+  // : one.xlsx, two tabs: Pages (page level) and Charts (chart level). If
   // the server cannot build it, the page-level CSV as before.
-  // 2026-11-29 (user): the dialog stays open and shows the pages as they are built, then the
+  // : the dialog stays open and shows the pages as they are built, then the
   // file as it streams back; Cancel stops it.
   async function downloadPageAccuracy(withValues: boolean) {
     const day = new Date().toISOString().slice(0, 10);
@@ -4070,7 +4055,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
                   >
                     <th
                       scope="row"
-                      // 2026-12-04 (user): hovering the chart name shows its tags, run, batch and cluster.
+                      // : hovering the chart name shows its tags, run, batch and cluster.
                       title={[
                         `Tags: ${row.tags?.length ? row.tags.join(", ") : "None"}`,
                         `Run: ${row.runId || "None"}`,

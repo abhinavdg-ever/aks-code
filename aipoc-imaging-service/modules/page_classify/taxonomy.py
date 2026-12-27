@@ -13,15 +13,15 @@ from typing import Any, Optional
 from modules.canon_store import CANON_DIR, CanonFile
 
 PROGRESS_NOTE = "Progress Note"
-# Families whose every page takes one codeability, whatever its L2 / L3 (2026-10-26,
+# Families whose every page takes one codeability, whatever its L2 / L3, so a taxonomy refresh cannot bring an old tag back.
 # user), so a taxonomy refresh cannot bring an old tag back.
 L1_CODEABILITY = {
     PROGRESS_NOTE: "codeable",
     "Operative Note": "codeable",
     "Consent and Authorization": "non_codeable",
     "Administrative": "non_codeable",
-    "Demographics": "codeable",  # 2026-12-01 (user): Codable (was Non-Codable)
-    "Growth Chart": "non_codeable",  # 2026-12-06 (user): its own family, no sub-types
+    "Demographics": "codeable",  # : Codable (was Non-Codable)
+    "Growth Chart": "non_codeable",  # : its own family, no sub-types
 }
 
 # codability label -> page_classification.classification_category

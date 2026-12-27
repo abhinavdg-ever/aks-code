@@ -31,7 +31,7 @@ function indiaDaysAgo(days: number): string {
   return indiaParts(new Date(Date.now() - days * 86_400_000).toISOString()).date;
 }
 
-/** A run-time filter value: "from" (runs at or after it) or, with a range (2026-12-04, user),
+/** A run-time filter value: "from" (runs at or after it) or, with a range,
  * "from|until" where either side may be empty. */
 function splitRange(value: string): [string, string] {
   const [from = "", until = ""] = value.split("|");
@@ -149,7 +149,7 @@ export function RunAfterForm({
   /** The ISO date-time (India offset) to keep runs at or after, or null to clear; with
    * ``range``, "from|until" (either side may be empty). */
   onApply: (next: string | null) => void;
-  /** Offer an Until date and time too (Accuracy, 2026-12-04, user). */
+  /** Offer an Until date and time too. */
   range?: boolean;
 }) {
   const [fromValue, untilValue] = value ? splitRange(value) : ["", ""];
