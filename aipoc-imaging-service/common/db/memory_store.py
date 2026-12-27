@@ -369,11 +369,13 @@ class MemoryStore(StoreBackend):
         return self.list_pages(chart_id)
 
     def set_languages(self, chart_id: int, *, chart_language: str, page_languages: dict[int, str],
-                      page_shares: Optional[dict[int, float]] = None) -> None:
+                      page_shares: Optional[dict[int, float]] = None, chart_share: Optional[float] = None) -> None:
         with self._lock:
             row = self.charts.get(chart_id)
             if row:
                 row["language"] = chart_language
+                if chart_share is not None:
+                    row["spanish_share"] = round(float(chart_share), 4)
             for page_id, language in page_languages.items():
                 page = self.pages.get(page_id)
                 if page and page.get("chart_id") == chart_id:
@@ -1204,6 +1206,14 @@ class MemoryStore(StoreBackend):
                 "confidence": confidence,
                 "updated_at": _now(),
             }
+
+    def set_llm_review_required(self, *, chart_id: int, page_id: int, value: str) -> None:
+        """common.db.set_llm_review_required: kept on the quality row; Cosmos puts it at the top of the page doc."""
+        with self._lock:
+            row = self.quality.get(page_id)
+            if row is not None and row.get("llm_review_required") != value:
+                row["llm_review_required"] = value
+                row["updated_at"] = _now()
 
     def set_readability_llm(self, *, chart_id: int, page_id: int, value: dict[str, Any]) -> None:
         """common.db.set_readability_llm: quality_detail.readability_llm on the page's quality row."""

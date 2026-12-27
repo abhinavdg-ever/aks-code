@@ -218,9 +218,7 @@ export type ImagingPageResult = {
   isReadable?: boolean | null;
   /** Readability v2: the rule (R0 = blank page, Not Applicable), score, confidence, review. */
   readabilityRule?: string | null;
-  readabilityScore?: number | null;
   readabilityConfidence?: number | null;
-  readabilityReview?: boolean | null;
   readabilityWhy?: string | null;
   /**: isReadable is the LLM stage's answer (Extracted (LLM)). */
   readabilityLlm?: boolean | null;
@@ -250,14 +248,11 @@ export type ImagingPageResult = {
   finalBlankOrJunk?: string | null;
   finalReadable?: boolean | null;
   finalReadabilityRule?: string | null;
-  noteEndReason?: string | null;
   noteEndConfidence?: number | null;
   /** "First (Doc 3)", "Continue (Doc 3)", "Last (Doc 3)", "Single (Doc 3)" */
   documentLabel?: string | null;
   /** new_document | continue | unknown */
-  continuityRelation?: string | null;
   continuityDecidedBy?: string | null;
-  continuityEvidence?: string | null;
   /** Final values (imaging_final). Inside a document, its first page's. */
   finalPageType?: string | null;
   /** Codable | Non-Codable | Discharge — follows finalPageType. */
