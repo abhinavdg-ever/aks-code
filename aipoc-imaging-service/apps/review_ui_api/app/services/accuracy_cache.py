@@ -81,7 +81,8 @@ def clear_report_cache() -> None:
 
 
 def load_report(
-    settings: Settings, source: GroundTruthSource = "latest", fresh: bool = False
+    settings: Settings, source: GroundTruthSource = "latest", fresh: bool = False,
+    basis: str = "final", with_document: bool = True,
 ) -> AccuracyReportResponse:
     """The report, from the cache when it is under REPORT_TTL_SEC old and
     ``fresh`` is not asked for. On Cosmos it is built chart by chart from the
@@ -95,24 +96,33 @@ def load_report(
     from app.services import tag_archive
     from app.services import deployment_choice
 
-    key = ('cosmos', source, extracted_mode.mode(), final_source.mode(), tag_archive.showing(), deployment_choice.key())
+    key = ('cosmos', source, extracted_mode.mode(), final_source.mode(), tag_archive.showing(), deployment_choice.key(), basis)
     asked = time.monotonic()
     if not fresh:
         with _reports_lock:
             cached = _reports.get(key)
         if cached and asked - cached[0] < REPORT_TTL_SEC:
-            return cached[1]
+            return _slim(cached[1], with_document)
     # One build at a time per key: a second request (React StrictMode fires the
     # screen's fetch twice in dev) waits and takes the report built meanwhile.
     with _build_lock(key):
         with _reports_lock:
             cached = _reports.get(key)
         if cached and cached[0] >= asked:
-            return cached[1]
-        report = _build_report_cosmos(settings, source)
+            return _slim(cached[1], with_document)
+        report = (_build_report_cosmos(settings, source, basis))
         with _reports_lock:
             _reports[key] = (time.monotonic(), report)
+        return _slim(report, with_document)
+
+
+def _slim(report: AccuracyReportResponse, with_document: bool) -> AccuracyReportResponse:
+    """Without the documents."""
+    if with_document:
         return report
+    return report.model_copy(update={"charts": [
+        c.model_copy(update={"document": None, "confidencePages": None}) if c.scored is not None else c
+        for c in report.charts]})
 
 
 _build_locks: dict[tuple, threading.Lock] = {}
@@ -123,7 +133,7 @@ def _build_lock(key: tuple) -> threading.Lock:
         return _build_locks.setdefault(key, threading.Lock())
 
 
-def _build_report_cosmos(settings: Settings, source: GroundTruthSource) -> AccuracyReportResponse:
+def _build_report_cosmos(settings: Settings, source: GroundTruthSource, basis: str = "final") -> AccuracyReportResponse:
     """The report on Cosmos, from each eligible chart's precomputed summary
     (store/cosmos/summaries.py: the chart view's imaging document with its ground truth, rebuilt
     only when the chart, its ground truth or its manifest changed). ``bulk_upload``: each page's
@@ -149,6 +159,15 @@ def _build_report_cosmos(settings: Settings, source: GroundTruthSource) -> Accur
                 page.model_copy(update={"groundTruth": bulk.get(_page_id(page.fileName))})
                 for page in document.pages]})
         verified = summary.get("last_verified_at")
+        try:
+            from app.services import final_source
+            from app.store.cosmos import scores
+
+            scored = scores.scored(review, summary, document.model_dump(mode="json"), ground_truth=source,
+                                   basis=basis, final=final_source.mode())
+        except Exception as exc:  # noqa: BLE001 -- the browser scores this chart instead
+            logger.warning("accuracy scoring failed for %s: %s", folder.name, exc)
+            scored = None
         charts.append(AccuracyChartPayload(
             chartId=folder.id,
             chartName=folder.name,
@@ -164,5 +183,6 @@ def _build_report_cosmos(settings: Settings, source: GroundTruthSource) -> Accur
             chartCluster=folder.chart_cluster,
             language=languages.get(folder.name),
             document=document,
+            scored=scored,
         ))
     return AccuracyReportResponse(charts=charts)

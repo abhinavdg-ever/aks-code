@@ -256,7 +256,7 @@ def member_field_raw(page: Any, staged_page: Any = None) -> dict[str, tuple[Opti
             value = value.isoformat()
         out[field_id] = _field_raw(field_id, value, get(page, source), get(page, key_source), staged_page)
     # : another person beside the page's name -- KV Extract's own pick (model_name_conflict) or a
-    # key / value name the model scores above flags.M2.model_score_above (0.80) -- makes the name's confidence
+    # key / value name the model scores above flags.M2.model_score_above (0.75) -- makes the name's confidence
     # the highest of theirs less 10 points; another DOB
     # above it does the same for the DOB.
     # above it does the same for the DOB.
@@ -294,7 +294,7 @@ def patient_key(field: str, row: dict[str, Any]) -> bool:
 
 def extracted_cut() -> float:
     """: a second name above this shows in Extracted; flags.M2.extracted_score_above. The LLM cut, which
-    also lowers the confidence, is flags.M2.model_score_above (0.80)."""
+    also lowers the confidence, is flags.M2.model_score_above (0.75)."""
     from common.llm_flags import threshold
 
     return float(threshold("M2", "extracted_score_above", 0.98))
@@ -308,9 +308,9 @@ def _strong_rows(staged_page: Any, field: str) -> list[dict[str, Any]]:
 
     if staged_page is None:
         return []
-    # : a second name the LLM is asked about (above 0.80)
+    # : a second name the LLM is asked about (above 0.75)
     # lowers the confidence too, though Extracted shows it only above 0.98.
-    above = float(threshold("M2", "model_score_above", 0.80))
+    above = float(threshold("M2", "model_score_above", 0.75))
     return [r for r in staged_page.rows(field) if isinstance(r, dict) and str(r.get("value") or "").strip()
             and r.get("model_score") is not None and float(r["model_score"]) > above and patient_key(field, r)
             and (field != "name" or is_person_name(r["value"]))]
@@ -412,7 +412,7 @@ def with_contenders(others: Any, name: Any, dob: Any, member_name: Any, member_d
                     ) -> Optional[list[str]]:
     """: the page's other names plus
     every contender that is not the member,
-    so Extracted shows a sure second patient (one above 0.80 only goes to the LLM). Names of one person are kept once."""
+    so Extracted shows a sure second patient (one above 0.75 only goes to the LLM). Names of one person are kept once."""
     from modules.member.engine import names_conflict, sounds_same
 
     # : an other name that is the member's is not another.
@@ -438,8 +438,8 @@ def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows
     from common.llm_flags import threshold
     from modules.member.engine import distinct_people, names_conflict
 
-    # ``above``: the cut (Extracted passes extracted_cut(), 0.98); else the LLM's, M2.model_score_above (0.80).
-    above = float(threshold("M2", "model_score_above", 0.80)) if above is None else above
+    # ``above``: the cut (Extracted passes extracted_cut(), 0.98); else the LLM's, M2.model_score_above (0.75).
+    above = float(threshold("M2", "model_score_above", 0.75)) if above is None else above
 
     def iso(value: Any) -> Optional[str]:
         if not value:

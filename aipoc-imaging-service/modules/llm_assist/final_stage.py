@@ -469,7 +469,11 @@ def facts(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dic
         })
     if "member" in blocks:
         out.update({
-            # : no manifest name / DOB.
+            # The manifest member's name and DOB (MANIFEST), only to tell the member
+            # from another person and pick the manifest form among labelled names; check_member still compares the
+            # answer to the manifest. Never logged or staged.
+            "manifest_name": " ".join(str(member_row.get("provided_name") or "").split()) or "unknown",
+            "manifest_dob": cases.iso(member_row.get("provided_dob")) or "unknown",
             "name_candidates": candidates(staged_rows("name"), "key", "value") or "none",
             # "accepted": the extractor approved it.
             "dob_candidates": candidates(staged_rows("dob"), "key", "value", "accepted") or "none",
@@ -623,8 +627,9 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
 
 def scenario_facts(sid: str, base: dict[str, Any], final_row: dict[str, Any], *, next_row: Optional[dict[str, Any]],
                    missing: str, extra: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-    """The scenario template's FACTS from ``facts()`` (the old blocks' values), under the template's names. Values
-    the stages do not measure read "unknown" (``caller.fill``). Never the manifest member."""
+    """The scenario template's FACTS from ``facts`` (the old blocks' values), under the template's names. Values
+    the stages do not measure read "unknown" (``caller.fill``). The manifest member only in the member prompts'
+    MANIFEST."""
     first_key = next((c.get("key") for c in base.get("dos_candidates") or [] if isinstance(c, dict) and c.get("key")), None)
     out = {**base, "page_type": base.get("final_type"), "hw_share": _hw_share(final_row) if _hw_share(final_row) is not None else "unknown",
            "contenders": base.get("name_candidates", "none"), "names_read": base.get("name_candidates", "none"),
@@ -761,6 +766,11 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     # legal name / AKA / preferred / maiden / former name is the same patient, never another one.
     member_name = member_row.get("provided_name") or ""
     names = [n for n in names if not (cases.alias_name(n, page_text) and member_name and names_conflict(n, member_name))]
+    # Labelled forms of one person are one patient, the manifest's form kept -- also
+    # when the label carries the member's form ("Mary Roe (Legal name: Jane Smith)": Mary Roe is the same patient).
+    member_forms = [n for n in names if member_name and not names_conflict(n, member_name)]
+    names = [n for n in names if not (member_name and names_conflict(n, member_name)
+                                      and any(cases.labels_as(n, m, page_text) for m in member_forms))]
     # A placeholder ("Another Patient", "Unknown") names nobody.
     from modules.member.stage import is_person_name
 
@@ -774,10 +784,16 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     # the name's alone -- one patient, the member's name. The DOB is kept as a value (the member's when
     # the page prints it, else the first printed) but never decides the match.
     two_people = len(names) > 1
+    # An answer without a names list (an older mem.two_dobs answer) keeps Final's name.
+    if "names" not in found and final_row.get("member_name"):
+        names = [str(final_row["member_name"])]
+        two_people = False
     name_ok = bool(member_name) and any(not names_conflict(n, member_name) for n in names)
     # : No needs another named patient;
     # the LLM's bare matches_member false with the member's name alone is the member.
-    match = name_ok and not two_people
+    # Two or more different DOBs left (one date written two ways is one) -> No.
+    two_dobs = len(dobs) > 1
+    match = name_ok and not two_people and not two_dobs
     name = next((n for n in names if member_name and not names_conflict(n, member_name)), names[0] if names else None)
     # : the member's own name is shown as the manifest has it.
     # : the manifest's spelling only when
@@ -794,10 +810,14 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     commas = {cases.clean_name(r): r for r in raw if "," in r}
     others = [cases.first_last(commas.get(n, n), page_text) for n in others]
     dob = member_dob if member_dob and member_dob in dobs else (sorted(dobs)[0] if dobs else None)
+    # Every DOB, the manifest's first: member_dob holds the first; dob_list all (shown when two or more).
+    dob_list = ([dob] if dob else []) + sorted(d for d in dobs if d != dob)
     return {"method": "llm", "match": match, "name": name, "dob": dob, "names": len(names), "dobs": len(dobs),
+            "dob_list": dob_list, "two_dobs": two_dobs,
             "two_people": two_people, "other_names": [n for n in others if n != name],
             "confidence": _member_confidence(final_row, found.get("confidence"), second_name or two_people),
-            "reason": "two patient names" if two_people else str(found.get("reason") or "")[:300]}
+            "reason": "two patient names" if two_people else "two patient DOBs" if two_dobs
+            else str(found.get("reason") or "")[:300]}
 
 
 

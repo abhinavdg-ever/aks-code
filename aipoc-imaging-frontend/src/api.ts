@@ -930,6 +930,8 @@ export type AccuracyChartPayload = {
   document?: ImagingDocumentResponse | null;
   /** The chart's pages with no ground truth: counted in its confidence only. */
   confidencePages?: ImagingPageResult[] | null;
+  /**: the chart scored on the backend (services/accuracy_scoring), shaped as ChartAccuracy. */
+  scored?: unknown;
 };
 
 /** ``fresh`` skips the backend's minute-long reuse of the report (Refresh). */
@@ -938,10 +940,18 @@ export function getAllQaGroundTruth(): Promise<{ charts: Record<string, Record<s
   return api("/api/qa-ground-truth");
 }
 
-export function getAccuracyReport(fresh = false): Promise<{ charts: AccuracyChartPayload[] }> {
-  const query = groundTruthQuery();
-  const refresh = fresh ? `${query ? "&" : "?"}refresh=true` : "";
-  return api<{ charts: AccuracyChartPayload[] }>(`/api/accuracy${query}${refresh}`).then((report) => ({
+/** ``basis``: score Final or Extracted values; ``withDocument``: also send each chart's document (QA scoring,
+ * done in the browser). Otherwise each chart comes scored by the backend. */
+export function getAccuracyReport(
+  fresh = false,
+  basis: "final" | "extracted" = "final",
+  withDocument = false,
+): Promise<{ charts: AccuracyChartPayload[] }> {
+  const params = new URLSearchParams(groundTruthQuery().replace(/^\?/, ""));
+  if (fresh) params.set("refresh", "true");
+  params.set("basis", basis);
+  if (withDocument) params.set("with_document", "true");
+  return api<{ charts: AccuracyChartPayload[] }>(`/api/accuracy?${params.toString()}`).then((report) => ({
     ...report,
     charts: report.charts.map((chart) =>
       chart.document ? { ...chart, document: withDuplicateValues(chart.document) } : chart,

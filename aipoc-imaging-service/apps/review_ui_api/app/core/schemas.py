@@ -641,6 +641,9 @@ class AccuracyChartPayload(BaseModel):
     # : the chart's
     # pages with no ground truth, as the page view's fields -- scored for confidence only.
     confidencePages: list[ImagingPageResult] | None = None
+    # : the chart scored by services/accuracy_scoring, the same shape as
+    # the frontend's ChartAccuracy (accuracy.ts scoreChart). The document is sent only when asked for.
+    scored: dict[str, Any] | None = None
 
 
 class AccuracyReportResponse(BaseModel):

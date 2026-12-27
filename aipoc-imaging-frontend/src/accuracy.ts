@@ -18,7 +18,7 @@ import {
 } from "./groundTruth";
 import { DEFAULT_DOS, NON_VISIT_DOS, splitPageType } from "./ImagingPanel";
 import { scoreExtractedOnly, scoreFinalOnly } from "./clientView";
-import { dobMatchesManifest, nameMatchesManifest } from "./memberMatch";
+import { dobMatchesManifest, nameMatchesManifest, twoDobs } from "./memberMatch";
 
 export type Verdict = "yes" | "maybe" | "no";
 
@@ -1314,7 +1314,8 @@ export function memberForDownload(page: ImagingPageResult, manifest: ImagingMani
   const others = (view.memberOtherNames ?? []).map((n) => n.trim()).filter(Boolean)
     .filter((n) => !manifest?.member || !nameMatchesManifest(n, manifest.member));
   if (/^yes/i.test(lastBlankOrJunk(page).trim())) return { name, dob: view.memberDob ?? null, match: "Skipped", others: "" };
-  const match = memberNameConflict(view, manifest) ? "No (Multiple Patients)"
+  // Two DOBs read "No (Multiple Patients)" too.
+  const match = memberNameConflict(view, manifest) || twoDobs(view.memberDob) ? "No (Multiple Patients)"
     : !name ? "Not Found"
     : manifest?.member ? (nameMatchesManifest(name, manifest.member) ? "Yes" : "No")
     : view.finalMemberMatch ?? "";
