@@ -5,8 +5,8 @@
                       AZURE_CLIENT_ID, names a user-assigned one, blank = system-assigned
   service_principal an Entra ID app registration: COSMOS_TENANT_ID,
                       COSMOS_CLIENT_ID, COSMOS_CLIENT_SECRET (else the AZURE_* ones)
-  entra Entra ID through DefaultAzureCredential: environment
-                      variables, the managed identity, or `az login`
+  entra Entra ID: the user signed in with `az login`, the managed
+                      identity left out (a VM whose identity can only read); the VM's own: managed_identity
   entra_interactive the managed identity, then `az login`, then a browser
                       prompt as the last resort; the sign-in is remembered in ~/.advantmed/ and
                       shared with core-pipeline (the same token cache and record)
@@ -18,7 +18,7 @@ from typing import Any
 
 MANAGED_IDENTITY = frozenset({"managed_identity", "managed-identity", "managed_entity", "mi", "msi"})
 SERVICE_PRINCIPAL = frozenset({"service_principal", "service-principal", "sp", "client_secret", "app"})
-ENTRA = frozenset({"entra", "entra_id", "entra-id", "aad", "azure_ad", "default"})
+ENTRA = frozenset({"entra", "entra_id", "entra-id", "aad", "azure_ad", "default", "az_login", "az-login", "azlogin", "cli", "azure_cli", "local", "is_local", "user"})
 ENTRA_INTERACTIVE = frozenset({"entra_interactive", "entra-interactive", "interactive", "browser"})
 # core-pipeline's names (common/db/blob_store.py): one sign-in per machine for both services.
 TOKEN_CACHE = "advantmed_blob_storage"
@@ -75,10 +75,8 @@ def credential(key: str | None, auth: str | None, client_id: str | None = None,
     if kind == "entra":
         from azure.identity import DefaultAzureCredential
 
-        kwargs: dict[str, Any] = {"exclude_interactive_browser_credential": True}
-        if cid:
-            kwargs["managed_identity_client_id"] = cid
-        return DefaultAzureCredential(**kwargs)
+        return DefaultAzureCredential(exclude_managed_identity_credential=True,
+                                      exclude_interactive_browser_credential=True)
     return (key or "").strip()
 
 

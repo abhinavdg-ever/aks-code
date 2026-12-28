@@ -690,8 +690,10 @@ def _containers() -> dict[str, Any]:
 #                          AZURE_CLIENT_ID, names a user-assigned one, blank = system-assigned
 #   service_principal an Entra ID app registration: COSMOS_TENANT_ID,
 #                          COSMOS_CLIENT_ID, COSMOS_CLIENT_SECRET (else the AZURE_* ones)
-#   entra Entra ID through DefaultAzureCredential: environment
-#                          variables, the managed identity, or `az login` on a laptop
+#   entra Entra ID:
+#                          the user signed in with `az login` (DefaultAzureCredential without the managed
+#                          identity and the browser), so a VM / laptop whose managed identity can only read
+#                          uses the signed-in user's role. The VM's own identity: managed_identity
 #   entra_interactive the managed identity, then `az login`, then a browser
 #                          prompt as the last resort: the VM answers with its identity and never
 #                          sees a prompt; a laptop signs in once (remembered in ~/.advantmed/,
@@ -699,7 +701,7 @@ def _containers() -> dict[str, Any]:
 # Every Entra ID sign-in needs the data-plane role "Cosmos DB Built-in Data Contributor".
 COSMOS_MANAGED_IDENTITY = frozenset({"managed_identity", "managed-identity", "managed_entity", "mi", "msi"})
 COSMOS_SERVICE_PRINCIPAL = frozenset({"service_principal", "service-principal", "sp", "client_secret", "app"})
-COSMOS_ENTRA = frozenset({"entra", "entra_id", "entra-id", "aad", "azure_ad", "default"})
+COSMOS_ENTRA = frozenset({"entra", "entra_id", "entra-id", "aad", "azure_ad", "default", "az_login", "az-login", "azlogin", "cli", "azure_cli", "local", "is_local", "user"})
 COSMOS_ENTRA_INTERACTIVE = frozenset({"entra_interactive", "entra-interactive", "interactive", "browser"})
 
 
@@ -751,10 +753,9 @@ def cosmos_credential(where: str = ".env") -> Any:
     if auth == "entra":
         from azure.identity import DefaultAzureCredential
 
-        kwargs: dict[str, Any] = {"exclude_interactive_browser_credential": True}
-        if client_id:
-            kwargs["managed_identity_client_id"] = client_id
-        return DefaultAzureCredential(**kwargs)
+        # The managed identity left out: on an Azure VM it would answer before `az login`.
+        return DefaultAzureCredential(exclude_managed_identity_credential=True,
+                                      exclude_interactive_browser_credential=True)
     key = (os.environ.get("COSMOS_KEY") or "").strip()
     if not key:
         raise RuntimeError(f"Cosmos needs COSMOS_KEY (or COSMOS_AUTH=managed_identity / service_principal / entra / entra_interactive) in {where}")
