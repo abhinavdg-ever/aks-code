@@ -168,6 +168,10 @@ SERVICEBUS_QUEUE_SPARE = (os.environ.get("SERVICEBUS_QUEUE_SPARE") or "").strip(
 # queue, waiting URGENT_WAIT_SECONDS. Empty (either): no urgent lane, the header is refused.
 # queue, waiting URGENT_WAIT_SECONDS. Empty (either): no urgent lane, the header is refused.
 SERVICEBUS_QUEUE_URGENT = (os.environ.get("SERVICEBUS_QUEUE_URGENT") or "").strip()
+# The fast lane's own key: a Send + Listen policy on SERVICEBUS_QUEUE_URGENT (its connection
+# string ends ";EntityPath=<urgent queue>"). Empty: the fast lane uses SERVICEBUS_CONNECTION_STRING, which then
+# must be a namespace-level key (no EntityPath).
+SERVICEBUS_CONNECTION_STRING_URGENT = (os.environ.get("SERVICEBUS_CONNECTION_STRING_URGENT") or "").strip()
 URGENT_API_KEY = (os.environ.get("URGENT_API_KEY") or "").strip()
 URGENT_WAIT_SECONDS = float(os.environ.get("URGENT_WAIT_SECONDS") or "1")
 # A chart can take longer than one 5-minute message lock: the worker renews it up to this long.
