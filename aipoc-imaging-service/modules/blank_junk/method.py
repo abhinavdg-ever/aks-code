@@ -2146,6 +2146,11 @@ def _keep_invoice(verdict: Verdict, inputs: PageInputs) -> Verdict:
                    strength=rule_strength(CODE_INVOICE, INVOICE_RULE, p_keep, p_junk))
 
 
+LAB_TITLE = re.compile(r"(?i)\b(?:lab(?:oratory)?|chemistry|hematology|cbc|cmp|bmp)\s+results?\b")
+LAB_VALUE_LINE = re.compile(r"(?m)^\W*\d{1,4}(?:\.\d{1,3})?\s*(?:[HL*]|mg/dl|mmol/l|g/dl|%)?\W*$", re.IGNORECASE)
+LAB_TITLE_MIN_VALUES = 3
+
+
 def lab_result_words(inputs: PageInputs) -> Optional[list[str]]:
     """: the words that make a page a lab result -- one term of every group
     in canon ``lab_keep.all_of`` (Lab, Reference Range, Value) -- or None."""
@@ -2153,6 +2158,11 @@ def lab_result_words(inputs: PageInputs) -> Optional[list[str]]:
     if not cfg.get("enabled", True):
         return None
     text = f"{inputs.text or ''}\n{inputs.prelim_text or ''}"
+    # : a Lab Results title with LAB_TITLE_MIN_VALUES result values is a lab result too.
+    # "Lab Results (continued)" table): a Lab Results title with LAB_TITLE_MIN_VALUES result values is a lab result too.
+    title = LAB_TITLE.search(text)
+    if title and len(LAB_VALUE_LINE.findall(text)) >= LAB_TITLE_MIN_VALUES:
+        return [" ".join(title.group(0).split()), "result values"]
     found: list[str] = []
     for group in cfg.get("all_of") or []:
         pattern = _terms(group)

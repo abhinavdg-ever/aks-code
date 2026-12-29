@@ -25,6 +25,9 @@ A short page kept for carrying the previous page's last section on (short rule S
 . A short kept page with nothing in its body (all its text in the top 40% or the footer band: a banner and a title,
 65280964_55284313 page 38 "Perioperative Record") goes as bj_header_only.
 
+A short page the rules kept goes as bj_short_kept with the previous and next pages: a cover ->
+Junk / Cover Page, information the next page lacks -> Main.
+
 Duplicates are not decided here (the duplicates step after continuity). The answer is the page's LLM
 verdict (``blank_junk_classification.llm_*``), its confidence the LLM's at most 0.90
 (``confidence.after_llm_capped``); later stages read it (``common.db.get_blank_junk_final``).
@@ -81,9 +84,12 @@ class Case:
 GROUP = 3
 SCENARIOS = {"bj_card": "bj.card", "bj_low_confidence": "bj.visual_junked", "bj_contents": "bj.contents",
              "bj_title_cover": "bj.short_header_end", "bj_spill_over": "bj.short_junked", "bj_invoice": "bj.invoice",
-             "bj_visual_unsure": "bj.visual_unsure"}
+             "bj_visual_unsure": "bj.visual_unsure", "bj_short_kept": "bj.short_kept",
+             "bj_unreadable_junked": "bj.unreadable_junked", "bj_unsure": "bj.unsure",
+             "bj_placeholder": "bj.placeholder"}
 ROLES = {"this": "this", "previous": "prev", "next": "next"}
-SCENARIO_IMAGES = {"bj.short_header_end": ("this", "next"), "bj.short_junked": ("previous", "this")}
+SCENARIO_IMAGES = {"bj.short_header_end": ("this", "next"), "bj.short_junked": ("previous", "this"),
+                   "bj.short_kept": ("previous", "this", "next"), "bj.unsure": ("previous", "this", "next")}
 
 
 def _model_class(row: Optional[dict[str, Any]]) -> str:
@@ -120,6 +126,23 @@ def scenario_facts(case: Case, row: dict[str, Any], prev_row: Optional[dict[str,
     elif sid == "bj.short_header_end":
         facts = {"header_text": "a title box over a blank page (rule S21)", "is_known": "yes",
                  "header_position": "the top", "verdict": verdict, "model_class": _model_class(row),
+                 "next_verdict": _verdict(next_row) if next_row else "none (last page)",
+                 "next_type": (next_row or {}).get("subtype") or "unknown"}
+    elif sid == "bj.placeholder":
+        facts = {"placeholder": case.values.get("placeholder") or "note not downloaded", "verdict": verdict,
+                 "model_class": _model_class(row)}
+    elif sid == "bj.unsure":
+        facts = {"verdict": verdict, "confidence": round(float(row.get("confidence") or 0.0), 2), "word_count": words,
+                 "model_class": _model_class(row), "prev_verdict": case.values.get("prev_verdict") or "none",
+                 "next_verdict": _verdict(next_row) if next_row else "none (last page)"}
+    elif sid == "bj.unreadable_junked":
+        rate = stats.get("ocr_match_rate")
+        facts = {"verdict": verdict, "match": "unknown" if rate is None else f"{round(100 * float(rate))}%",
+                 "word_count": words, "model_class": _model_class(row)}
+    elif sid == "bj.short_kept":
+        facts = {"rule": votes.get("short_rule") or "a short-page rule", "word_count": words,
+                 "model_class": _model_class(row), "prev_verdict": case.values.get("prev_verdict") or "none",
+                 "prev_type": (prev_row or {}).get("subtype") or "unknown",
                  "next_verdict": _verdict(next_row) if next_row else "none (last page)",
                  "next_type": (next_row or {}).get("subtype") or "unknown"}
     else:  # bj.short_junked
@@ -366,6 +389,14 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # these three cases and nothing else -- no Blank page, no kept short page, no long page.
     stats = votes.get("stats") or {}
     prev_verdict = _verdict(previous_row)
+    # 0): a kept page with a "note not downloaded" line asks the LLM.
+    # model's p(junk) was 12%, under R4g's 50%): a kept page with a "note not downloaded" line asks the LLM.
+    if flag == "not_blank_junk":
+        from modules.blank_junk import method
+
+        missing = method.placeholder_line(text)
+        if missing:
+            return Case("bj_placeholder", ("this",), {"placeholder": missing, "prev_verdict": prev_verdict})
     # 1) A visual page marked Junk (Cards: the card question).
     if flag == "junk" and (bool(stats.get("visual")) or stats.get("document_type") == "visual"):
         if row.get("subtype") == "Cards":
@@ -410,7 +441,31 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     if flag == "junk" and votes.get("is_short"):
         return Case("bj_spill_over", ("this", "previous"),
                     {"prev_verdict": prev_verdict, "reason": str(row.get("reason") or "")[:160]})
+    # 7):
+    # every short page the rules kept, with the previous and next pages.
+    # 8): a junked
+    # page the OCR could not read well (engines agree on under UNREADABLE_MATCH of words): the LLM reads the image.
+    # page the OCR could not read well (engines agree on under UNREADABLE_MATCH of words): the LLM reads the image.
+    rate = stats.get("ocr_match_rate")
+    if flag == "junk" and isinstance(rate, (int, float)) and float(rate) < UNREADABLE_MATCH:
+        return Case("bj_unreadable_junked", ("this",), {"prev_verdict": prev_verdict})
+    # Not a page kept for carrying the previous section on (S7, S19) or for a signature (S8, S11): never junked anyway.
+    if flag == "not_blank_junk" and votes.get("is_short") and votes.get("short_rule") not in SHORT_KEPT_SKIP:
+        return Case("bj_short_kept", ("previous", "this", "next"),
+                    {"prev_verdict": prev_verdict, "reason": str(row.get("reason") or "")[:160]})
+    # 9): any other page whose blank / junk confidence is under UNSURE_BELOW, with both neighbours.
+    # at 30%): any other page whose blank / junk confidence is under UNSURE_BELOW, with both neighbours.
+    try:
+        unsure = float(row.get("confidence")) < UNSURE_BELOW
+    except (TypeError, ValueError):
+        unsure = False
+    if unsure and votes.get("short_rule") not in SHORT_KEPT_SKIP:
+        return Case("bj_unsure", ("previous", "this", "next"), {"prev_verdict": prev_verdict, "few_words": _few_words(text)})
     return None
+
+
+def _few_words(text: Optional[str]) -> bool:
+    return len(re.findall(r"[A-Za-z0-9]+", text or "")) <= UNSURE_FEW_WORDS
 
 
 def _invoice_worded(text: Optional[str]) -> bool:
@@ -441,7 +496,11 @@ def junked_as_invoice(row: dict[str, Any]) -> bool:
 # whatever the verdict (the LLM called a carried-over "Care Timeline" box junk while describing it).
 # : not bj_blank_with_text -- a blank page does not carry a note on.
 # : not bj_blank_with_text -- a blank page does not carry a note on.
-CONTINUES_TASKS = ("bj_spill_over", "bj_overturned", "bj_low_confidence")
+UNREADABLE_MATCH = 0.50
+UNSURE_BELOW = 0.50  # bj_unsure: blank / junk confidence under this goes to the LLM
+UNSURE_FEW_WORDS = 50  # bj_unsure may junk a long kept page only when it has at most this many words
+SHORT_KEPT_SKIP = ("S1", "S7", "S8", "S11", "S19")
+CONTINUES_TASKS = ("bj_spill_over", "bj_overturned", "bj_low_confidence", "bj_short_kept", "bj_unsure")
 
 
 def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[str] = None,
@@ -467,7 +526,7 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
     elif task == "bj_contents":
         verdict = {"contents": "junk", "not_contents": "main"}.get(verdict, "")
         subtype = "Others" if verdict == "junk" else None
-    elif task == "bj_title_cover":
+    elif task in ("bj_title_cover", "bj_short_kept"):
         # bj.short_header_end answers main / junk; the old prompt's cover / not_cover still read.
         verdict = {"cover": "junk", "not_cover": "main"}.get(verdict, verdict)
         subtype = ("Cover Page" if not str(found.get("junk_subtype") or "").strip() else None) if verdict == "junk" else None
@@ -624,7 +683,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         # only a placeholder / retrieval answer may junk it.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and not (row.get("votes") or {}).get("is_short") and cases[pid].task != "bj_placeholder"
-                and not cases[pid].values.get("empty_body") and cases[pid].task != "bj_contents"):
+                and not cases[pid].values.get("empty_body") and cases[pid].task != "bj_contents"
+                and not (cases[pid].task == "bj_unsure" and cases[pid].values.get("few_words"))):
             got = {**got, "error": "a long kept page is junked only as a placeholder / retrieval sheet"}
             value = None
         # : a short page the rules
@@ -635,7 +695,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
             value = None
         # : never junks an electronically signed page, a placeholder for a missing note aside.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
-                and cases[pid].values.get("e_signed")):
+                and cases[pid].values.get("e_signed") and cases[pid].task != "bj_placeholder"):
             got = {**got, "error": "a signed page is never junked (only a 'note not downloaded' one)"}
             value = None
         # : an answer that junks a page it itself reads as signed is not used.
