@@ -129,13 +129,13 @@ A new version reaches the pods when they restart. To roll back, publish the old 
 
 ## Building the images
 
-The build context is each repo's root:
+The build context is the frontend repo's root and the service repo's `src/` (2026-12-31, the client DevOps layout):
 
 ```bash
 cd aipoc-imaging-frontend && docker build -t ai-poc-img-frontend .
-cd aipoc-imaging-service  && docker build -f Dockerfile.api    -t ai-poc-img-orc-api .
-cd aipoc-imaging-service  && docker build -f Dockerfile.ui-api -t ai-poc-img-ui-api .
-cd aipoc-imaging-service  && docker build -f Dockerfile.worker -t ai-poc-img-worker .   # worker and worker-large
+cd aipoc-imaging-service/src && docker build -f Dockerfile.api    -t ai-poc-img-orc-api .
+cd aipoc-imaging-service/src && docker build -f Dockerfile.ui-api -t ai-poc-img-ui-api .
+cd aipoc-imaging-service/src && docker build -f Dockerfile.worker -t ai-poc-img-worker .   # worker and worker-large
 ```
 
 - **Settings:** one ConfigMap and one Secret per service, both loaded with `envFrom`.

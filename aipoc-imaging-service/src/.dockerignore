@@ -1,0 +1,14 @@
+.git/
+**/__pycache__/
+**/*.pyc
+.venv/
+venv/
+.env
+.env.*
+**/.env.development
+models/
+outputs/
+logs/
+.DS_Store
+**/._*
+tools/

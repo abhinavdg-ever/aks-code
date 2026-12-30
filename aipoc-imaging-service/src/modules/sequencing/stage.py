@@ -43,7 +43,7 @@ from apps.worker.stages._support import (
     mark_skipped,
     stage_run,
 )
-from modules.sequencing_v9.model_repo import run_v9
+from modules.sequencing.model_repo import run_v9
 
 logger = logging.getLogger(__name__)
 

@@ -9,7 +9,7 @@ done, where it lives, and what is still open.
 
 ### 1. Repository split (frontend vs service): done
 - `aipoc-imaging-frontend` holds only the React / Vite UI and its Nginx (`Dockerfile`, `nginx.conf.template`).
-- The Review UI API is in `aipoc-imaging-service/apps/review_ui_api`, with its own `requirements.txt` and
+- The Review UI API is in `aipoc-imaging-service/src/apps/review_ui_api`, with its own `requirements.txt` and
   `Dockerfile.ui-api`.
 - The Review UI API can stay an internal AKS service. Nginx reaches it through the runtime `BACKEND_URL`, so it needs
   no external DNS.
@@ -40,9 +40,9 @@ done, where it lives, and what is still open.
 One `.env.development` per service, with Dev non-secret values filled in and every key, password or connection string
 as a `#{SecretName}#` placeholder:
 - `aipoc-imaging-frontend/.env.development`
-- `aipoc-imaging-service/apps/orchestrator_api/.env.development`
-- `aipoc-imaging-service/apps/review_ui_api/.env.development`
-- `aipoc-imaging-service/apps/worker/.env.development` (worker-large: the same file, with the queue lines shown in it)
+- `aipoc-imaging-service/src/apps/orchestrator_api/.env.development`
+- `aipoc-imaging-service/src/apps/review_ui_api/.env.development`
+- `aipoc-imaging-service/src/apps/worker/.env.development` (worker-large: the same file, with the queue lines shown in it)
 
 All settings are read from OS environment variables at run time, so Key Vault can supply them later with no code
 change.

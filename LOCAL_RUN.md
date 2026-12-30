@@ -6,7 +6,7 @@ This runs the same four services AKS runs, as plain processes:
 |---|---|---|---|
 | 1 | Orchestrator API (queues charts) | 8001 | `aipoc-imaging-service` |
 | 2 | Worker (reads the queue, runs the pipeline) | none | `aipoc-imaging-service` |
-| 3 | Review UI API | 8002 | `aipoc-imaging-service/apps/review_ui_api` |
+| 3 | Review UI API | 8002 | `aipoc-imaging-service/src/apps/review_ui_api` |
 | 4 | Frontend (Vite dev server; proxies `/api` to 8002) | 5174 | `aipoc-imaging-frontend` |
 
 The code is unchanged and Cosmos DB only. It still needs the Azure services:
@@ -42,9 +42,9 @@ Put them in `local/` at the repo root. It is git-ignored, and `tools/sync_from_m
 
 ```bash
 mkdir -p local
-cp aipoc-imaging-service/apps/orchestrator_api/.env.development local/orc-api.env
-cp aipoc-imaging-service/apps/worker/.env.development           local/worker.env
-cp aipoc-imaging-service/apps/review_ui_api/.env.development    local/ui-api.env
+cp aipoc-imaging-service/src/apps/orchestrator_api/.env.development local/orc-api.env
+cp aipoc-imaging-service/src/apps/worker/.env.development           local/worker.env
+cp aipoc-imaging-service/src/apps/review_ui_api/.env.development    local/ui-api.env
 ```
 
 Windows Command Prompt:
