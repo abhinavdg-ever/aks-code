@@ -261,6 +261,116 @@ def measure(layout: Optional[dict[str, Any]], image_path: Any = None,
                        + ("" if confirmed is None else f", ink at the edge on {confirmed:.0%} of them"))}
 
 
+VERTICAL_DEFAULTS: dict[str, Any] = {"enabled": True, "band_frac": 0.015, "min_words": 2, "min_garbled_share": 0.4,
+                                     "no_image_garbled_share": 0.6}
+
+
+def _garbled_share(text: str) -> tuple[int, float]:
+    """(words, share of them misread): a word that is not a real word, or a 1-2 letter stub, or letters glued to
+    digits ("Prlnted", "hu", "[QZXW9999"). Numbers and dates are left out of both counts."""
+    words = [w for w in text.split() if not _NUMBERISH.fullmatch(w.strip(".,;:!?()[]{}'\"|_*#") or "0")]
+    if not words:
+        return 0, 0.0
+    return len(words), sum(broken_word(w, "left") for w in words) / len(words)
+
+
+def _ink_on_edge_row(image_path: Any, edge: str, span: tuple[float, float], page_w: float,
+                     cfg: dict[str, Any]) -> Optional[bool]:
+    """Ink in the outermost rows of the top / bottom edge under the line's width: letters cut by the edge."""
+    try:
+        import numpy as np
+        from PIL import Image
+
+        with Image.open(image_path) as image:
+            gray = image.convert("L")
+            target = int(cfg.get("image_height_px", 1600))
+            if gray.height and gray.height != target:
+                gray = gray.resize((max(1, round(gray.width * target / gray.height)), target))
+            a = np.asarray(gray, dtype=np.float32)
+    except Exception:  # noqa: BLE001 - no image, no confirmation
+        return None
+    h, w = a.shape
+    strip = max(3, int(round(h * float(cfg.get("image_strip_frac", 0.006)))))
+    scale = w / page_w if page_w else 1.0
+    x0, x1 = max(0, int(span[0] * scale)), min(w, int(span[1] * scale) + 1)
+    if x1 <= x0:
+        return None
+    band = a[:strip, x0:x1] if edge == "top" else a[h - strip:, x0:x1]
+    dark = (band < 160).mean(axis=0) > 0  # columns with ink at the edge
+    # Letters cut by the edge mark many separate columns; a scanner's border marks all or none.
+    return 0.05 <= float(dark.mean()) <= 0.85
+
+
+def line_cut_top_bottom(layout: Optional[dict[str, Any]], image_path: Any = None,
+                        cfg: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    """: a text line cut by the top or bottom edge of the page. It never changes readability; it
+    sends the page to the member LLM (mem.edge_cut), which reads the names off the image. A cut line: its box ends
+    within ``band_frac`` of the page height of that edge, it has ``min_words``+ words of which ``min_garbled_share``
+    are misread, and the image shows letters cut at the edge under it (when the image is read; else
+    ``no_image_garbled_share`` of its words misread). {"cut", "edge", "words", "garbled", "image_confirmed",
+    "reason"}; numbers only, no text."""
+    cfg = {**DEFAULTS, **settings(), **VERTICAL_DEFAULTS, **(settings().get("top_bottom") or {}), **(cfg or {})}
+    if not cfg.get("enabled", True) or not layout:
+        return {"cut": False, "reason": "off or no OCR line boxes"}
+    width, height = float(layout["width"]), float(layout["height"])
+    band = float(cfg["band_frac"]) * height
+    for edge in ("bottom", "top"):
+        touching = [ln for ln in layout["lines"] if (height - ln[4] <= band if edge == "bottom" else ln[2] <= band)]
+        for text, left, _top, right, _bottom in touching:
+            words, garbled = _garbled_share(text)
+            if words < int(cfg["min_words"]) or garbled < float(cfg["min_garbled_share"]):
+                continue
+            inked = _ink_on_edge_row(image_path, edge, (left, right), width, cfg) if image_path is not None else None
+            if inked is False or (inked is None and garbled < float(cfg["no_image_garbled_share"])):
+                continue
+            return {"cut": True, "edge": edge, "words": words, "garbled": round(garbled, 2), "image_confirmed": inked,
+                    "reason": f"a {words}-word line runs into the {edge} edge, {garbled:.0%} of its words misread"
+                              + ("" if inked is None else ", letters cut at the edge in the image")}
+    return {"cut": False, "reason": "no line cut at the top or bottom edge"}
+
+
+def line_cut_top_bottom_page(*, azure_raw: Any, docling_raw: Any, image_path: Any = None) -> dict[str, Any]:
+    """Azure's lines when Azure read the page, else Final OCR 1's word rows."""
+    try:
+        return line_cut_top_bottom(azure_lines(azure_raw) or docling_lines(docling_raw), image_path)
+    except Exception as exc:  # noqa: BLE001 - the check never stops a stage
+        return {"cut": False, "reason": f"{type(exc).__name__}: {str(exc)[:120]}"}
+
+
+SHAPE_DEFAULTS: dict[str, Any] = {"enabled": True, "portrait": [1.2, 1.6], "very_odd_below": 0.5, "very_odd_above": 2.0,
+                                  "to_bottom_frac": 0.03}
+
+
+def page_shape(*, azure_raw: Any, docling_raw: Any, image_path: Any = None) -> dict[str, Any]:
+    """: the page image's height / width and whether its text runs to the
+    bottom edge. {"aspect", "shape": "normal" | "semi_odd" | "very_odd", "text_to_bottom"}; numbers only."""
+    cfg = {**SHAPE_DEFAULTS, **(settings().get("page_shape") or {})}
+    if not cfg.get("enabled", True):
+        return {"measured": False, "reason": "off in the canon"}
+    try:
+        from PIL import Image
+
+        with Image.open(image_path) as image:
+            width, height = image.size
+    except Exception:  # noqa: BLE001 - no image, no shape
+        return {"measured": False, "reason": "no page image"}
+    if not width or not height:
+        return {"measured": False, "reason": "empty page image"}
+    aspect = height / width
+    low, high = (float(x) for x in cfg["portrait"])
+    shape = ("very_odd" if aspect < float(cfg["very_odd_below"]) or aspect > float(cfg["very_odd_above"])
+             else "normal" if low <= aspect <= high else "semi_odd")
+    to_bottom = None
+    try:
+        layout = azure_lines(azure_raw) or docling_lines(docling_raw)
+    except Exception:  # noqa: BLE001
+        layout = None
+    if layout and layout.get("lines") and layout.get("height"):
+        last = max(ln[4] for ln in layout["lines"])
+        to_bottom = float(layout["height"]) - last <= float(cfg["to_bottom_frac"]) * float(layout["height"])
+    return {"measured": True, "aspect": round(aspect, 3), "shape": shape, "text_to_bottom": to_bottom}
+
+
 def zone_of(cut_rows: list[float]) -> Optional[str]:
     """Where the cut lines sit: top / middle / bottom third of the page, or spread over more than one."""
     if not cut_rows:
