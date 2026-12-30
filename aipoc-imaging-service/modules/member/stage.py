@@ -415,6 +415,12 @@ def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str
                  and " ".join(str(row.get("value") or "").split()).casefold() == others[0].casefold()), None)
 
 
+def _print_source() -> str:
+    from modules.extraction.util.mentions import PRINT_SOURCE
+
+    return PRINT_SOURCE
+
+
 def print_name_conflict(staged_page: Any = None) -> bool:
     """: the page has a name read beside a print stamp and another person's name that the
     model accepted above flags.M2.model_score_above: M2, the page goes to the LLM."""
@@ -532,6 +538,13 @@ def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows
             if field == "name" and not is_person_name(value):
                 continue
             if value and score is not None and float(score) > cut:
+                out.append(value)
+            # : a name read beside a print stamp is never scored (the key / value model was not trained on
+            # stamps) but is already sure -- the name right before 'Printed at / by' in the header or footer, backed by
+            # the person model (extract_print_lines). It counts as a contender, so Extracted shows it and M2 tells the
+            # LLM there are two people.
+            # LLM there are two people.
+            elif field == "name" and value and score is None and row.get("accepted") and row.get("source") == _print_source():
                 out.append(value)
         return out
 

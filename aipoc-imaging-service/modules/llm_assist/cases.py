@@ -132,7 +132,17 @@ def date_on_page(value: Any, text: str) -> bool:
     wanted = iso(value)
     if not wanted:
         return False
-    return any(iso(m.group(1)) == wanted for m in find_dates(text or "", ocr=True))
+    found = [iso(m.group(1)) for m in find_dates(text or "", ocr=True)]
+    if wanted in found:
+        return True
+    # : a small printed date the OCR broke up
+    # ("05/1 4/1970", "05/14/ 1970") is still the date the LLM read off the image: its month, day and year digits in
+    # order with only spaces / punctuation between. A date one digit off is not.
+    y, m, d = wanted.split("-")
+    for digits in (f"{m}{d}{y}", f"{int(m)}{int(d)}{y}", f"{m}{d}{y[2:]}"):
+        if re.search(r"(?<!\d)" + r"[\s/.\-]{0,2}".join(digits) + r"(?!\d)", text or ""):
+            return True
+    return False
 
 
 # : the label of another name of the same
