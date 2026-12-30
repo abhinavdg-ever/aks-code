@@ -206,7 +206,7 @@ def _chosen(row: dict[str, Any]) -> bool:
 
 
 def _field_raw(field_id: str, value: Any, source: Any, key_source: Any,
-               staged_page: Any) -> tuple[Optional[float], str]:
+               staged_page: Any, page_text: Optional[str] = None) -> tuple[Optional[float], str]:
     """One member identifier's raw confidence and its source:
 
     * read from a key / value row (its value, or the member found in its sentence, key
@@ -236,10 +236,15 @@ def _field_raw(field_id: str, value: Any, source: Any, key_source: Any,
         else str(key_source or "").strip()
     row = _field_row(field_id, value, staged_page, key)
     found = row_confidence(row) if row is not None else None
-    return (conf.whole_page(), "whole_page") if found is None else (found, "kv_row")
+    if found is None:
+        # : a name / DOB found only by the page search scores by where its line sits.
+        return (conf.member_search(page_text, value) if field_id in ("name", "dob") and page_text is not None
+                else conf.whole_page()), "whole_page"
+    return found, "kv_row"
 
 
-def member_field_raw(page: Any, staged_page: Any = None) -> dict[str, tuple[Optional[float], str]]:
+def member_field_raw(page: Any, staged_page: Any = None, page_text: Optional[str] = None
+                     ) -> dict[str, tuple[Optional[float], str]]:
     """``{"name", "dob", "member_id"}`` -> (raw confidence, source) (``_field_raw``). ``page`` is a
     PageResult or a member_extraction_results row (``extracted_*`` / ``detection_source_*`` keys)."""
     def get(obj: Any, *names: str) -> Any:
@@ -254,7 +259,7 @@ def member_field_raw(page: Any, staged_page: Any = None) -> dict[str, tuple[Opti
         value = get(page, detected, f"extracted_{short}")
         if isinstance(value, date):
             value = value.isoformat()
-        out[field_id] = _field_raw(field_id, value, get(page, source), get(page, key_source), staged_page)
+        out[field_id] = _field_raw(field_id, value, get(page, source), get(page, key_source), staged_page, page_text)
     # : another person beside the page's name -- KV Extract's own pick (model_name_conflict) or a
     # key / value name the model scores above flags.M2.model_score_above -- makes the name's confidence
     # the highest of theirs less 10 points; another DOB
@@ -575,8 +580,16 @@ def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows
     return distinct_people(names, member_name), dates
 
 
-def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None, member_dob: Any = None
-                  ) -> list[dict[str, Any]]:
+# : the labels of a person who is not the patient. M5 needs one on the page.
+# other crap on the page"): the labels of a person who is not the patient. M5 needs one on the page.
+OTHER_PERSON_LABEL = re.compile(
+    r"\b(guarantor|guarantee|subscriber|insured|policy\s*holder|responsible\s+party|emergency\s+contact|"
+    r"next\s+of\s+kin|spouse|parent|guardian|caregiver|relationship\s+to\s+patient|referring|ordering|"
+    r"attending|recipient|addressee|attn\b|attention\b)", re.IGNORECASE)
+
+
+def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None, member_dob: Any = None,
+                  page_text: Optional[str] = None) -> list[dict[str, Any]]:
     """M1-M5: the unsure member reads, held in the
     page's cart for llm_final. M1 a name or DOB was read but its confidence is under 0.70;
     M3 2+ names on the page that agree only through an initial ("J Smith" / "Jane Smith"); M5 the manual
@@ -593,7 +606,7 @@ def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None
     dob = get("detected_dob") or get("extracted_dob")
     member_name = member_name if member_name is not None else get("provided_name")
     member_dob = member_dob if member_dob is not None else get("provided_dob")
-    confidence = _page_confidence(page, staged_page)
+    confidence = _page_confidence(page, staged_page, page_text)
     out: list[dict[str, Any]] = []
     # : a name counts for M1 / M5 only when it is a full name.
     if (is_full_name(name) or dob) and confidence is not None and confidence < float(threshold("M1", "confidence_below", 0.50)):
@@ -624,7 +637,10 @@ def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None
     # M5 the manual scan found a name and key / value none.
     if staged_page is not None:
         kv_names = [r for r in staged_page.rows("name") if isinstance(r, dict) and r.get("accepted") and r.get("value")]
-        if is_full_name(name) and not kv_names and not any(f["code"] == "M2" for f in out):
+        # : only when the page also names a role that is not the patient's (guarantor, insured,
+        # contact...): there the text-search hit may be that person. No text given: as before.
+        cue = page_text is None or bool(OTHER_PERSON_LABEL.search(page_text or ""))
+        if is_full_name(name) and not kv_names and cue and not any(f["code"] == "M2" for f in out):
             out.append(flag("M5", confidence))
     # : a flag set
     # "enabled": false in llm_canon.json (M3, M4, M5) is not raised.
@@ -645,14 +661,15 @@ def _initial_only(a: str, b: str) -> bool:
     return False
 
 
-def member_field_confidences(page: Any, staged_page: Any = None) -> dict[str, Optional[float]]:
+def member_field_confidences(page: Any, staged_page: Any = None, page_text: Optional[str] = None
+                             ) -> dict[str, Optional[float]]:
     """``{"name", "dob", "member_id"}`` -> each identifier's confidence: its raw value
     (``member_field_raw``) through the member calibration. A field not read has the measured chance "not found" is right
     once fitted, else ``confidence.member_not_found``."""
     from modules.member import calibration
 
     out: dict[str, Optional[float]] = {}
-    for field_id, (raw, source) in member_field_raw(page, staged_page).items():
+    for field_id, (raw, source) in member_field_raw(page, staged_page, page_text).items():
         value = calibration.apply(field_id, source, raw) if field_id in calibration.FIELDS else raw
         if value is None and source == "not_found":
             # : not found and nothing measured -> 0.80.
@@ -661,13 +678,13 @@ def member_field_confidences(page: Any, staged_page: Any = None) -> dict[str, Op
     return out
 
 
-def _page_confidence(page: Any, staged_page: Any = None) -> Optional[float]:
+def _page_confidence(page: Any, staged_page: Any = None, page_text: Optional[str] = None) -> Optional[float]:
     """``member_extraction_results.confidence``: the lowest of the page's name,
     DOB and member ID confidences (``member_field_confidences``), so the column keeps one
     number; None when nothing was read. Final keeps the three apart
     (``imaging_final.confidences.member_name`` / ``member_dob`` / ``member_id``)."""
-    raw = member_field_raw(page, staged_page)
-    calibrated = member_field_confidences(page, staged_page)
+    raw = member_field_raw(page, staged_page, page_text)
+    calibrated = member_field_confidences(page, staged_page, page_text)
     # Only the values read (a calibrated "not found" is not a value on the page).
     return conf.weakest(v for k, v in calibrated.items() if raw[k][1] != "not_found")
 
@@ -784,7 +801,7 @@ def _extract_only_pages(
                     ner_key_source_dob=_clean(page.ner_key_source_dob),
                     ner_key_source_member_id=_clean(page.ner_key_source_member_id),
                     page_status="not_verified", page_verified=None,
-                    confidence=_page_confidence(page, staged.page(page.page_name)),
+                    confidence=_page_confidence(page, staged.page(page.page_name), texts.get(page_id, "")),
                     provided_name=manifest.get("member_name"), provided_dob=provided_dob,
                     provided_external_member_id=manifest.get("external_member_id"),
                     other_names=None, matched_member_list_id=None,
@@ -810,7 +827,7 @@ def _extract_only_pages(
                 "ner_key_source_dob": page.ner_key_source_dob,
                 "ner_key_source_member_id": page.ner_key_source_member_id,
                 "page_status": "not_verified (blank / junk)", "page_verified": "",
-                "confidence": _page_confidence(page, staged.page(page.page_name)),
+                "confidence": _page_confidence(page, staged.page(page.page_name), texts.get(page_id, "")),
                 "provided_name": manifest.get("member_name") or "", "provided_dob": provided_dob or "",
                 "provided_external_member_id": manifest.get("external_member_id") or "",
                 "matched": "", "ner_enabled": result.ner_enabled,
@@ -1107,7 +1124,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         ner_key_source_member_id=_clean(page.ner_key_source_member_id),
                         page_status=page.db_page_status,
                         page_verified=page.page_verified,
-                        confidence=_page_confidence(page, staged.page(page.page_name)),
+                        confidence=_page_confidence(page, staged.page(page.page_name), texts.get(page_id, "")),
                         provided_name=manifest.get("member_name"),
                         provided_dob=provided_dob,
                         provided_external_member_id=manifest.get("external_member_id"),
@@ -1121,7 +1138,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         ),
                     )
                     mark_completed(conn, ctx, page_id)
-                    found_flags = llm_flags_for(page, staged.page(page.page_name),
+                    found_flags = llm_flags_for(page, staged.page(page.page_name), page_text=texts.get(page_id, ""),
                                                 member_name=manifest.get("member_name"), member_dob=provided_dob)
                     if found_flags:
                         flagged[page_id] = found_flags
@@ -1146,7 +1163,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         "ner_key_source_member_id": page.ner_key_source_member_id,
                         "page_status": page.db_page_status,
                         "page_verified": page.page_verified,
-                        "confidence": _page_confidence(page, staged.page(page.page_name)),
+                        "confidence": _page_confidence(page, staged.page(page.page_name), texts.get(page_id, "")),
                         "provided_name": manifest.get("member_name") or "",
                         "provided_dob": provided_dob or "",
                         "provided_external_member_id": manifest.get("external_member_id") or "",
