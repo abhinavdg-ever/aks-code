@@ -1859,13 +1859,15 @@ function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
     };
     const from = side("From");
     const to = side("To");
-    out.dosFrom = from.verdict;
-    out.dosTo = to.verdict;
+    // : the DOS metric's own per-side verdicts when the page has them.
+    const sides = page.dosSides;
+    out.dosFrom = sides ? sides.from : from.verdict;
+    out.dosTo = sides ? sides.to : to.verdict;
     const gtYear = (from.gt || to.gt).slice(0, 4);
     const algoYears = [...from.algo, ...to.algo].map((d) => d.slice(0, 4));
-    out.dosYear = (gtYear ? algoYears.includes(gtYear) : !algoYears.length) ? "yes" : "no";
+    out.dosYear = sides ? sides.year : (gtYear ? algoYears.includes(gtYear) : !algoYears.length) ? "yes" : "no";
     // DOS detail: From and To both right.
-    out.dosDetail = from.verdict === "yes" && to.verdict === "yes" ? "yes" : "no";
+    out.dosDetail = out.dosFrom === "yes" && out.dosTo === "yes" ? "yes" : "no";
   }
   if (page.scores.member != null) {
     // : each field as the Member metric scores it --
