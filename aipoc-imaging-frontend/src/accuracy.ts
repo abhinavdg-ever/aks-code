@@ -1,4 +1,4 @@
-import { CONFIDENCE_FIELDS, setExtractedMatches, chartConfidence, featureConfidences, isCriticalPageType, levelLabel, pageConfidence, pageLevelLabel, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
+import { CONFIDENCE_FIELDS, setExtractedMatches, chartConfidence, featureConfidences, isCriticalPageType, isJunkPage, levelLabel, pageConfidence, pageLevelLabel, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
 import { chartSequencing, pageSequenceMarks, type SequencingTally } from "./sequencing";
 import { finalLlmView, finalView, lastBlankOrJunk } from "./finalView";
 import type { ImagingManifestDetails,
@@ -393,6 +393,8 @@ export type PageAccuracy = {
   tier?: string | null;
   /** A critical page. */
   critical?: boolean;
+  /** A Junk page: weighs 0.5 in the chart's confidence. */
+  junk?: boolean;
   /**: Service Window -- each side's call on a note / lab page: in / out of the chart's service
    * window, or no date; null when that side does not call the page one (or the chart has no window).:
    * ``family`` = the algorithm's page type, ``gtDated`` / ``algoDated`` = the page carries a date of its own. */
@@ -1431,6 +1433,7 @@ export function scoreChart(
         features: featureConfidences(raw),
         tier: raw.classificationTier ?? null,
         critical: isCriticalPageType(raw.finalPageType),
+        junk: isJunkPage(raw),
         blankJunkCall: null,
         ...calls(raw, scored.dupCall),
       });
@@ -1483,6 +1486,7 @@ export function scoreChart(
       features: featureConfidences(raw),
       tier: raw.classificationTier ?? null,
       critical: isCriticalPageType(raw.finalPageType),
+      junk: isJunkPage(raw),
       blankJunkCall: scored.blankJunk ?? null,
       ...calls(raw, scored.dupCall),
       service: serviceWindow?.get(raw.pageNumber),

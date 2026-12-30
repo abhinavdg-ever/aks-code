@@ -30,6 +30,7 @@ import {
   ClearAllFilters,
   ColumnFilterButton,
   BLANK_META,
+  passesIncludeExclude,
   CHART_META_FILTERS,
   MetaFilterBar,
   TopCheckFilter,
@@ -1372,7 +1373,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
   const data = useMemo(() => {
     if (!open) return null;
     const pageLevels: Record<Level, number> = { high: 0, medium: 0, low: 0 };
-    const scored: { level: Level; value: number; critical: boolean }[] = [];
+    const scored: { level: Level; value: number; critical: boolean; junk?: boolean }[] = [];
     // : pages by their own confidence band, against Match = every metric matching.
     const pageBands: LevelScore[] = Array.from({ length: PAGE_BANDS.length }, emptyScore);
     // : per metric, its accuracy on the pages of each PAGE confidence band.
@@ -1439,7 +1440,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
         const pc = page.confidence;
         if (pc?.level && pc.value != null) {
           pageLevels[pc.level] += 1;
-          scored.push({ level: pc.level, value: pc.value ?? 0, critical: Boolean(page.critical) });
+          scored.push({ level: pc.level, value: pc.value ?? 0, critical: Boolean(page.critical), junk: Boolean(page.junk) });
           if (page.overall) addVerdict(pageBands[bandIndex(pc.value, PAGE_BANDS)], fullOverall(page.overall));
           if (page.overall && page.matches != null) pageStreams[bandIndex(pc.value, PAGE_BANDS)][page.matches] += 1;
           const bucket = bucketIndex(pc);
@@ -1474,7 +1475,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
       }
     }
     const total = pageLevels.high + pageLevels.medium + pageLevels.low;
-    // : the average of the pages' scores (critical pages x2), banded.
+    // : the average of the pages' scores, banded: every page 1, a Junk page 0.5, capped.
     const score = chartScore(scored);
     // Every metric pooled, per level (each metric on each page it scores counts once).
     const pooled: Record<Level, LevelScore> = { high: emptyScore(), medium: emptyScore(), low: emptyScore() };
@@ -3061,7 +3062,8 @@ function passesMeta(row: ChartAccuracy, filters: MetaFilters): boolean {
     const wanted = filters[key];
     if (!wanted?.length) return true;
     const values = metaValues(row, key);
-    return (values.length ? values : [BLANK_META]).some((value) => wanted.includes(value));
+    // : a Tag can be excluded ("!tag").
+    return passesIncludeExclude(values.length ? values : [BLANK_META], wanted);
   });
 }
 

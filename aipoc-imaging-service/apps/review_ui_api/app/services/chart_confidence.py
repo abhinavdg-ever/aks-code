@@ -22,6 +22,7 @@ The same rule as the frontend's ``confidenceLevel.ts`` (keep the two in step):
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Iterable, Optional
 
 from pathlib import Path
@@ -58,7 +59,8 @@ LEVEL_CAP = {"high": 1.0, "medium": 0.79, "low": 0.49}
 # they count twice in its score.
 CRITICAL_PAGE_TYPES = ("Discharge Summary", "Operative Note", "Procedure Note")
 CHART_WEIGHTS = {"high": 1.0, "medium": 0.6, "low": 0.0}
-CRITICAL_WEIGHT = 2.0
+CRITICAL_WEIGHT = 1.0  # : critical pages no longer x2
+JUNK_WEIGHT = 0.5  # : a Junk page counts 0.5
 
 # : a member field with no confidence (not found) reads this; 0.90 since
 # , as every Not Found (a DOS with none too).
@@ -120,6 +122,25 @@ def _confidences(value: Any) -> dict[str, Any]:
 def is_critical(page_type: Any) -> bool:
     family = str(page_type or "").split(" (")[0].strip().casefold()
     return family in {t.casefold() for t in CRITICAL_PAGE_TYPES}
+
+
+def is_junk_page(page: dict[str, Any]) -> bool:
+    """A page whose Blank / Junk is Yes (Junk), not a Junk / Invoice page."""
+    if str(page.get("finalPageType") or page.get("pageType") or "").strip().lower().startswith("invoice"):
+        return False
+    return bool(re.match(r"\s*yes\s*\(\s*junk", str(page.get("blankOrJunk") or ""), re.IGNORECASE))
+
+
+def capped_chart_level(level: str, counts: dict[str, int]) -> str:
+    """: more than half the pages Low -> Low; fewer than a quarter High -> not High."""
+    n = sum(counts.values())
+    if not n:
+        return level
+    if counts["low"] > n / 2:
+        return "low"
+    if level == "high" and counts["high"] < n / 4:
+        return "medium"
+    return level
 
 
 def is_discharge_summary(page_type: Any) -> bool:
@@ -222,7 +243,9 @@ def view_page_level(page: dict[str, Any]) -> Optional[tuple[str, float, bool]]:
                 continue
             value = round(value, 4)
         values[key] = value
-    return _scored(values, final_type)
+    out = _scored(values, final_type)
+    # : (level, score, critical, junk) -- a Junk page weighs 0.5 in the chart.
+    return None if out is None else (*out, is_junk_page(page))
 
 
 def nps_level(counts: dict[str, int]) -> dict[str, Any]:
@@ -243,8 +266,9 @@ def chart_level(pages: Iterable[Optional[tuple]]) -> dict[str, Any]:
         if page is None:
             continue
         level, critical = page[0], bool(page[2]) if len(page) > 2 else False
+        junk = bool(page[3]) if len(page) > 3 else False
         counts[level] += 1
-        w = CRITICAL_WEIGHT if critical else 1.0
+        w = JUNK_WEIGHT if junk else CRITICAL_WEIGHT if critical else 1.0
         # : the page's score (was its level's weight, CHART_WEIGHTS).
         total += float(page[1]) * w
         weight += w
@@ -254,6 +278,7 @@ def chart_level(pages: Iterable[Optional[tuple]]) -> dict[str, Any]:
     value = round(max(FLOOR, total / weight), 4)  # rounded first: 80% exactly is High
     # : the level is the score's band, no guardrails.
     level, reason = ("high" if value >= HIGH_AT else "medium" if value >= LOW_BELOW else "low"), ""
+    level = capped_chart_level(level, counts)
     return {"level": level, "value": round(value, 4), "reason": reason, "counts": counts}
 
 

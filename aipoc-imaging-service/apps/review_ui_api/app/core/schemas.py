@@ -134,6 +134,8 @@ class FolderDetail(BaseModel):
     # : the chart's facts for its Analysis card -- chart_list.chart_cluster and
     # the manifest's Scope / Source / Measure / Retrieval (chart_metadata.chart_facts).
     chart_cluster: str | None = None
+    # The chart's tags (chart_list.tags), shown on the Analysis card.
+    tags: list[str] = Field(default_factory=list)
     project_scope: str | None = None
     source_name: str | None = None
     measure: str | None = None

@@ -141,6 +141,8 @@ class FolderListParams:
     truth: list[str] = field(default_factory=list)
     # Only charts last run at or after this moment (None = any time).
     run_after: Optional[datetime] = None
+    # : and at or before this (None = till now).
+    run_before: Optional[datetime] = None
     # : the Pages column (page_count, inclusive) and the Confidence column:
     # levels (High / Medium / Low, "(Blank)" = not scored) and a % range on the shown value.
     pages_min: Optional[int] = None
@@ -321,8 +323,10 @@ def filter_sort_page(
         for attr, _ in metadata_filters
     }
     run_after = _aware(params.run_after) if params.run_after else None
+    run_before = _aware(params.run_before) if params.run_before else None
     # Tags: a chart has any number; it passes with any one wanted.
-    tag_set = {s for s in params.tag if s}
+    tag_set = {s for s in params.tag if s and not s.startswith("!")}
+    tag_out = {s[1:] for s in params.tag if s.startswith("!") and len(s) > 1}
     tag_options = sorted({t for f in active for t in f.tags}, key=lambda s: s.casefold()) + (
         [BLANK_OPTION] if any(not f.tags for f in active) else []
     )
@@ -363,7 +367,12 @@ def filter_sort_page(
             continue
         if run_after and (f.last_updated_at is None or _aware(f.last_updated_at) < run_after):
             continue
+        if run_before and (f.last_updated_at is None or _aware(f.last_updated_at) > run_before):
+            continue
         if any(wanted and (getattr(f, attr) or BLANK_OPTION) not in wanted for attr, wanted in metadata_filters):
+            continue
+        # : "!tag" leaves out charts carrying it.
+        if tag_out and set(f.tags or [BLANK_OPTION]) & tag_out:
             continue
         if tag_set and not (set(f.tags or [BLANK_OPTION]) & tag_set):
             continue

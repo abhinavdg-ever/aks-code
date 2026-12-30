@@ -97,13 +97,19 @@ def _text(value: object) -> Optional[str]:
 
 
 def chart_facts(chart: str, *, 
-                metadata_dir: Path | None = None) -> dict[str, Optional[str]]:
+                metadata_dir: Path | None = None) -> dict[str, object]:
     """One chart's cluster (chart_list.chart_cluster) and Scope / Source / Measure / Retrieval
     (its first manifest_member_list row with any, the metadata CSVs filling gaps), for the
     chart's Analysis card. Missing values are left out."""
-    out: dict[str, Optional[str]] = {}
+    out: dict[str, object] = {}
     # The cluster comes with the chart's own document (CosmosFolderRepository.get_folder).
     out.update(cosmos_chart_metadata().get(chart) or {})
+    try:
+        from app.services.chart_tags import chart_tags_map
+
+        out["tags"] = chart_tags_map().get(chart) or []
+    except Exception as exc:  # noqa: BLE001 -- tags are a fact on the card, never a failure
+        logger.warning("chart tags lookup failed: %s", type(exc).__name__)
     for name, value in (csv_chart_metadata(metadata_dir).get(chart) or {}).items():
         if value and not out.get(name):
             out[name] = value
