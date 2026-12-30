@@ -20,6 +20,11 @@ RUN npm run build
 # use runAsNonRoot. It keeps its pid and temp files in /tmp.
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 
+# 2026-12-30 (Trivy, DevOps review): the base's Alpine packages to their fixed versions -- busybox,
+# busybox-binsh and ssl_client 1.38.0-r9 -> r12 (CVE-2026-124747). apk needs root; the image drops back to 101 below.
+USER root
+RUN apk upgrade --no-cache
+
 # BACKEND_URL (required, from the environment: .env.development) is the Review UI API's URL;
 # nginx fills it into this template when the container starts.
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
