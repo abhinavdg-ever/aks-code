@@ -902,10 +902,13 @@ def upsert_member_extraction(
     provided_external_member_id: Optional[str],
     matched_member_list_id: Optional[int],
     other_names: Optional[list[str]] = None,
+    other_dobs: Optional[list[str]] = None,
 ) -> None:
     """One page's member row. ``other_names``: the people the page names who are not the
-    manifest member, written when the table has the column."""
-    return conn.upsert_member_extraction(chart_id=chart_id, page_id=page_id, extracted_name=extracted_name, extracted_dob=extracted_dob, extracted_member_id=extracted_member_id, detection_source_name=detection_source_name, detection_source_dob=detection_source_dob, detection_source_member_id=detection_source_member_id, ner_key_source_name=ner_key_source_name, ner_key_source_dob=ner_key_source_dob, ner_key_source_member_id=ner_key_source_member_id, page_status=page_status, page_verified=page_verified, confidence=confidence, provided_name=provided_name, provided_dob=provided_dob, provided_external_member_id=provided_external_member_id, matched_member_list_id=matched_member_list_id, other_names=other_names)
+    manifest member, written when the table has the column. ``other_dobs``: the page's other
+    DOBs read as strongly as a second name, written when the table has the column
+    (schema/pending/2026-12-30_member_other_dobs.sql)."""
+    return conn.upsert_member_extraction(chart_id=chart_id, page_id=page_id, extracted_name=extracted_name, extracted_dob=extracted_dob, extracted_member_id=extracted_member_id, detection_source_name=detection_source_name, detection_source_dob=detection_source_dob, detection_source_member_id=detection_source_member_id, ner_key_source_name=ner_key_source_name, ner_key_source_dob=ner_key_source_dob, ner_key_source_member_id=ner_key_source_member_id, page_status=page_status, page_verified=page_verified, confidence=confidence, provided_name=provided_name, provided_dob=provided_dob, provided_external_member_id=provided_external_member_id, matched_member_list_id=matched_member_list_id, other_names=other_names, other_dobs=other_dobs)
 
 
 def upsert_member_summary(
