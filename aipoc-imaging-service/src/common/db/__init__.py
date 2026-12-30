@@ -400,7 +400,7 @@ def upsert_quality(
     review_required: Optional[bool] = None,
 ) -> None:
     """Upsert one page's quality / HW / page-type / rotation row. ``review_required`` is accepted and not
-    stored (column dropped by schema/pending/2026-12-27_drop_unused_columns.sql)."""
+    stored."""
     return conn.upsert_quality(chart_id=chart_id, page_id=page_id, printed_or_handwritten=printed_or_handwritten, orientation_angle=orientation_angle, tilt_angle=tilt_angle, mirrored=mirrored, rotation_applied=rotation_applied, hw_method=hw_method, hw_confidence=hw_confidence, quality_tag=quality_tag, quality_score=quality_score, quality_detail=quality_detail, input_dpi=input_dpi, document_type=document_type, handwritten_probability=handwritten_probability, is_visible=is_visible, handwritten_area_pct=handwritten_area_pct, review_required=review_required)
 
 
@@ -907,7 +907,7 @@ def upsert_member_extraction(
     """One page's member row. ``other_names``: the people the page names who are not the
     manifest member, written when the table has the column. ``other_dobs``: the page's other
     DOBs read as strongly as a second name, written when the table has the column
-    (schema/pending/2026-12-30_member_other_dobs.sql)."""
+."""
     return conn.upsert_member_extraction(chart_id=chart_id, page_id=page_id, extracted_name=extracted_name, extracted_dob=extracted_dob, extracted_member_id=extracted_member_id, detection_source_name=detection_source_name, detection_source_dob=detection_source_dob, detection_source_member_id=detection_source_member_id, ner_key_source_name=ner_key_source_name, ner_key_source_dob=ner_key_source_dob, ner_key_source_member_id=ner_key_source_member_id, page_status=page_status, page_verified=page_verified, confidence=confidence, provided_name=provided_name, provided_dob=provided_dob, provided_external_member_id=provided_external_member_id, matched_member_list_id=matched_member_list_id, other_names=other_names, other_dobs=other_dobs)
 
 
