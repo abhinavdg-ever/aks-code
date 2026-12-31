@@ -1,6 +1,6 @@
 """The Review UI's repository on AKS: Azure Cosmos DB only (DB_BACKEND=cosmos).
 
-AKS's own version: it replaces the monorepo's file when the code is copied.
+AKS's own version.
 Page images come from Azure Blob, never from disk.
 """
 from functools import lru_cache

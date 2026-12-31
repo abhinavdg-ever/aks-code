@@ -1,6 +1,6 @@
 """The Review UI's store on AKS: Azure Cosmos DB only (DB_BACKEND=cosmos).
 
-AKS's own version: it replaces the monorepo's file when the code is copied.
+AKS's own version.
 Each service reads and writes Cosmos through ``cosmos()``, the review store of the chart
 views' repository (app/store/cosmos/review.py).
 """
