@@ -143,71 +143,95 @@ npm install
 
 ## 4. Start the services (one terminal each)
 
-The services read OS environment variables only, not `.env` files. `run_local.py` gives each service **its own file only**.
+The services read OS environment variables only, not `.env` files: each window loads **its own file only**, in a
+fresh window (a second file loaded in the same window overwrites the first, for example `SERVICEBUS_QUEUE`).
 
 ### What it looks like
 
 ```
-C:\Projects\Imaging Pipeline - AKS\              (the aks-code checkout; run_local.py here)
+C:\Projects\Imaging Pipeline - AKS\              (the aks-code checkout)
   local\                                          git-ignored, your keys
     orc-api.env  worker.normal.env  worker.large.env  ui-api.env
   aipoc-imaging-service\
     .venv\                                        one virtualenv for the three Python services
-    src\                                          the Python services run here (run_local.py cd's in)
+    src\                                          orc-api and the workers start here
       models\                                     filled from Blob at worker start (or copied by hand)
       scratch\charts\  scratch\charts-large\        each worker's chart folders (deleted when a chart ends)
   aipoc-imaging-frontend\
     src\                                          npm install / npx vite here
 ```
 
-| Window | Command (repo root, venv active) | Loads | Expect in its log |
-|---|---|---|---|
-| 1 orc-api | `python run_local.py orc-api` | `local/orc-api.env` | `run mode : queue`, `queue : chart-runs ... reachable` |
-| 2 worker.normal | `python run_local.py worker.normal` | `local/worker.normal.env` | `queue : chart-runs on sb://...`, models ready, waiting |
-| 2b worker.large (optional) | `python run_local.py worker.large` | `local/worker.large.env` | `queue : chart-runs-large`, spare `chart-runs` |
-| 3 ui-api | `python run_local.py ui-api` | `local/ui-api.env` | `Uvicorn running on http://0.0.0.0:8002` |
-| 4 frontend | `npx vite --host 0.0.0.0` in `aipoc-imaging-frontend/src` | none | the sign-in page at `http://localhost:5174` |
+| Window | Starts in | Loads | Runs | Expect in its log |
+|---|---|---|---|---|
+| 1 orc-api | `aipoc-imaging-service/src` | `local/orc-api.env` | `uvicorn apps.orchestrator_api.main:app --host 0.0.0.0 --port 8001` | `run mode : queue`, `queue : <SERVICEBUS_QUEUE> ... reachable` |
+| 2 worker.normal | `aipoc-imaging-service/src` | `local/worker.normal.env` | `python -m apps.worker.queue_worker` | `queue : <SERVICEBUS_QUEUE>`, `resources` progress lines, then waiting |
+| 2b worker.large (optional) | `aipoc-imaging-service/src` | `local/worker.large.env` | `python -m apps.worker.queue_worker` | `queue : chart-runs-large` |
+| 3 ui-api | `aipoc-imaging-service/src/apps/review_ui_api` | `local/ui-api.env` | `uvicorn app.main:app --host 0.0.0.0 --port 8002` | `Uvicorn running on http://0.0.0.0:8002` |
+| 4 frontend | `aipoc-imaging-frontend/src` | none | `npx vite --host 0.0.0.0` | the sign-in page at `http://localhost:5174` |
 
-Start worker.normal first and let it finish fetching the models before starting worker.large (both use
-`src\models`), or set `RESOURCES_FROM_BLOB=false` in `worker.large.env` once the models are there. Each worker needs
-about 14 GB of RAM; on a laptop run worker.normal only (it takes every chart when `SERVICEBUS_QUEUE_LARGE` is unset
-in `orc-api.env`).
+**The worker's `SERVICEBUS_QUEUE` must be the queue orc-api sends to** (orc-api.env `SERVICEBUS_QUEUE`), or the
+message waits and nothing picks it up. On a laptop leave `SERVICEBUS_QUEUE_LARGE` out of `orc-api.env`, so every
+chart goes to that one queue.
 
-Start each one with `run_local.py` from the repo root, in its own window, with the virtualenv active. It reads
-`local/<service>.env` itself (no `for /f` loop, no `set -a`), gives that service only its own file, starts it in the
-right folder, and names any value still holding an AKS `#{…}#` token.
+The worker reads the queue only after the models are in `src\models` (from Blob `imaging-models`). A first start
+moves several GB: the log shows `resources : downloading N file(s), X GB`, a progress line about every 15 s, then
+`resources : N downloaded ...`. Once the folder is filled, `RESOURCES_FROM_BLOB=false` and `RESOURCES_REQUIRED=false`
+in the worker file skip the fetch. Each worker needs about 14 GB of RAM; on a laptop run worker.normal only.
 
-Windows Command Prompt (one window each):
+### The env files
 
-```bat
-cd /d "C:\Projects\Imaging Pipeline - AKS"
-aipoc-imaging-service\.venv\Scripts\activate.bat
+One `KEY=value` per line, `#` comments allowed, **no quotes** around values, **no `export`**, saved as **UTF-8
+without BOM** (VS Code: bottom-right; a BOM puts a hidden character in the first key, so start the file with a `#`
+line). Leave out every line whose value is still an AKS `#{...}#` token.
 
-python run_local.py orc-api          & REM window 1: Orchestrator API on 8001
-python run_local.py worker.normal    & REM window 2: worker on chart-runs
-python run_local.py worker.large     & REM window 2b (optional): worker on chart-runs-large
-python run_local.py ui-api           & REM window 3: Review UI API on 8002
-```
+### Windows Command Prompt (a new window each)
 
-Ubuntu (bash), one terminal each:
-
-```bash
-. aipoc-imaging-service/.venv/bin/activate
-python run_local.py orc-api
-python run_local.py worker.normal
-python run_local.py ui-api
-```
-
-Frontend (window 4, no env file):
+At the prompt it is `%a` / `%b`; inside a `.bat` file write `%%a` / `%%b`. `eol=#` skips comments, `tokens=1,*
+delims==` keeps the `=` inside connection strings, and the quotes in `set "..."` keep their `;`.
 
 ```bat
-cd aipoc-imaging-frontend\src
+REM window 1: Orchestrator API on 8001
+cd /d "C:\Projects\Imaging Pipeline - AKS\aipoc-imaging-service\src"
+..\.venv\Scripts\activate.bat
+for /f "usebackq eol=# tokens=1,* delims==" %a in ("..\..\local\orc-api.env") do @set "%a=%b"
+uvicorn apps.orchestrator_api.main:app --host 0.0.0.0 --port 8001
+
+REM window 2: worker
+cd /d "C:\Projects\Imaging Pipeline - AKS\aipoc-imaging-service\src"
+..\.venv\Scripts\activate.bat
+for /f "usebackq eol=# tokens=1,* delims==" %a in ("..\..\local\worker.normal.env") do @set "%a=%b"
+set PYTHONPATH=.
+echo %SERVICEBUS_QUEUE%
+python -m apps.worker.queue_worker
+
+REM window 3: Review UI API on 8002
+cd /d "C:\Projects\Imaging Pipeline - AKS\aipoc-imaging-service\src\apps\review_ui_api"
+..\..\..\.venv\Scripts\activate.bat
+for /f "usebackq eol=# tokens=1,* delims==" %a in ("..\..\..\..\local\ui-api.env") do @set "%a=%b"
+uvicorn app.main:app --host 0.0.0.0 --port 8002
+
+REM window 4: frontend
+cd /d "C:\Projects\Imaging Pipeline - AKS\aipoc-imaging-frontend\src"
 npx vite --host 0.0.0.0
 ```
 
-`python run_local.py ui-api --check` prints what the file sets (keys and passwords masked) and starts nothing: use it
-when a service says a setting is missing. The worker windows also get `PYTHONPATH=.`, `HF_HOME` and their own
-`DATA_ROOT` (`scratch/charts`, `scratch/charts-large`) unless the file sets them.
+`set SERVICEBUS` / `set COSMOS` shows what a window holds (it prints keys in full: do not share it).
+
+### Ubuntu (bash), a new terminal each
+
+```bash
+cd aipoc-imaging-service/src && . ../.venv/bin/activate
+set -a; . ../../local/orc-api.env; set +a
+uvicorn apps.orchestrator_api.main:app --host 0.0.0.0 --port 8001
+
+cd aipoc-imaging-service/src && . ../.venv/bin/activate
+set -a; . ../../local/worker.normal.env; set +a
+PYTHONPATH=. python -m apps.worker.queue_worker
+
+cd aipoc-imaging-service/src/apps/review_ui_api && . ../../../.venv/bin/activate
+set -a; . ../../../../local/ui-api.env; set +a
+uvicorn app.main:app --host 0.0.0.0 --port 8002
+```
 
 ## 5. Check it
 
