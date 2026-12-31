@@ -13,20 +13,21 @@ this guide.
 | Service | Repo | Type | DNS | Source | Azure services |
 |---|---|---|---|---|---|
 | ai-poc-img-frontend | `aipoc-imaging-frontend` | Frontend (UI) | ai-img-dev-e2.advantmed.com | `/` | none (calls the UI API) |
-| ai-poc-img-orc-api | `aipoc-imaging-service` | API (orchestrator) | ai-img-orc-api-dev-e2.advantmed.com | `/apps/orchestrator_api` | Blob, Cosmos DB, Service Bus (send) |
-| ai-poc-img-ui-api | `aipoc-imaging-service` | API (Review UI backend) | internal only | `/apps/review_ui_api` | Blob (page images), Cosmos DB |
-| ai-poc-img-worker | `aipoc-imaging-service` | Worker | NA | `/apps/worker` | Blob, Cosmos DB, Service Bus (receive), Azure OpenAI, Document Intelligence |
-| ai-poc-img-worker-large | `aipoc-imaging-service` | Worker (large charts) | NA | `/apps/worker` | as worker |
+| ai-poc-img-orc-api | `aipoc-imaging-service` | API (orchestrator) | ai-img-orc-api-dev-e2.advantmed.com | `/src/apps/orchestrator_api` | Blob, Cosmos DB, Service Bus (send) |
+| ai-poc-img-ui-api | `aipoc-imaging-service` | API (Review UI backend) | internal only | `/src/apps/review_ui_api` | Blob (page images), Cosmos DB |
+| ai-poc-img-worker | `aipoc-imaging-service` | Worker | NA | `/src/apps/worker` | Blob, Cosmos DB, Service Bus (receive), Azure OpenAI, Document Intelligence |
+| ai-poc-img-worker-large | `aipoc-imaging-service` | Worker (large charts) | NA | `/src/apps/worker` | as worker |
 
 ```
 aipoc-imaging-frontend/    React / Vite + nginx: Dockerfile, nginx.conf.template, .env.development
-aipoc-imaging-service/
-  apps/orchestrator_api/   FastAPI orchestrator            (+ .env.development)
-  apps/worker/             queue worker + the stage chain  (+ .env.development)
-  apps/review_ui_api/      Review UI API                   (+ requirements.txt, .env.development)
-  common/ modules/ resources/
-  Dockerfile.api  Dockerfile.ui-api  Dockerfile.worker
-  requirements-api.txt (orc-api)   requirements-torch-cpu.txt, -basic.txt, -models.txt (worker)
+aipoc-imaging-service/      README.md, .gitignore, .dockerignore (AzureDevOps/: the client's Helm + pipelines)
+  src/                       the build context
+    apps/orchestrator_api/   FastAPI orchestrator            (+ .env.development)
+    apps/worker/             queue worker + the stage chain  (+ .env.development)
+    apps/review_ui_api/      Review UI API                   (+ requirements.txt, .env.development)
+    common/ modules/ resources/ cli.py
+    Dockerfile.api  Dockerfile.ui-api  Dockerfile.worker
+    requirements-api.txt (orc-api)   requirements-torch-cpu.txt, -basic.txt, -models.txt (worker)
 ```
 
 ## Runtime

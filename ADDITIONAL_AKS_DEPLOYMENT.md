@@ -1,6 +1,6 @@
 # Additional AKS deployment changes (2026-12-26 / 27)
 
-Code added since the first AKS drop, what each change does, and what to set or run. Everything is already in
+Code added since the first AKS drop, what each change does, and what to set or run. Since 2026-12-31 the service code is under `aipoc-imaging-service/src/`: every service path below is relative to it. Everything is already in
 `aipoc-imaging-service` / `aipoc-imaging-frontend`; the tools marked "monorepo" are run from
 `advantmed-imaging-pipeline`.
 

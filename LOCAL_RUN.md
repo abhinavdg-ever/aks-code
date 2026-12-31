@@ -4,8 +4,8 @@ This runs the same four services AKS runs, as plain processes:
 
 | # | Service | Port | Started from |
 |---|---|---|---|
-| 1 | Orchestrator API (queues charts) | 8001 | `aipoc-imaging-service` |
-| 2 | Worker (reads the queue, runs the pipeline) | none | `aipoc-imaging-service` |
+| 1 | Orchestrator API (queues charts) | 8001 | `aipoc-imaging-service/src` |
+| 2 | Worker (reads the queue, runs the pipeline) | none | `aipoc-imaging-service/src` |
 | 3 | Review UI API | 8002 | `aipoc-imaging-service/src/apps/review_ui_api` |
 | 4 | Frontend (Vite dev server; proxies `/api` to 8002) | 5174 | `aipoc-imaging-frontend` |
 
@@ -38,7 +38,7 @@ Space for the worker:
 
 ## 2. Make your local settings (once)
 
-Put them in `local/` at the repo root. It is git-ignored, and `tools/sync_from_monorepo.sh` never touches it. Never commit keys.
+Put them in `local/` at the repo root (beside `aipoc-imaging-service/`). It is git-ignored, and `tools/sync_from_monorepo.sh` never touches it. Never commit keys.
 
 ```bash
 mkdir -p local
@@ -51,9 +51,9 @@ Windows Command Prompt:
 
 ```bat
 mkdir local
-copy aipoc-imaging-service\apps\orchestrator_api\.env.development local\orc-api.env
-copy aipoc-imaging-service\apps\worker\.env.development local\worker.env
-copy aipoc-imaging-service\apps\review_ui_api\.env.development local\ui-api.env
+copy aipoc-imaging-service\src\apps\orchestrator_api\.env.development local\orc-api.env
+copy aipoc-imaging-service\src\apps\worker\.env.development local\worker.env
+copy aipoc-imaging-service\src\apps\review_ui_api\.env.development local\ui-api.env
 ```
 
 Then edit the three files.
@@ -96,12 +96,14 @@ MALLOC_ARENA_MAX=2
 
 - On Windows: `TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe`, and leave out `MALLOC_ARENA_MAX`.
 - **Models.** Pick one:
-  - Keep `RESOURCES_FROM_BLOB=true` and `RESOURCES_REQUIRED=true` if the models are published to the `imaging-models` container. The worker fetches them into `aipoc-imaging-service/models/` at start.
-  - Otherwise set both to `false` and copy the model folders into `aipoc-imaging-service/models/` by hand.
+  - Keep `RESOURCES_FROM_BLOB=true` and `RESOURCES_REQUIRED=true` if the models are published to the `imaging-models` container. The worker fetches them into `aipoc-imaging-service/src/models/` at start.
+  - Otherwise set both to `false` and copy the model folders into `aipoc-imaging-service/src/models/` by hand.
+- `MODELS_REQUIRED=true` (AKS) stops the worker at start, naming any missing model. Keep it to catch a missing model early; set `false` to let the worker run with what it has (that stage then runs degraded).
 - `BATCH_WORKERS=1` to start with: one chart at a time.
 
 **Orchestrator API only:**
 - `API_KEY_REQUIRED=false` while testing. Otherwise every POST needs `X-API-Key`.
+- `API_KEY_ON_READS=true` (AKS) makes every GET need `X-API-Key` too, except `/health`, `/ready` and the docs. Set `false` locally, or send the key on reads.
 
 **Review UI API only:**
 - `ALLOWED_ORIGINS=http://localhost:5174`. On a VM opened from your laptop, use `http://<vm-ip>:5174`.
@@ -110,13 +112,16 @@ MALLOC_ARENA_MAX=2
 
 ## 3. Install (once)
 
+The code is in `aipoc-imaging-service/src/`; the virtualenv sits beside it in `aipoc-imaging-service/.venv`.
+
 ```bash
 cd aipoc-imaging-service
 python3.12 -m venv .venv && . .venv/bin/activate
+cd src
 pip install -r requirements-torch-cpu.txt
 pip install -r requirements-basic.txt -r requirements-models.txt
 pip install -r apps/review_ui_api/requirements.txt
-cd ../aipoc-imaging-frontend && npm install
+cd ../../aipoc-imaging-frontend && npm install
 ```
 
 Windows Command Prompt:
@@ -125,10 +130,11 @@ Windows Command Prompt:
 cd aipoc-imaging-service
 py -3.12 -m venv .venv
 .venv\Scripts\activate.bat
+cd src
 pip install -r requirements-torch-cpu.txt
 pip install -r requirements-basic.txt -r requirements-models.txt
 pip install -r apps\review_ui_api\requirements.txt
-cd ..\aipoc-imaging-frontend
+cd ..\..\aipoc-imaging-frontend
 npm install
 ```
 
@@ -140,19 +146,19 @@ Ubuntu (bash), from the repo root:
 
 ```bash
 # 1. Orchestrator API
-cd aipoc-imaging-service && . .venv/bin/activate
-set -a; . ../local/orc-api.env; set +a
+cd aipoc-imaging-service && . .venv/bin/activate && cd src
+set -a; . ../../local/orc-api.env; set +a
 python -m uvicorn apps.orchestrator_api.main:app --host 0.0.0.0 --port 8001
 
 # 2. Worker
-cd aipoc-imaging-service && . .venv/bin/activate
-set -a; . ../local/worker.env; set +a
+cd aipoc-imaging-service && . .venv/bin/activate && cd src
+set -a; . ../../local/worker.env; set +a
 mkdir -p scratch/charts models
 python -m apps.worker.queue_worker
 
 # 3. Review UI API
-cd aipoc-imaging-service && . .venv/bin/activate
-set -a; . ../local/ui-api.env; set +a
+cd aipoc-imaging-service && . .venv/bin/activate && cd src
+set -a; . ../../local/ui-api.env; set +a
 cd apps/review_ui_api
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8002
 
@@ -167,13 +173,14 @@ Windows Command Prompt has no `set -a`. This loop sets every `KEY=value` line of
 REM 1. Orchestrator API
 cd aipoc-imaging-service
 .venv\Scripts\activate.bat
-for /f "usebackq eol=# tokens=1* delims==" %a in ("..\local\orc-api.env") do @set "%a=%b"
+cd src
+for /f "usebackq eol=# tokens=1* delims==" %a in ("..\..\local\orc-api.env") do @set "%a=%b"
 python -m uvicorn apps.orchestrator_api.main:app --host 0.0.0.0 --port 8001
 
-REM 2. Worker (worker.env instead), then:
+REM 2. Worker (from aipoc-imaging-service\src, worker.env instead), then:
 python -m apps.worker.queue_worker
 
-REM 3. Review UI API (ui-api.env instead), then:
+REM 3. Review UI API (from aipoc-imaging-service\src, ui-api.env instead), then:
 cd apps\review_ui_api
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8002
 
@@ -210,6 +217,9 @@ curl -X POST localhost:8001/api/charts/run -H 'Content-Type: application/json' \
 
 | Symptom | Cause |
 |---|---|
+| Worker exits at start: `MODELS_REQUIRED: missing model(s)` | A model folder is missing under `src/models/`. Copy or publish it, or set `MODELS_REQUIRED=false`. |
+| GETs answer 401 | `API_KEY_ON_READS=true`: send `X-API-Key`, or set it `false` locally. |
+| `ModuleNotFoundError: apps` / `common` | Started outside `aipoc-imaging-service/src`. `cd` there first (the worker also needs `PYTHONPATH=.`). |
 | Worker exits at start: `RESOURCES_REQUIRED` | The models did not come from Blob. Publish them, or set `RESOURCES_FROM_BLOB=false` and `RESOURCES_REQUIRED=false` with the models copied in. |
 | `Cosmos needs COSMOS_KEY` | `COSMOS_AUTH` is still `entra`, or `COSMOS_KEY` is empty. |
 | `DefaultAzureCredential failed` | `AZURE_CLIENT_ID` is still set, or the storage connection string is missing. |
