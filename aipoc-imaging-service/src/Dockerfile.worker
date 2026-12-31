@@ -43,8 +43,7 @@ COPY common ./common
 COPY modules ./modules
 COPY resources ./resources
 
-# Fail the build if a code package or canon did not land, or stage 1 cannot judge orientation
-# (as the monorepo's core-pipeline/Dockerfile does).
+# Fail the build if a code package or canon did not land, or stage 1 cannot judge orientation.
 RUN tesseract --list-langs 2>&1 | grep -qx osd \
  && test -s modules/image_preprocess/english_words.txt.gz \
  && python -c "\

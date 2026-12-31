@@ -24,7 +24,3 @@ docker build -f Dockerfile.worker -t ai-poc-img-worker .
 ## Settings
 
 Each service has a `.env.development` under `src/apps/<service>/`; the worker has two, `.env.normal.development` (worker.normal) and `.env.large.development` (worker.large). In it, `#{Name}#` marks a secret and `<name>` marks a Dev resource name you still need to fill in.
-
-## Source
-
-The code is copied from the monorepo `advantmed-imaging-pipeline` (Cosmos DB only). Deployment details are in the parent `README.md`; running it without Docker is in `LOCAL_RUN.md`.

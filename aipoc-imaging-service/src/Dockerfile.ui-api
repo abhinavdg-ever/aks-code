@@ -12,8 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     LOCAL_FILES=false \
     PIP_NO_CACHE_DIR=1
 
-# Same folder depth as in the monorepo (review-ui/backend/app): the app finds its root as
-# parents[3] of app/core/config.py, so it stays /srv/review-ui.
+# The app finds its root as parents[3] of app/core/config.py, so it stays /srv/review-ui.
 WORKDIR /srv/review-ui/backend
 
 COPY apps/review_ui_api/requirements.txt ./requirements.txt
