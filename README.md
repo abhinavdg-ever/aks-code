@@ -14,7 +14,7 @@ this guide.
 |---|---|---|---|---|---|
 | ai-poc-img-frontend | `aipoc-imaging-frontend` | Frontend (UI) | ai-img-dev-e2.advantmed.com | `/` | none (calls the UI API) |
 | ai-poc-img-orc-api | `aipoc-imaging-service` | API (orchestrator) | ai-img-orc-api-dev-e2.advantmed.com | `/src/apps/orchestrator_api` | Blob, Cosmos DB, Service Bus (send) |
-| ai-poc-img-ui-api | `aipoc-imaging-service` | API (Review UI backend) | internal only | `/src/apps/review_ui_api` | Blob (page images), Cosmos DB |
+| ai-poc-img-ui-api | `aipoc-imaging-service` | API (Review UI backend) | ai-img-ui-api-dev-e2.advantmed.com (the frontend reaches it by its internal service name) | `/src/apps/review_ui_api` | Blob (page images), Cosmos DB |
 | ai-poc-img-worker | `aipoc-imaging-service` | Worker | NA | `/src/apps/worker` | Blob, Cosmos DB, Service Bus (receive), Azure OpenAI, Document Intelligence |
 | ai-poc-img-worker-large | `aipoc-imaging-service` | Worker (large charts) | NA | `/src/apps/worker` | as worker |
 
