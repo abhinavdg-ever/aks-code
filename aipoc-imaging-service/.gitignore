@@ -7,3 +7,4 @@ outputs/
 logs/
 .DS_Store
 ._*
+scratch/
