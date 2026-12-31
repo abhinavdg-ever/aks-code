@@ -338,7 +338,7 @@ class _Progress:
     One line when the fetch starts (files, size), then one about every PROGRESS_SECONDS while bytes move, then the
     summary line in ensure_resources."""
 
-    PROGRESS_SECONDS = 15.0
+    PROGRESS_SECONDS = 10.0
 
     def __init__(self, files: int, total_bytes: int) -> None:
         self.files, self.total = files, max(int(total_bytes), 0)
@@ -381,28 +381,88 @@ def _clock(seconds: float) -> str:
     return f"{seconds // 60}m{seconds % 60:02d}s" if seconds >= 60 else f"{seconds}s"
 
 
+# : a big file comes down in PARALLEL_PARTS ranges at once
+# of RANGE_BYTES, PARALLEL_PARTS at once (several times faster on a slow or far link), its start is logged, and each
+# piece counts towards the progress line as it lands. Own ranged reads, not the SDK's: its first request is one
+# 64 MB block (max_single_get_size), minutes of a 0 KB.part with no status on a slow link.
+BIG_FILE_BYTES = 16 * 1024 * 1024
+RANGE_BYTES = 4 * 1024 * 1024
+PARALLEL_PARTS = 8
+RANGE_TRIES = 4
+
+
+def _ranged_download(client, tmp: Path, size: int, hook: Callable[[int, Optional[int]], None]) -> None:
+    """Fill ``tmp`` with the blob in RANGE_BYTES pieces, PARALLEL_PARTS at a time; a failed piece is tried again."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with open(tmp, "r+b") as fh:
+        fh.truncate(size)
+    lock = threading.Lock()
+    done = [0]
+
+    def piece(offset: int) -> None:
+        length = min(RANGE_BYTES, size - offset)
+        for attempt in range(RANGE_TRIES):
+            try:
+                data = client.download_blob(offset=offset, length=length).readall()
+                if len(data) != length:
+                    raise IOError(f"piece at {offset}: {len(data)} of {length} bytes")
+                break
+            except Exception:  # noqa: BLE001
+                if attempt == RANGE_TRIES - 1:
+                    raise
+                time.sleep(2 * (attempt + 1))
+        with lock:
+            with open(tmp, "r+b") as fh:
+                fh.seek(offset)
+                fh.write(data)
+            done[0] += length
+            hook(done[0], size)
+
+    with ThreadPoolExecutor(max_workers=PARALLEL_PARTS) as pool:
+        list(pool.map(piece, range(0, size, RANGE_BYTES)))
+
+
 def _download_verified(container, blob_name: str, dest: Path, expected: dict[str, Any],
                        progress: Optional[_Progress] = None, rel: str = "") -> None:
     """Download to a temp file beside ``dest``, check the fingerprint, then move into place."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".part", dir=dest.parent)
     tmp = Path(tmp_name)
+    expected_size = int(expected["size"])
     try:
-        digest = hashlib.sha256()
-        size = 0
-        stream = container.get_blob_client(blob_name).download_blob()
-        chunks: Iterable[bytes] = stream.chunks() if hasattr(stream, "chunks") else [stream.readall()]
-        with os.fdopen(fd, "wb") as out:
-            for chunk in chunks:
-                out.write(chunk)
-                digest.update(chunk)
-                size += len(chunk)
-                if progress is not None:
-                    progress.add(len(chunk), rel)
-        if digest.hexdigest() != expected["sha256"] or size != int(expected["size"]):
+        client = container.get_blob_client(blob_name)
+        if expected_size >= BIG_FILE_BYTES:
+            logger.info("  resources   : %s (%s), %d MB pieces, %d at once", rel or blob_name, _human(expected_size),
+                        RANGE_BYTES // (1024 * 1024), PARALLEL_PARTS)
+            seen = [0]
+
+            def hook(current: int, _total: Optional[int]) -> None:
+                if progress is not None and current > seen[0]:
+                    progress.add(current - seen[0], rel)
+                seen[0] = max(seen[0], current)
+
+            os.close(fd)
+            fd = None
+            _ranged_download(client, tmp, expected_size, hook)
+            size, digest_hex = tmp.stat().st_size, sha256_path(tmp)
+        else:
+            digest = hashlib.sha256()
+            size = 0
+            stream = client.download_blob()
+            chunks: Iterable[bytes] = stream.chunks() if hasattr(stream, "chunks") else [stream.readall()]
+            with os.fdopen(fd, "wb") as out:
+                for chunk in chunks:
+                    out.write(chunk)
+                    digest.update(chunk)
+                    size += len(chunk)
+                    if progress is not None:
+                        progress.add(len(chunk), rel)
+            digest_hex = digest.hexdigest()
+        if digest_hex != expected["sha256"] or size != expected_size:
             raise ValueError(
                 f"{blob_name}: fingerprint mismatch (got {size} bytes, sha256 "
-                f"{digest.hexdigest()[:12]}..., manifest {expected['size']} bytes, "
+                f"{digest_hex[:12]}..., manifest {expected['size']} bytes, "
                 f"{expected['sha256'][:12]}...)")
         _replace(tmp, dest)
     finally:
