@@ -5,7 +5,7 @@
 venv/
 .env
 .env.*
-**/.env.development
+**/.env*.development
 models/
 outputs/
 logs/

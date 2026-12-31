@@ -23,7 +23,7 @@ docker build -f Dockerfile.worker -t ai-poc-img-worker .
 
 ## Settings
 
-Each service has a `.env.development` under `src/apps/<service>/`. In it, `#{Name}#` marks a secret and `<name>` marks a Dev resource name you still need to fill in.
+Each service has a `.env.development` under `src/apps/<service>/`; the worker has two, `.env.normal.development` (worker.normal) and `.env.large.development` (worker.large). In it, `#{Name}#` marks a secret and `<name>` marks a Dev resource name you still need to fill in.
 
 ## Source
 

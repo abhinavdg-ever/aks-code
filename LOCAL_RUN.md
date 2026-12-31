@@ -5,7 +5,8 @@ This runs the same four services AKS runs, as plain processes:
 | # | Service | Port | Started from |
 |---|---|---|---|
 | 1 | Orchestrator API (queues charts) | 8001 | `aipoc-imaging-service/src` |
-| 2 | Worker (reads the queue, runs the pipeline) | none | `aipoc-imaging-service/src` |
+| 2 | worker.normal (reads `chart-runs`, runs the pipeline) | none | `aipoc-imaging-service/src` |
+| 2b | worker.large (optional locally: reads `chart-runs-large`, then `chart-runs`) | none | `aipoc-imaging-service/src` |
 | 3 | Review UI API | 8002 | `aipoc-imaging-service/src/apps/review_ui_api` |
 | 4 | Frontend (Vite dev server; proxies `/api` to 8002) | 5174 | `aipoc-imaging-frontend/src` |
 
@@ -43,7 +44,8 @@ Put them in `local/` at the repo root (beside `aipoc-imaging-service/`). It is g
 ```bash
 mkdir -p local
 cp aipoc-imaging-service/src/apps/orchestrator_api/.env.development local/orc-api.env
-cp aipoc-imaging-service/src/apps/worker/.env.development           local/worker.env
+cp aipoc-imaging-service/src/apps/worker/.env.normal.development    local/worker.normal.env
+cp aipoc-imaging-service/src/apps/worker/.env.large.development     local/worker.large.env
 cp aipoc-imaging-service/src/apps/review_ui_api/.env.development    local/ui-api.env
 ```
 
@@ -52,13 +54,14 @@ Windows Command Prompt:
 ```bat
 mkdir local
 copy aipoc-imaging-service\src\apps\orchestrator_api\.env.development local\orc-api.env
-copy aipoc-imaging-service\src\apps\worker\.env.development local\worker.env
+copy aipoc-imaging-service\src\apps\worker\.env.normal.development local\worker.normal.env
+copy aipoc-imaging-service\src\apps\worker\.env.large.development local\worker.large.env
 copy aipoc-imaging-service\src\apps\review_ui_api\.env.development local\ui-api.env
 ```
 
-Then edit the three files.
+Then edit the files (`worker.large.env` only if you run worker.large).
 
-**In all three:**
+**In all of them:**
 
 | Setting | AKS value | Local value |
 |---|---|---|
@@ -73,7 +76,7 @@ Then edit the three files.
 - `SERVICEBUS_CONNECTION_STRING`: your namespace.
 - `SERVICEBUS_QUEUE`, `SERVICEBUS_QUEUE_LARGE`: your queues. They need sessions on.
 
-**Worker only.** Add these. The worker image sets them itself; outside Docker you set them:
+**Both workers.** Add these (worker.large: `DATA_ROOT=./scratch/charts-large`, so the two never share a chart folder). The worker image sets them itself; outside Docker you set them:
 
 ```
 PYTHONPATH=.
@@ -138,9 +141,38 @@ cd ..\..\aipoc-imaging-frontend\src
 npm install
 ```
 
-## 4. Start the four services (one terminal each)
+## 4. Start the services (one terminal each)
 
-The services read OS environment variables only, not `.env` files. Each terminal loads its file first.
+The services read OS environment variables only, not `.env` files. Each terminal loads **its own file only**, in a
+fresh window: a second file loaded in the same window overwrites the first (for example `RESOURCES_FROM_BLOB`).
+
+### What it looks like
+
+```
+C:\Projects\Imaging Pipeline - AKS\              (the aks-code checkout)
+  local\                                          git-ignored, your keys
+    orc-api.env  worker.normal.env  worker.large.env  ui-api.env
+  aipoc-imaging-service\
+    .venv\                                        one virtualenv for the three Python services
+    src\                                          every Python window starts here
+      models\                                     filled from Blob at worker start (or copied by hand)
+      scratch\charts\  scratch\charts-large\        each worker's chart folders (deleted when a chart ends)
+  aipoc-imaging-frontend\
+    src\                                          npm install / npx vite here
+```
+
+| Window | Starts in | Loads | Runs | Expect in its log |
+|---|---|---|---|---|
+| 1 orc-api | `aipoc-imaging-service\src` | `orc-api.env` | uvicorn on 8001 | `run mode : queue`, `queue : chart-runs ... reachable` |
+| 2 worker.normal | `aipoc-imaging-service\src` | `worker.normal.env` | `python -m apps.worker.queue_worker` | `queue : chart-runs on sb://...`, models ready, waiting |
+| 2b worker.large (optional) | `aipoc-imaging-service\src` | `worker.large.env` | `python -m apps.worker.queue_worker` | `queue : chart-runs-large`, spare `chart-runs` |
+| 3 ui-api | `aipoc-imaging-service\src\apps\review_ui_api` (load the file from `src` first) | `ui-api.env` | uvicorn on 8002 | `GET /api/health -> 200` |
+| 4 frontend | `aipoc-imaging-frontend\src` | none | `npx vite` on 5174 | the sign-in page in the browser |
+
+Start worker.normal first and let it finish fetching the models before starting worker.large (both use
+`src\models`), or set `RESOURCES_FROM_BLOB=false` in `worker.large.env` once the models are there. Each worker needs
+about 14 GB of RAM; on a laptop run worker.normal only (it takes every chart when `SERVICEBUS_QUEUE_LARGE` is unset
+in `orc-api.env`).
 
 Ubuntu (bash), from the repo root:
 
@@ -150,10 +182,16 @@ cd aipoc-imaging-service && . .venv/bin/activate && cd src
 set -a; . ../../local/orc-api.env; set +a
 python -m uvicorn apps.orchestrator_api.main:app --host 0.0.0.0 --port 8001
 
-# 2. Worker
+# 2. worker.normal
 cd aipoc-imaging-service && . .venv/bin/activate && cd src
-set -a; . ../../local/worker.env; set +a
+set -a; . ../../local/worker.normal.env; set +a
 mkdir -p scratch/charts models
+python -m apps.worker.queue_worker
+
+# 2b. worker.large (optional)
+cd aipoc-imaging-service && . .venv/bin/activate && cd src
+set -a; . ../../local/worker.large.env; set +a
+mkdir -p scratch/charts-large
 python -m apps.worker.queue_worker
 
 # 3. Review UI API
@@ -177,7 +215,10 @@ cd src
 for /f "usebackq eol=# tokens=1* delims==" %a in ("..\..\local\orc-api.env") do @set "%a=%b"
 python -m uvicorn apps.orchestrator_api.main:app --host 0.0.0.0 --port 8001
 
-REM 2. Worker (from aipoc-imaging-service\src, worker.env instead), then:
+REM 2. worker.normal (new window, from aipoc-imaging-service\src, worker.normal.env instead), then:
+python -m apps.worker.queue_worker
+
+REM 2b. worker.large (optional; new window, worker.large.env instead), then:
 python -m apps.worker.queue_worker
 
 REM 3. Review UI API (from aipoc-imaging-service\src, ui-api.env instead), then:

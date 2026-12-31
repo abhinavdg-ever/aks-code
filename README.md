@@ -25,7 +25,7 @@ aipoc-imaging-frontend/    README.md, .gitignore, .dockerignore
 aipoc-imaging-service/      README.md, .gitignore, .dockerignore (AzureDevOps/: the client's Helm + pipelines)
   src/                       the build context
     apps/orchestrator_api/   FastAPI orchestrator            (+ .env.development)
-    apps/worker/             queue worker + the stage chain  (+ .env.development)
+    apps/worker/             queue worker + the stage chain  (+ .env.normal.development, .env.large.development)
     apps/review_ui_api/      Review UI API                   (+ requirements.txt, .env.development)
     common/ modules/ resources/ cli.py
     Dockerfile.api  Dockerfile.ui-api  Dockerfile.worker

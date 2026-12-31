@@ -42,13 +42,13 @@ as a `#{SecretName}#` placeholder:
 - `aipoc-imaging-frontend/src/.env.development`
 - `aipoc-imaging-service/src/apps/orchestrator_api/.env.development`
 - `aipoc-imaging-service/src/apps/review_ui_api/.env.development`
-- `aipoc-imaging-service/src/apps/worker/.env.development` (worker-large: the same file, with the queue lines shown in it)
+- `aipoc-imaging-service/src/apps/worker/.env.normal.development` (worker.normal) and `.env.large.development` (worker.large): the same settings except the queue lines
 
 All settings are read from OS environment variables at run time, so Key Vault can supply them later with no code
 change.
 
 ### 5. Details to confirm
-**(a) Environment variables per service:** the four `.env.development` files above are the complete lists.
+**(a) Environment variables per service:** the `.env*.development` files above are the complete lists.
 
 **(b) Worker deployments and scratch: yes, two deployments.**
 
