@@ -21,7 +21,7 @@ this guide.
 ```
 aipoc-imaging-frontend/    README.md, .gitignore, .dockerignore
   src/                       the build context: Dockerfile, nginx.conf.template, .env.development, package*.json,
-                             index.html, vite / tsconfig, public/, src/ (the React code)
+                             index.html, vite / tsconfig, public/, app/ (the React code)
 aipoc-imaging-service/      README.md, .gitignore, .dockerignore (AzureDevOps/: the client's Helm + pipelines)
   src/                       the build context
     apps/orchestrator_api/   FastAPI orchestrator            (+ .env.development)
