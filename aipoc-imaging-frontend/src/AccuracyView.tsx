@@ -1932,6 +1932,9 @@ function subsetOf(page: PageAccuracy): Exclude<ReportSubset, "total"> {
 
 
 function inSubset(page: PageAccuracy, subset: ReportSubset): boolean {
+  // : a page both sides call a duplicate is not scored (overall null), so it is
+  // left out here too -- the tables' Pages then add up to the header's Comparison pages.
+  if (page.overall == null) return false;
   return subset === "total" || subsetOf(page) === subset;
 }
 
