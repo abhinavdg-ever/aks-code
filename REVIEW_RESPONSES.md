@@ -39,7 +39,7 @@ done, where it lives, and what is still open.
 ### 4. Environment configuration: done
 One `.env.development` per service, with Dev non-secret values filled in and every key, password or connection string
 as a `#{SecretName}#` placeholder:
-- `aipoc-imaging-frontend/.env.development`
+- `aipoc-imaging-frontend/src/.env.development`
 - `aipoc-imaging-service/src/apps/orchestrator_api/.env.development`
 - `aipoc-imaging-service/src/apps/review_ui_api/.env.development`
 - `aipoc-imaging-service/src/apps/worker/.env.development` (worker-large: the same file, with the queue lines shown in it)

@@ -19,7 +19,9 @@ this guide.
 | ai-poc-img-worker-large | `aipoc-imaging-service` | Worker (large charts) | NA | `/src/apps/worker` | as worker |
 
 ```
-aipoc-imaging-frontend/    React / Vite + nginx: Dockerfile, nginx.conf.template, .env.development
+aipoc-imaging-frontend/    README.md, .gitignore, .dockerignore
+  src/                       the build context: Dockerfile, nginx.conf.template, .env.development, package*.json,
+                             index.html, vite / tsconfig, public/, src/ (the React code)
 aipoc-imaging-service/      README.md, .gitignore, .dockerignore (AzureDevOps/: the client's Helm + pipelines)
   src/                       the build context
     apps/orchestrator_api/   FastAPI orchestrator            (+ .env.development)
@@ -130,10 +132,10 @@ A new version reaches the pods when they restart. To roll back, publish the old 
 
 ## Building the images
 
-The build context is the frontend repo's root and the service repo's `src/` (2026-12-31, the client DevOps layout):
+The build context is each repo's `src/` (2026-12-31, the client DevOps layout):
 
 ```bash
-cd aipoc-imaging-frontend && docker build -t ai-poc-img-frontend .
+cd aipoc-imaging-frontend/src && docker build -t ai-poc-img-frontend .
 cd aipoc-imaging-service/src && docker build -f Dockerfile.api    -t ai-poc-img-orc-api .
 cd aipoc-imaging-service/src && docker build -f Dockerfile.ui-api -t ai-poc-img-ui-api .
 cd aipoc-imaging-service/src && docker build -f Dockerfile.worker -t ai-poc-img-worker .   # worker and worker-large

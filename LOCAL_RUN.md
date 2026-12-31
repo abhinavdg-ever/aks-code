@@ -7,7 +7,7 @@ This runs the same four services AKS runs, as plain processes:
 | 1 | Orchestrator API (queues charts) | 8001 | `aipoc-imaging-service/src` |
 | 2 | Worker (reads the queue, runs the pipeline) | none | `aipoc-imaging-service/src` |
 | 3 | Review UI API | 8002 | `aipoc-imaging-service/src/apps/review_ui_api` |
-| 4 | Frontend (Vite dev server; proxies `/api` to 8002) | 5174 | `aipoc-imaging-frontend` |
+| 4 | Frontend (Vite dev server; proxies `/api` to 8002) | 5174 | `aipoc-imaging-frontend/src` |
 
 The code is unchanged and Cosmos DB only. It still needs the Azure services:
 - **Cosmos DB:** results.
@@ -121,7 +121,7 @@ cd src
 pip install -r requirements-torch-cpu.txt
 pip install -r requirements-basic.txt -r requirements-models.txt
 pip install -r apps/review_ui_api/requirements.txt
-cd ../../aipoc-imaging-frontend && npm install
+cd ../../aipoc-imaging-frontend/src && npm install
 ```
 
 Windows Command Prompt:
@@ -134,7 +134,7 @@ cd src
 pip install -r requirements-torch-cpu.txt
 pip install -r requirements-basic.txt -r requirements-models.txt
 pip install -r apps\review_ui_api\requirements.txt
-cd ..\..\aipoc-imaging-frontend
+cd ..\..\aipoc-imaging-frontend\src
 npm install
 ```
 
@@ -163,7 +163,7 @@ cd apps/review_ui_api
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8002
 
 # 4. Frontend (--host 0.0.0.0 to open it from another machine)
-cd aipoc-imaging-frontend
+cd aipoc-imaging-frontend/src
 npx vite --host 0.0.0.0
 ```
 
@@ -185,7 +185,7 @@ cd apps\review_ui_api
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8002
 
 REM 4. Frontend
-cd aipoc-imaging-frontend
+cd aipoc-imaging-frontend\src
 npx vite --host 0.0.0.0
 ```
 
