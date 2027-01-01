@@ -1,5 +1,5 @@
 # ai-poc-img-worker -- the pipeline worker, E2.0 AKS. Also the image of the large-chart worker
-# (same image, other queue settings: see apps/worker/.env.development).
+# (same image, other queue settings: see apps/worker/.env.normal.development and .env.large.development).
 #
 # Full stack: tesseract (stages 1-2), OpenCV, Docling / RapidOCR, torch (CPU), GLiNER, BERT
 # classifiers, LightGBM, ONNX Runtime. Model weights are NOT baked in: at start the worker syncs
