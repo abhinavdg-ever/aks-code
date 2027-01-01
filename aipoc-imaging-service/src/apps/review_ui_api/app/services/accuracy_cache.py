@@ -76,9 +76,12 @@ _reports: dict[tuple[str, str, str], tuple[float, AccuracyReportResponse]] = {}
 _reports_lock = threading.Lock()
 
 
+_versions: dict[tuple, object] = {}
+
 def clear_report_cache() -> None:
     with _reports_lock:
         _reports.clear()
+        _versions.clear()
 
 
 def load_report(
@@ -100,15 +103,23 @@ def load_report(
     key = ('cosmos', source, extracted_mode.mode(), final_source.mode(), tag_archive.showing(), deployment_choice.key(), basis)
     asked = time.monotonic()
 
+    # 2027-01-01 (user: "I am having to signout and sign in to refresh"): a cached report is reused only while the data
+    # under it is unchanged (a chart re-run or a ground-truth save since it was built rebuilds it before answering).
+    version = None
+
     def build() -> AccuracyReportResponse:
+        built_on = version
         report = (_build_report_cosmos(settings, source, basis))
         with _reports_lock:
             _reports[key] = (time.monotonic(), report)
+            _versions[key] = built_on
         return report
 
     if not fresh:
         with _reports_lock:
             cached = _reports.get(key)
+            if cached and version is not None and _versions.get(key) != version:
+                cached = None
         if cached and asked - cached[0] < REPORT_TTL_SEC:
             return _slim(cached[1], with_document)
         # : an older report is shown at once and
