@@ -59,6 +59,8 @@ def answer(found: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     # degrees poorly, anchored on the checks' 270); the clockwise turn that brings that edge up is worked out here.
     top = str(found.get("text_top") or "").strip().lower()
     raw = TEXT_TOP.get(top) if top else found.get("degrees", found.get("rotation"))
+    if isinstance(raw, str):
+        raw = raw.strip().rstrip("°").split()[0] if raw.strip() else raw
     try:
         turn = int(raw)
     except (TypeError, ValueError):
@@ -111,7 +113,9 @@ def ask(path: Path, candidates: dict[str, Any], *, chart_id: Optional[int] = Non
     # : the LLM tells upright from upside down well but mixes up left and right
     # on sideways text. So the page is sent already turned by the algorithm's suggestion (pre_turn): "top" confirms
     # it, "bottom" means the opposite turn, left / right add their quarter turn.
-    pre = pre_turn(candidates)
+    # 2027-01-01: the scan goes as it
+    # arrived and the LLM gives the clockwise degrees; no pre-turned copy. The stage's reading check backs it.
+    pre = 0
     import tempfile
 
     with tempfile.TemporaryDirectory(prefix="rot_llm_") as tmp:
@@ -130,8 +134,14 @@ def ask(path: Path, candidates: dict[str, Any], *, chart_id: Optional[int] = Non
     checked = answer(got["json"])
     if checked is None:
         return {"error": "the answer was not a quarter turn"}
-    checked = {**checked, "rotation": (int(checked["rotation"]) + pre) % 360, "pre_turn": pre,
-               "seen_turn": int(checked["rotation"])}
+    final_turn = (int(checked["rotation"]) + pre) % 360
+    # 2027-01-01 (user: "errors galore - rotation"): the reason describes the copy sent turned by the check, so an
+    # "upside-down" reason sat beside a 0 degree answer. It now says which copy it read and the page's own turn.
+    reason = checked.get("reason") or ""
+    if pre:
+        reason = f"Read on a copy turned {pre} deg by the check; the scan needs {final_turn} deg. {reason}".strip()
+    checked = {**checked, "rotation": final_turn, "pre_turn": pre, "seen_turn": int(checked["rotation"]),
+               "reason": reason}
     right = got["json"].get("right")
     return {**checked, **({"right": right} if right else {}), "model": got.get("model"),
             "prompt_version": got.get("version"), "scenario": SCENARIO,
