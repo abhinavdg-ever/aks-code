@@ -2017,7 +2017,9 @@ function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (type
     // : in every view.
     return { ...use, metrics: use.metrics.filter((m) => m.key === "pageType" || m.key.startsWith("dos") || m.key === "orientation")
       .map((m) => (m.key === "pageType" ? { ...m, label: "Invoice" } : m)),
-      confidence: use.confidence.filter((k) => k === "page_type" || k === "dos" || k === "orientation") };
+      // 2027-01-02 (user: "Invoice you still band on page type like earlier"; weight 1, RR and RADV too): an invoice
+      // page is banded on Page Type (Invoice is its type) whether or not the use case bands other pages on it.
+      confidence: ["page_type", ...use.confidence.filter((k) => k === "dos" || k === "orientation")] };
   }
   return subset !== "bj" ? use : { ...use, metrics: use.metrics.filter((m) => m.key === "blankJunk" || m.key === "orientation"),
     confidence: use.confidence.filter((k) => k === "blank_junk" || k === "orientation") };
