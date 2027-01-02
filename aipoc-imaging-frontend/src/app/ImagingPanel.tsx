@@ -311,8 +311,9 @@ function memberFieldConfidence(page: ImagingPageResult, key: string, value: stri
   if (typeof llm === "number" && key !== "member_id") return llm;
   const stored = page.finalConfidences?.[key];
   if (found && typeof stored === "number") return stored;
-  // : not found -> 80%: 90%, whatever an older run stored.
-  if (!found) return MEMBER_NOT_FOUND;
+  // : not found -> 80%: 90%. 2027-01-02:
+  // what the pipeline stored for the Not Found field (0.70 since 2027-01-02), else MEMBER_NOT_FOUND.
+  if (!found) return typeof stored === "number" ? stored : MEMBER_NOT_FOUND;
   if (MEMBER_CONF_KEYS.some((k) => typeof page.finalConfidences?.[k] === "number")) return null;
   return page.memberConfidence ?? null;
 }
