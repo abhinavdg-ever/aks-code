@@ -38,6 +38,9 @@ class FolderSummary(BaseModel):
     reviewed_by: str | None = None
     reviewed_by_id: int | None = None
     reviewed_at: datetime | None = None
+    # 2027-01-01 (user: Allocation): the reviewer the chart is allocated to (chart_allocation).
+    assigned_to: str | None = None
+    assigned_to_id: int | None = None
     # True when the chart folder exists under the review-ui data root.
     on_disk: bool = False
     # Chart metadata (manifest_member_list / metadata CSV): Scope, Source, Measure, Retrieval.
@@ -134,7 +137,7 @@ class FolderDetail(BaseModel):
     # : the chart's facts for its Analysis card -- chart_list.chart_cluster and
     # the manifest's Scope / Source / Measure / Retrieval (chart_metadata.chart_facts).
     chart_cluster: str | None = None
-    # The chart's tags (chart_list.tags), shown on the Analysis card.
+    # : the chart's tags (chart_list.tags), shown on the Analysis card.
     tags: list[str] = Field(default_factory=list)
     project_scope: str | None = None
     source_name: str | None = None
@@ -378,6 +381,10 @@ class ImagingPageResult(BaseModel):
     continuityRelation: str | None = None  # new_document | continue
     continuityDecidedBy: str | None = None
     continuityEvidence: str | None = None
+    continuityScore: float | None = None
+    # : the page classification decision for the Debug tab (rows.page_type_debug).
+    pageTypeDebug: dict[str, Any] | None = None
+    continuityConfidence: float | None = None
     # : a Progress Note document's Note / Additional page and its note-end page
     # (page_continuity_results.pn_section / is_note_end); None outside Progress Notes.
     noteSection: str | None = None  # note | additional
@@ -416,6 +423,9 @@ class ImagingPageResult(BaseModel):
     # Final (LLM) -- {pageType, dosFrom, dosTo, providerSignature, providerName,
     # providerCredentials, memberMatch, confidences, reasons}, only the fields the LLM answered.
     finalLlm: dict[str, Any] | None = None
+    # : the Debug tab's LLM calls (rows.llm_calls): metric, status, answer, agrees, confidence,
+    # reason, why it was asked, model.
+    llmCalls: list[dict[str, Any]] | None = None
     finalDosFrom: str | None = None
     finalDosTo: str | None = None
     # Each Final value's confidence on the one scale, keyed page_type / codability /
@@ -426,6 +436,8 @@ class ImagingPageResult(BaseModel):
     reviewFields: list[str] | None = None
     # The stages' own confidences that have no other field.
     blankJunkConfidence: float | None = None
+    # : the blank / junk rule's stored reason (with the model's chances), for the Debug tab.
+    blankJunkWhy: str | None = None
     encounterConfidence: float | None = None
     sequenceConfidence: float | None = None
     # None = classification not run → UI shows NA
@@ -595,6 +607,29 @@ class AnnotationListResponse(BaseModel):
     rows: list[AnnotationRow] = Field(default_factory=list)
 
 
+class ExtractionCandidate(BaseModel):
+    """One key/value hit the extraction considered: its value, the rules' score and the model's."""
+
+    text: str
+    key: str = ""
+    region: str = ""
+    sentence: str = ""
+    score: float | None = None
+    model_score: float | None = None
+    accepted: bool = False
+    selected: bool = False
+    source: str = ""
+
+
+class ExtractionCandidateField(BaseModel):
+    """A field's best candidates."""
+
+    id: str
+    label: str
+    total: int = 0
+    candidates: list[ExtractionCandidate] = Field(default_factory=list)
+
+
 class ExtractionReviewResponse(BaseModel):
     folder_id: str
     available: bool
@@ -602,6 +637,8 @@ class ExtractionReviewResponse(BaseModel):
     page_file: str = ""
     fields: list[ExtractionFieldRow] = Field(default_factory=list)
     section_headers: list[OcrSectionHeader] = Field(default_factory=list)
+    # Admins only (empty for everyone else): each key/value field's top candidates with scores.
+    candidates: list[ExtractionCandidateField] = Field(default_factory=list)
 
 
 class ExtractionPagesResponse(BaseModel):
@@ -723,7 +760,7 @@ class NewUser(BaseModel):
     username: str
     name: str = ""
     password: str
-    role: Literal["reviewer", "admin", "viewer"] = "reviewer"
+    role: Literal["reviewer", "admin", "viewer", "lead"] = "reviewer"
 
 
 class RoleChange(BaseModel):

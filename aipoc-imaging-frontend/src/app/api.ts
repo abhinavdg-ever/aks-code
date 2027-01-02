@@ -34,6 +34,9 @@ export type FolderSummary = {
   reviewed?: boolean;
   reviewed_by?: string | null;
   reviewed_by_id?: number | null;
+  /** 2027-01-01 (user: Allocation): the reviewer the chart is allocated to. */
+  assigned_to?: string | null;
+  assigned_to_id?: number | null;
   reviewed_at?: string | null;
   on_disk?: boolean;
   /** Chart metadata (manifest / metadata CSV). */
@@ -143,6 +146,38 @@ export type ExtractionFieldRow = {
   ground_truth: string;
 };
 
+/** One LLM question about a page: its answer, whether it agrees with Final, its reason and why it was asked. */
+export type LlmCall = {
+  metric: string;
+  status: string;
+  answer: string;
+  agrees: boolean | null;
+  confidence: number | null;
+  reason: string;
+  why: string;
+  model: string;
+};
+
+/** One key/value hit the extraction considered. */
+export type ExtractionCandidate = {
+  text: string;
+  key: string;
+  region: string;
+  sentence: string;
+  score: number | null;
+  model_score: number | null;
+  accepted: boolean;
+  selected: boolean;
+  source: string;
+};
+
+export type ExtractionCandidateField = {
+  id: string;
+  label: string;
+  total: number;
+  candidates: ExtractionCandidate[];
+};
+
 export type ExtractionReviewResponse = {
   folder_id: string;
   available: boolean;
@@ -150,6 +185,8 @@ export type ExtractionReviewResponse = {
   page_file: string;
   fields: ExtractionFieldRow[];
   section_headers: OcrSectionHeader[];
+  /** Admins only (empty otherwise): each key/value field's top 5 candidates with scores. */
+  candidates?: ExtractionCandidateField[];
 };
 
 /** Every page's extraction review for a chart, by page file name. */
@@ -253,6 +290,20 @@ export type ImagingPageResult = {
   documentLabel?: string | null;
   /** new_document | continue | unknown */
   continuityDecidedBy?: string | null;
+  /**: the Break Before decision (new_document | continue), its score, confidence and signals. */
+  continuityRelation?: string | null;
+  continuityEvidence?: string | null;
+  continuityScore?: number | null;
+  /**: the page classification decision (page_classification.axes), for the Debug tab. */
+  pageTypeDebug?: {
+    decidedBy?: string | null; how?: string | null; leaf?: string | null; confidence?: number | null;
+    tier?: string | null; modelSource?: string | null; titleL1?: string | null; rule?: string | null;
+    deciding?: string | string[] | null;
+    modelTop?: { path: string; score: number | null }[]; keywordTop?: { path: string; score: number | null }[];
+    hits?: Record<string, string[]>;
+  } | null;
+  continuityConfidence?: number | null;
+  noteEndReason?: string | null;
   /** Final values (imaging_final). Inside a document, its first page's. */
   finalPageType?: string | null;
   /** Codable | Non-Codable | Discharge — follows finalPageType. */
@@ -278,6 +329,8 @@ export type ImagingPageResult = {
   hasFinalLlm?: boolean | null;
   /**: Final (LLM)'s member match (Yes / No); No when the LLM found a second patient. */
   finalMemberMatch?: string | null;
+  /** The Debug tab's LLM calls: per metric, from imaging_final_llm.llm_detail. */
+  llmCalls?: LlmCall[] | null;
   finalLlm?: {
     pageType?: string | null;
     codeable?: string | null;
@@ -316,6 +369,7 @@ export type ImagingPageResult = {
   /** The Final values below the review line. */
   reviewFields?: string[] | null;
   blankJunkConfidence?: number | null;
+  blankJunkWhy?: string | null;
   encounterConfidence?: number | null;
   sequenceConfidence?: number | null;
   /** null = not classified yet → UI shows NA; else "Yes (Blank)" | "Yes (Junk)" | "No" */
@@ -536,13 +590,27 @@ export function fetchDeployments(): Promise<DeploymentInfo> {
   return api("/api/deployments");
 }
 
+/**: is the stored sign-in still accepted?
+ * False only on a 401 (expired, or the backend restarted without AUTH_SECRET); a network error is not a sign-out. */
+export async function sessionStillValid(): Promise<boolean> {
+  const token = readSession()?.token;
+  if (!token) return false;
+  try {
+    const res = await fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } });
+    return res.status !== 401;
+  } catch {
+    return true;
+  }
+}
+
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   // Every request carries the signed-in user, so a ground-truth save records who made it.
   const token = readSession()?.token;
   const res = await fetch(path, {
     ...init,
     headers: {
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      // A FormData upload sets its own multipart Content-Type (2027-01-01, Allocation).
+      ...(init?.body && !(init.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       // Which table Final reads: the Accuracy page's Final / Final (LLM).
       ...finalSourceHeader(),
@@ -656,7 +724,59 @@ export function startPlaygroundTagRun(body: {
   return api("/api/playground/tag-run", { method: "POST", body: JSON.stringify(body) });
 }
 
-export type UserRole = "reviewer" | "admin" | "viewer";
+export type UserRole = "reviewer" | "lead" | "admin" | "viewer";
+
+// -- Allocation (2027-01-01, user): Admins and Leads assign records from one .xlsx --------------
+
+export type AllocationRow = { row: number; record: string; user: string; action: string; result: string; message: string };
+export type AllocationResult = { rows: AllocationRow[]; applied: boolean };
+
+async function allocationUpload(path: string, file: File): Promise<AllocationResult> {
+  const form = new FormData();
+  form.append("file", file);
+  return api(path, { method: "POST", body: form });
+}
+
+/** What each row of the upload would do; nothing changes. */
+export function previewAllocation(file: File): Promise<AllocationResult> {
+  return allocationUpload("/api/allocation/preview", file);
+}
+
+/** Carry out every row that can be. */
+export function applyAllocation(file: File): Promise<AllocationResult> {
+  return allocationUpload("/api/allocation/apply", file);
+}
+
+async function downloadBlob(path: string, init: RequestInit, fileName: string): Promise<void> {
+  const token = readSession()?.token;
+  const res = await fetch(path, {
+    ...init,
+    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  if (!res.ok) throw new Error((await res.text().catch(() => "")) || `HTTP ${res.status}`);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadAllocationTemplate(): Promise<void> {
+  return downloadBlob("/api/allocation/template", {}, "allocation_template.xlsx");
+}
+
+export function downloadAllocationResults(result: AllocationResult): Promise<void> {
+  return downloadBlob("/api/allocation/results", { method: "POST", body: JSON.stringify(result) }, "allocation_results.xlsx");
+}
+
+/** The signed-in user's next allocated record (History's Start), null when none is left. */
+export function nextAllocatedRecord(skip: string[] = []): Promise<{ chart: string | null; remaining: number }> {
+  const sp = new URLSearchParams();
+  for (const chart of skip) sp.append("skip", chart);
+  const qs = sp.toString();
+  return api(`/api/allocation/next${qs ? `?${qs}` : ""}`);
+}
 
 export type UserRow = {
   username: string;
@@ -835,7 +955,7 @@ export function listFolders(params?: FolderListParams): Promise<FolderListRespon
   for (const s of params?.cluster ?? []) sp.append("cluster", s);
   for (const s of params?.reviewed ?? []) sp.append("reviewed", s);
   for (const s of params?.truth ?? []) sp.append("truth", s);
-  // The Last Run At calendar gives "from|until" (either side may be empty; no until = till now).
+  // : the Last Run At calendar gives "from|until" (either side may be empty; no until = till now).
   if (params?.run_after) {
     const [from, until] = params.run_after.split("|");
     if (from) sp.set("run_after", from);

@@ -14,7 +14,7 @@ from typing import Any
 from app.services import backend
 from app.services.auth import hash_password
 
-ROLES = ("reviewer", "admin", "viewer")
+ROLES = ("reviewer", "admin", "viewer", "lead")
 MIN_PASSWORD = 8
 _USERNAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{1,99}")
 

@@ -156,6 +156,8 @@ class FolderListParams:
     remove_spanish: bool = False
     # : the Chart column's Language filter (language_label).
     language: list[str] = field(default_factory=list)
+    # 2027-01-01 (user: "Reviewers see only theirs"): only charts allocated to this user (None = all).
+    assigned_user_id: Optional[int] = None
     sort: SortKey = "updated"
     sort_dir: SortDir = "desc"
     limit: Optional[int] = None  # None / <=0 → return all matching
@@ -289,6 +291,8 @@ def filter_sort_page(
     """
     # Review UI never lists Queued charts — drop them before facets/filters.
     active = [f for f in rows if f.ocr_status != "QUEUED"]
+    if params.assigned_user_id is not None:
+        active = [f for f in active if f.assigned_to_id == params.assigned_user_id]
     # : charts with an archived tag are hidden, unless an admin shows archived (tag_archive).
     from app.services import tag_archive
 
@@ -482,6 +486,7 @@ def _cosmos_folder_list(params: FolderListParams, metadata_dir: Path | None) -> 
     except Exception as exc:
         logger.warning("chart_tag lookup failed: %s", exc)
         tags = {}
+    assigned = _allocation_fields()
     rows = [
         row.model_copy(update={
             "ground_truth_available": row.name in have,
@@ -489,6 +494,7 @@ def _cosmos_folder_list(params: FolderListParams, metadata_dir: Path | None) -> 
             "qa_ground_truth_available": row.name in have_qa,
             "on_disk": False,
             **_review_fields(reviewed.get(row.name)),
+            **assigned.get(row.name, {}),
             **({"tags": tags[row.name]} if row.name in tags else {}),
             **metadata.get(row.name, {}),
         })
@@ -504,6 +510,25 @@ def _chart_confidence() -> ChartConfidenceFn:
 
         return chart_confidence.for_charts_cosmos(names)
     return read
+
+
+def _allocation_fields() -> dict[str, dict]:
+    """Chart name -> FolderSummary's assigned_to / assigned_to_id (2027-01-01, Allocation)."""
+    try:
+        from app.services.allocation import allocations, people
+
+        given = allocations()
+        if not given:
+            return {}
+        everyone = people()
+    except Exception as exc:  # noqa: BLE001 - History still lists the charts
+        logger.warning("chart_allocation lookup failed: %s", exc)
+        return {}
+    out = {}
+    for chart, a in given.items():
+        person = everyone.get(a.user_id)
+        out[chart] = {"assigned_to": person.shown if person else f"user {a.user_id}", "assigned_to_id": a.user_id}
+    return out
 
 
 def _review_fields(review) -> dict:

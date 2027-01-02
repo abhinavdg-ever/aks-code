@@ -123,7 +123,7 @@ export function fillDocDosForDownload(pages: ImagingPageResult[]): ImagingPageRe
     });
 }
 
-type ImagingTab = "page" | "sequencing" | "encounter" | "doc" | "member" | "additional";
+type ImagingTab = "page" | "sequencing" | "encounter" | "doc" | "member" | "additional" | "debug";
 
 type Props = {
   tab: ImagingTab;
@@ -3080,7 +3080,7 @@ function PageDetails({
   // a chart marked Reviewed, or the testing user's QA mode.
   const sessionUser = readSession()?.user;
   // : reviewers only -- an admin moves between pages without saving.
-  const canAutoSave = sessionUser?.role === "reviewer" && !frozen && !qaMode;
+  const canAutoSave = (sessionUser?.role === "reviewer" || sessionUser?.role === "lead") && !frozen && !qaMode;
 
   if (groundTruthLeave) {
     groundTruthLeave.current = {
@@ -4374,6 +4374,31 @@ export default function ImagingPanel({
   extractedPages = null,
   fullView = false,
 }: Props) {
+  if (tab === "debug") {
+    return (
+      <div className="imaging-panel-stack">
+        {isScoringAdmin() ? (
+          <>
+            {/* 2026-12-30 (user): three collapsible sections -- KV, Models (Blank / Junk, Continuity), LLM Calls. */}
+            <details className="debug-section" open>
+              <summary>Key / Value candidates</summary>
+              <CandidateDebug extraction={extraction} loading={sectionHeadersLoading} />
+            </details>
+            <details className="debug-section" open>
+              <summary>Models (Blank / Junk, Page classification, Continuity)</summary>
+              <BlankJunkDebug page={currentPage} />
+              <PageTypeDebug page={currentPage} />
+              <ContinuityDebug page={currentPage} />
+            </details>
+            <details className="debug-section" open>
+              <summary>LLM Calls</summary>
+              <LlmCallsDebug page={currentPage} />
+            </details>
+          </>
+        ) : null}
+      </div>
+    );
+  }
   if (tab === "additional") {
     return (
       <div className="imaging-panel-stack">
@@ -5068,6 +5093,292 @@ function ExtractedList({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The Debug tab's LLM calls: for each metric the LLM was asked about on this page, why
+ * it was asked, whether its answer was used, the answer, whether it agrees with Final, its confidence and reason. */
+/**: the rules' decision,
+ * the check that decided and why, and the blank / junk model's keep / junk / blank chances (stored after " | model: "). */
+function BlankJunkDebug({ page }: { page: ImagingPageResult | null }) {
+  const stored = page?.blankJunkWhy ?? "";
+  const [why, model] = stored.includes(" | model: ") ? stored.split(" | model: ", 2) : [stored, ""];
+  // "G3: ...", "RB: ...", "short_page:S6: ..." -- the first rule ID, after an optional route prefix.
+  const rule = /^\s*(?:[a-z_]+:)?([A-Z][A-Z0-9_]*\d*[a-z]?)\s*[:(]/.exec(why)?.[1] ?? "";
+  // " | model: keep 85% / junk 12% / blank 2% (Others)" (blank_junk/stage.py reason_with_model): one column each.
+  const chance = (name: string) => new RegExp(`${name}\\s+(\\d+%)`).exec(model)?.[1] ?? "—";
+  const modelLabel = /\(([^)]+)\)\s*$/.exec(model)?.[1] ?? "—";
+  return (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">Blank / Junk (rules)</div>
+      <div className="section-coords-list kv-debug">
+        {!page || !stored ? (
+          <p className="section-coords-empty">No blank / junk reason stored for this page</p>
+        ) : (
+          <div className="kv-debug-field">
+            <table className="kv-debug-table">
+              <colgroup>
+                <col className="llm-col-metric" />
+                <col className="llm-col-status" />
+                <col className="llm-col-small" />
+                <col className="llm-col-small" />
+                <col className="llm-col-small" />
+                <col className="llm-col-small" />
+                <col className="llm-col-status" />
+                <col className="bj-col-why" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Decision</th>
+                  <th>Rule</th>
+                  <th>Conf.</th>
+                  <th>Model keep</th>
+                  <th>Model junk</th>
+                  <th>Model blank</th>
+                  <th>Model label</th>
+                  <th>Why</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>{page.blankOrJunk || "—"}</td>
+                  <td>{rule || "—"}</td>
+                  <td>{pct(page.blankJunkConfidence ?? null)}</td>
+                  {model ? (
+                    <>
+                      <td>{chance("keep")}</td>
+                      <td>{chance("junk")}</td>
+                      <td>{chance("blank")}</td>
+                      <td>{modelLabel}</td>
+                    </>
+                  ) : (
+                    <td colSpan={4}>not stored (re-run blank_junk on the new code)</td>
+                  )}
+                  <td>{why.trim() || "—"}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**: the page's Break Before -- joined to the
+ * page before or a new document -- who decided it, its score and confidence, and the signals behind it. */
+/**: how the page type was decided -- the
+ * model's and the keywords' top 5 side by side, the rule that re-placed it, the title and the winning keyword hits. */
+function PageTypeDebug({ page }: { page: ImagingPageResult | null }) {
+  const d = page?.pageTypeDebug;
+  const model = d?.modelTop ?? [];
+  const keyword = d?.keywordTop ?? [];
+  const rows = Math.max(model.length, keyword.length);
+  const score = (v: number | null | undefined, asPct: boolean) =>
+    v == null ? "" : asPct ? ` (${Math.round(v * 100)}%)` : ` (${Math.round(v * 10) / 10})`;
+  const hits = Object.entries(d?.hits ?? {}).map(([node, words]) => `${node}: ${words.join(", ")}`).join(" · ");
+  const deciding = Array.isArray(d?.deciding) ? d?.deciding.join(", ") : d?.deciding;
+  return (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">Page classification</div>
+      <div className="section-coords-list kv-debug">
+        {!d ? (
+          <p className="section-coords-empty">No page classification stored for this page</p>
+        ) : (
+          <div className="kv-debug-field">
+            <table className="kv-debug-table">
+              <tbody>
+                <tr><th>Extracted</th><td colSpan={2}>{page?.pageType || "—"} · {pct(d.confidence ?? null)} · decided by {d.decidedBy || "—"}{d.how ? ` (${d.how})` : ""}{d.tier ? ` · agreement ${d.tier}` : ""}</td></tr>
+                <tr><th>Rule / title</th><td colSpan={2}>{d.rule || "no priority rule"} · title: {d.titleL1 || "none"}{deciding ? ` · deciding: ${deciding}` : ""}</td></tr>
+                <tr><th>#</th><th>Model top 5{d.modelSource ? ` (${d.modelSource})` : ""}</th><th>Keyword top 5</th></tr>
+                {Array.from({ length: rows }, (_, i) => (
+                  <tr key={i}>
+                    <td>{i + 1}</td>
+                    <td>{model[i] ? `${model[i].path}${score(model[i].score, true)}` : "—"}</td>
+                    <td>{keyword[i] ? `${keyword[i].path}${score(keyword[i].score, false)}` : "—"}</td>
+                  </tr>
+                ))}
+                <tr><th>Keyword hits</th><td colSpan={2}>{hits || "—"}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ContinuityDebug({ page }: { page: ImagingPageResult | null }) {
+  const relation = page?.continuityRelation;
+  const decision = relation === "new_document" ? "New document" : relation === "continue" ? "Continues previous" : relation || "—";
+  const score = page?.continuityScore;
+  const note = page?.noteSection
+    ? `${page.noteSection === "note" ? "Note" : "Additional"}${page.isNoteEnd ? " · note end" : ""}${page.noteEndReason ? ` (${page.noteEndReason})` : ""}`
+    : "—";
+  return (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">Continuity (break before this page)</div>
+      <div className="section-coords-list kv-debug">
+        {!page || (!relation && !page.documentLabel) ? (
+          <p className="section-coords-empty">No continuity row stored for this page</p>
+        ) : (
+          <div className="kv-debug-field">
+            <table className="kv-debug-table">
+              <colgroup>
+                <col className="llm-col-metric" />
+                <col className="llm-col-status" />
+                <col className="llm-col-small" />
+                <col className="llm-col-small" />
+                <col className="llm-col-answer" />
+                <col className="bj-col-why" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Decision</th>
+                  <th>Decided by</th>
+                  <th>Score</th>
+                  <th>Conf.</th>
+                  <th>Document / note</th>
+                  <th>Signals</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>{decision}{page.sharedStart ? " (new note mid-page)" : ""}</td>
+                  <td>{page.continuityDecidedBy || "—"}</td>
+                  <td>{score == null ? "—" : `${score > 0 ? "+" : ""}${score}`}</td>
+                  <td>{pct(page.continuityConfidence ?? null)}</td>
+                  <td>{page.documentLabel || "—"}{note !== "—" ? ` · ${note}` : ""}</td>
+                  <td>{page.continuityEvidence || "not stored (apply schema/pending/2026-12-30_continuity_evidence.sql, re-run continuity)"}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LlmCallsDebug({ page }: { page: ImagingPageResult | null }) {
+  const calls = page?.llmCalls ?? [];
+  return (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">LLM Calls</div>
+      <div className="section-coords-list kv-debug">
+        {calls.length === 0 ? (
+          <p className="section-coords-empty">No LLM call on this page</p>
+        ) : (
+          <div className="kv-debug-field">
+            <table className="kv-debug-table">
+              <colgroup>
+                <col className="llm-col-metric" />
+                <col className="llm-col-why" />
+                <col className="llm-col-status" />
+                <col className="llm-col-answer" />
+                <col className="llm-col-small" />
+                <col className="llm-col-small" />
+                <col className="llm-col-reason" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>Why asked</th>
+                  <th>Status</th>
+                  <th>Answer</th>
+                  <th>Agrees</th>
+                  <th>Conf.</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {calls.map((c, i) => (
+                  <tr key={`${c.metric}-${i}`} className={c.status.startsWith("Used") ? "is-selected" : ""} title={c.model ? `model: ${c.model}` : undefined}>
+                    <td>{c.metric}</td>
+                    <td>{c.why || "—"}</td>
+                    <td>{c.status || "—"}</td>
+                    <td>{c.answer || "—"}</td>
+                    <td>{c.agrees == null ? "—" : c.agrees ? "Yes" : "No"}</td>
+                    <td>{pct(c.confidence)}</td>
+                    <td>{c.reason || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const pct = (value: number | null) => (value == null ? "—" : `${Math.round(value * 100)}%`);
+
+/** The Debug tab, admins only: every key/value
+ * field's top 5 candidates with the rules' score and the model's, from the page's staged extraction. */
+function CandidateDebug({
+  extraction,
+  loading,
+}: {
+  extraction: ExtractionReviewResponse | null | undefined;
+  loading: boolean;
+}) {
+  // .
+  const fields = (extraction?.candidates ?? []).filter((f) => !/provider[_ ]?(name|credential)/i.test(`${f.id} ${f.label}`));
+  return (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">Key/Value Candidates (top 5)</div>
+      <div className="section-coords-list kv-debug">
+      {loading ? (
+        <p className="section-coords-empty">Loading extracted fields…</p>
+      ) : fields.length === 0 ? (
+        <p className="section-coords-empty">Not stored for this page (sign in again, else re-run kv_extract)</p>
+      ) : (
+        fields.map((field) => (
+          <div key={field.id} className="kv-debug-field">
+            <div className="kv-debug-label">
+              {field.label}
+              {field.total > field.candidates.length ? <span className="kv-debug-more"> · {field.total} found</span> : null}
+            </div>
+            {field.candidates.length === 0 ? (
+              <div className="kv-debug-none">None</div>
+            ) : (
+              <table className="kv-debug-table">
+                <colgroup>
+                  <col className="kv-col-value" />
+                  <col className="kv-col-key" />
+                  <col className="kv-col-num" />
+                  <col className="kv-col-num" />
+                  <col className="kv-col-chosen" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Value</th>
+                    <th>Key</th>
+                    <th>Score</th>
+                    <th>Model</th>
+                    <th>Chosen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {field.candidates.map((c, i) => (
+                    <tr key={`${field.id}-${i}`} className={c.selected ? "is-selected" : c.accepted ? "is-accepted" : ""}
+                        title={[c.sentence, c.region && `region: ${c.region}`, c.source && `source: ${c.source}`].filter(Boolean).join("\n")}>
+                      <td>{c.text}</td>
+                      <td>{c.key || "—"}</td>
+                      <td>{pct(c.score)}</td>
+                      <td>{pct(c.model_score)}</td>
+                      <td>{c.selected ? "Selected" : c.accepted ? "Accepted" : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        ))
+      )}
+      </div>
     </div>
   );
 }

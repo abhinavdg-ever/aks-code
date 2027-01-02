@@ -103,6 +103,7 @@ def list_folders(
     qa: list[str] | None = Query(None, description="Repeatable QA Ground Truth filter (Yes / No)"),
     remove_spanish: bool = Query(False, description="Leave out Spanish charts (chart_list.language)"),
     language: list[str] | None = Query(None, description="Repeatable chart language (chart_list.language; none = English)"),
+    user: SignedInUser | None = Depends(current_user),
 ) -> FolderListResponse:
     """Landing list: summaries from the database; paginated."""
     params = FolderListParams(
@@ -132,6 +133,8 @@ def list_folders(
         sort_dir=sort_dir,  # type: ignore[arg-type]
         limit=limit,
         offset=offset,
+        # 2027-01-01 (user): a Reviewer's History lists only the charts allocated to them.
+        assigned_user_id=(int(user.id) if user.id is not None else -1) if user and user.role == "reviewer" else None,
     )
     # chart_list only: review-ui reads no chart folders.
     result = build_folder_list(
@@ -428,13 +431,16 @@ def get_folder_ocr(
 def get_folder_extraction_pages(
     folder_id: str,
     settings: Settings = Depends(get_settings),
+    user: SignedInUser | None = Depends(current_user),
 ) -> ExtractionPagesResponse:
     """Every page's extraction review in one response, so the Additional tab (Section
     Headers, Page Numbers) is ready on every page as soon as the chart opens. Same sources
     as /extraction: additional_page_details."""
     if not store_usable(settings):
         return ExtractionPagesResponse(folder_id=folder_id, available=False)
-    return load_extraction_pages_from_db(folder_id)
+    # : each field's top candidates with scores, for admins only.
+    admin = getattr(user, "role", None) == "admin"
+    return load_extraction_pages_from_db(folder_id, with_candidates=admin)
 
 
 @router.get("/folders/{folder_id}/extraction", response_model=ExtractionReviewResponse)
@@ -442,13 +448,15 @@ def get_folder_extraction(
     folder_id: str,
     page: str = Query(..., description="Image file name of the page being reviewed."),
     settings: Settings = Depends(get_settings),
+    user: SignedInUser | None = Depends(current_user),
 ) -> ExtractionReviewResponse:
     """Selected key/value extraction for one page. Processed equals extracted.
 
     Read from the database (additional_page_details): Page Number and Section Headers."""
     if not store_usable(settings):
         return ExtractionReviewResponse(folder_id=folder_id, available=False)
-    return load_extraction_review_from_db(folder_id, page)
+    admin = getattr(user, "role", None) == "admin"
+    return load_extraction_review_from_db(folder_id, page, with_candidates=admin)
 
 
 @router.delete("/folders/{folder_id}")

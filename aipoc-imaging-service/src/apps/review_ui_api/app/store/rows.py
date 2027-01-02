@@ -543,6 +543,8 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 if conf is not None:
                     fields["pageTypeConfidence"] = float(conf)
                     fields["blankJunkConfidence"] = float(conf)
+                if reason:
+                    fields["blankJunkWhy"] = str(reason)[:600]
                 if best is not None:
                     fields["duplicateConfidence"] = float(best)
 
@@ -560,7 +562,8 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["memberPageStatus"] = member_status
                 if isinstance(other_names, list):
                     fields["memberOtherNames"] = person_names(other_names)
-                # The page's other strong DOBs beside its own, "a; b" as the LLM's dob_list shows them.
+                # : the page's other strong DOBs beside its own,
+                # "a; b" as the LLM's dob_list shows them.
                 other_dobs = rest[0] if rest else None
                 if isinstance(other_dobs, list):
                     shown = [d for d in dict.fromkeys([fields["memberDob"], *(str(x)[:10] for x in other_dobs if x)]) if d]
@@ -599,6 +602,10 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     cod_conf = axes_json.get("codeability_confidence")
                     if isinstance(cod_conf, (int, float)):
                         fields["codabilityConfidence"] = float(cod_conf)
+                    # : the leaf decision
+                    # from page_classification.axes -- how it was decided, the model's and the keywords' top 5,
+                    # the priority rule, the title and the winning keyword hits (no page text).
+                    fields["pageTypeDebug"] = page_type_debug(axes_json)
                 fields["specialty"] = specialty or "Unknown"
                 if specialty_conf:
                     fields["specialtyConfidence"] = float(specialty_conf)
@@ -658,6 +665,15 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                         k.get("confidence_level"),
                     )
                     fields["continuityDecidedBy"] = k.get("decided_by")
+                    # : the break-before
+                    # decision, its score and the signals behind it (engine.py summary).
+                    # relation was dropped: new vs continues from the position. The signals
+                    # and score are back.
+                    fields["continuityRelation"] = (
+                        "new_document" if position in ("first", "single") else "continue" if position else None
+                    )
+                    fields["continuityEvidence"] = str(k.get("evidence") or "")[:600] or None
+                    fields["continuityScore"] = float(k["score"]) if k.get("score") not in (None, "") else None
                     fields["noteSection"] = k.get("pn_section")
                     # : a new note starts partway down the page -- it also ends the
                     # previous encounter (the Encounter tab shows the two overlapping on it).
@@ -727,7 +743,8 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 # Stored as a DATE; read as text it is already YYYY-MM-DD, as memberDob is.
                 fields["finalMemberDob"] = (str(member_dob)[:10] if isinstance(member_dob, str)
                                             else _fmt_date(member_dob)) or None
-                # Final shows the page's other strong DOBs too when its DOB is Extracted's own.
+                # : Final shows the page's other strong DOBs too
+                # when its DOB is Extracted's own.
                 read = str(fields.get("memberDob") or "")
                 if "; " in read and read.split("; ")[0] == fields["finalMemberDob"]:
                     fields["finalMemberDob"] = read
@@ -753,11 +770,194 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields = _ensure(str(page_name))
                 fields["hasFinalLlm"] = True
                 fields["finalLlm"] = final_llm_fields(*values)
+                fields["llmCalls"] = llm_calls(values[FINAL_LLM_OVERLAY_COLUMNS.index("llm_detail")]) or None
     except Exception as exc:
         logger.warning("imaging overlay unavailable for %s: %s", folder_id, exc)
         return by_page
 
     return by_page
+
+
+# : the Debug tab's LLM calls -- per metric the answer, whether it agrees with Final, the LLM's
+# reason and why it was asked, from imaging_final_llm.llm_detail (no page text is stored there).
+_LLM_METRICS = {
+    "rotation": "Rotation", "readability": "Readability", "blank_junk": "Blank / Junk", "duplicate": "Duplicate",
+    "page_type": "Page Type", "encounter_page_type": "Page Type (encounter check)", "dos": "Date of Service",
+    "signature": "Provider Signature", "member": "Member",
+}
+_LLM_STATUS = {"checked": "Checked, no change", "llm": "Used", "not_found": "Used (Not Found)", "non_codable": "Used (Non-Codable)",
+               "rejected": "Not used", "not_sent": "Not sent"}
+
+
+def _yes_no(value: Any) -> str:
+    return "" if value is None else "Yes" if value else "No"
+
+
+def _llm_answer(key: str, entry: dict[str, Any]) -> str:
+    """The LLM's answer for one metric, in a few words."""
+    if key == "dos":
+        start, end = entry.get("from"), entry.get("to")
+        if entry.get("method") == "not_found" or (not start and entry.get("method") == "llm"):
+            return "Not Found"
+        return f"{start} – {end}" if start and end and end != start else str(start or "")
+    if key == "signature":
+        bits = [_yes_no(entry.get("signed")), str(entry.get("name") or ""), str(entry.get("credentials") or "")]
+        return " · ".join(b for b in bits if b)
+    if key == "member":
+        bits = [f"match {_yes_no(entry.get('match'))}" if entry.get("match") is not None else "",
+                # : the page's name and every other name the LLM gave.
+                " / ".join(n for n in dict.fromkeys([str(entry.get("name") or ""), *(str(o) for o in entry.get("other_names") or [])]) if n),
+                "; ".join(str(d) for d in entry.get("dob_list") or []) or str(entry.get("dob") or "")]
+        return " · ".join(b for b in bits if b)
+    if key == "rotation":
+        return f"{entry['turn']}°" if entry.get("turn") is not None else ""
+    if key == "readability":
+        return "Readable" if entry.get("is_readable") is True else "Not readable" if entry.get("is_readable") is False else ""
+    if key == "blank_junk":
+        # : Main / Junk (subtype) / Blank, not the stored code.
+        flag = str(entry.get("flag") or "")
+        label = {"not_blank_junk": "Main (not junk)", "junk": "Junk", "blank": "Blank", "duplicate": "Duplicate"}.get(flag, flag)
+        subtype = str(entry.get("junk_subtype") or "")
+        return f"{label} ({subtype})" if flag == "junk" and subtype else label
+    if key == "duplicate":
+        if entry.get("duplicate") is None:
+            return ""
+        return f"Yes, of {entry.get('original_page_name')}" if entry.get("duplicate") and entry.get("original_page_name") \
+            else _yes_no(entry.get("duplicate"))
+    if key == "encounter_page_type":
+        return "No change" if entry.get("method") == "checked" else str(entry.get("to") or "")
+    if key in ("page_type", "encounter_page_type"):
+        if entry.get("junk"):
+            return "Junk"
+        return compose_page_type(entry.get("page_type"), entry.get("page_subtype")) or ""
+    return ""
+
+
+# : each LLM scenario (core-pipeline
+# resources/canon/llm_scenarios.json) in plain words, with its case code.
+_LLM_WHY: dict[str, tuple[str, str]] = {
+    "rot.turn": ("R1", "Page may be turned"),
+    "read.edge_cut": ("Q2", "Page edge cuts the text"),
+    "read.low_match": ("Q1", "Low OCR match"),
+    "read.handwritten_low": ("Q3", "Handwritten page"),
+    "bj.blank_with_text": ("B1", "Blank but has text"),
+    "bj.visual_junked": ("B2", "Visual page junked"),
+    "bj.short_header_end": ("B3", "Short page ends in a title"),
+    "bj.few_own_words": ("B4", "Short page, few own words"),
+    "bj.short_junked": ("B5", "Short page junked"),
+    "bj.blank_band": ("B6", "Mostly empty page"),
+    "bj.card": ("B7", "Card words, unsure"),
+    "bj.contents": ("B8", "Contents page, unsure"),
+    "bj.fax_cover": ("B9", "Fax cover overruled"),
+    "bj.overturned": ("B10", "Rules vs model"),
+    "bj.invoice": ("B11", "Junked with invoice words"),
+    "bj.visual_unsure": ("B12", "Visual page, unsure"),
+    "bj.short_kept": ("B13", "Short page kept: cover?"),
+    "bj.unreadable_junked": ("B14", "Unreadable page junked"),
+    "bj.unsure": ("B15", "Low blank / junk confidence"),
+    "bj.placeholder": ("B16", "Note not downloaded, kept"),
+    "pt.others": ("P1", "Page type Others"),
+    "pt.overruled": ("P2", "Keyword overruled"),
+    "pt.table_in_note": ("P3", "Table inside a note?"),
+    "pt.discharge_vs_note": ("P4", "Discharge or visit note?"),
+    "pt.summary_kind": ("P5", "Summary kind unsure"),
+    "pt.final_vs_extracted": ("P6", "Final vs Extracted type"),
+    "pt.low_conf": ("P7", "Low page type confidence"),
+    "pt.spanish": ("P8", "Spanish page"),
+    "mem.two_people": ("M1", "Two patients named"),
+    "mem.regex_only": ("M2", "Member by text search only"),
+    "mem.partial_match": ("M3", "Partial name match"),
+    "mem.missed_first": ("M4", "No name / DOB on encounter start"),
+    "mem.two_dobs": ("M5", "Two DOBs"),
+    "mem.scan_name": ("M6", "Handwritten page"),
+    "mem.low_name": ("M7", "Low name confidence"),
+    "sig.note_end_unsigned": ("S1", "Note end unsigned"),
+    "sig.handwritten": ("S2", "Handwritten page"),
+    "sig.mid_note": ("S3", "Mid-note signature"),
+    "sig.credentials_no_sig": ("S4", "Credentials, no signature"),
+    "sig.weak_credential": ("S5", "Doubtful credential"),
+    "sig.low_conf": ("S6", "Low signature confidence"),
+    "sig.word_no_sig": ("S8", "'Signature' word, none found"),
+    "sig.non_codable": ("S7", "Non-Codable page signature"),
+    "dos.split_page": ("D1", "Two notes on one page"),
+    "dos.two_strong": ("D2", "Two strong DOS dates"),
+    "dos.list_page": ("D3", "DOS on a list page"),
+    "dos.sticky_header": ("D4", "DOS from header / footer"),
+    "dos.report_in_stay": ("D5", "Stay dates on a report"),
+    "dos.final_vs_extracted": ("D6", "Final vs Extracted DOS"),
+    "dos.neighbours": ("D7", "DOS differs from neighbours"),
+    "dos.many_dates": ("D8", "Several weak dates"),
+    "dos.weak_source": ("D9", "Weak DOS key"),
+    "dos.low": ("D10", "Low DOS confidence"),
+    "dos.handwritten": ("D11", "Handwritten page"),
+    "dos.no_date": ("D12", "No DOS, page has a date"),
+    "chart.type_consistency": ("", "Type vs encounter (chart)"),
+    "dup.near_copy": ("DU1", "Near-copy encounter"),
+    "dup.contained": ("DU2", "Encounter inside another"),
+    "dup.partial_copy": ("DU3", "Pages repeated elsewhere"),
+    "dup.standalone_near": ("DU4", "Near-copy page"),
+    "dup.junk_repeat": ("DU5", "Junk repeat"),
+    "dup.loose_page": ("DU6", "Loose page in encounter"),
+    "dup.blocked": ("DU7", "Copy blocked, maybe misread"),
+    "dup.group": ("DU8", "3+ matching pages"),
+    "dup.within_encounter": ("DU9", "Repeated in own encounter"),
+}
+_LLM_WHY_BY_CASE = {case: label for case, label in _LLM_WHY.values() if case}
+# Page-type flags that are not a scenario's case code.
+_LLM_WHY_BY_CASE.update({"T1": "Low page type confidence", "T2": "Page type Others",
+                         "T3": "Invoice check"})
+
+
+def _llm_why(entry: dict[str, Any]) -> str:
+    """Why the LLM was asked, in plain words: the scenario's label (its case code after it), the
+    flags no scenario covers, and why a question was not sent."""
+    parts: list[str] = []
+    scenario = str(entry.get("scenario") or "")
+    if scenario in _LLM_WHY:
+        case, label = _LLM_WHY[scenario]
+        parts.append(f"{label} ({case})" if case else label)
+    elif scenario:
+        parts.append(scenario)
+    flags = entry.get("flags")
+    for flag in flags if isinstance(flags, list) else ([flags] if flags else []):
+        code = str(flag).split(".")[1] if str(flag).startswith("flags.") else str(flag)
+        label = _LLM_WHY_BY_CASE.get(code)
+        text = f"{label} ({code})" if label else str(flag)
+        if not any(f"({code})" in part for part in parts) and text not in parts:
+            parts.append(text)
+    if not parts and entry.get("task"):
+        parts.append(str(entry["task"]).replace("_", " "))
+    if entry.get("method") == "not_sent":
+        parts.append(f"not sent: {entry.get('why') or 'no reason given'}")
+    return " · ".join(parts)
+
+
+def llm_calls(detail: Any) -> list[dict[str, Any]]:
+    """One row per metric in ``llm_detail``: metric, status, answer, agrees, confidence, reason, why it was asked."""
+    if isinstance(detail, str):
+        import json
+
+        try:
+            detail = json.loads(detail)
+        except ValueError:
+            detail = None
+    out: list[dict[str, Any]] = []
+    for key, entry in (detail or {}).items() if isinstance(detail, dict) else []:
+        if not isinstance(entry, dict):
+            continue
+        confidence = entry.get("confidence")
+        out.append({
+            "metric": _LLM_METRICS.get(key, key.replace("_", " ").title()),
+            "status": _LLM_STATUS.get(str(entry.get("method") or ""), str(entry.get("method") or "")),
+            "answer": _llm_answer(key, entry),
+            "agrees": entry.get("agrees") if isinstance(entry.get("agrees"), bool) else None,
+            "confidence": float(confidence) if isinstance(confidence, (int, float)) else None,
+            "reason": (f"{entry['reason']} -- not used: {entry['error']}" if entry.get("reason") and entry.get("error")
+                       else str(entry.get("reason") or entry.get("error") or ""))[:300],
+            "why": _llm_why(entry),
+            "model": str(entry.get("model") or ""),
+        })
+    return out
 
 
 # The imaging_final_llm columns the overlay reads, in final_llm_fields' order (both stores).
@@ -900,7 +1100,7 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
     # failed) -- shown in a lighter gray than an answer.
     used = {"page_type" if k == "encounter_page_type" else k for k in detail if answered(k)}
     sent = sorted({"page_type" if k == "encounter_page_type" else k for k, v in detail.items()
-                   if isinstance(v, dict) and v.get("method") not in (None, "not_sent")} - used)
+                   if isinstance(v, dict) and v.get("method") not in (None, "not_sent", "checked")} - used)
     if sent:
         out["sent"] = sent
     # : the questions whose answer
@@ -1021,3 +1221,35 @@ def page_locations(rows: Sequence[tuple]) -> dict[int, tuple]:
             ),
         )
     return by_num
+
+
+def page_type_debug(axes: dict[str, Any]) -> dict[str, Any] | None:
+    """The Debug tab's page classification row from ``page_classification.axes`` (leaf.py's ``leaf`` dict)."""
+    leaf = axes.get("leaf") if isinstance(axes.get("leaf"), dict) else {}
+
+    def top(items: Any) -> list[dict[str, Any]]:
+        out = []
+        for item in (items or [])[:5]:
+            if isinstance(item, dict) and item.get("path"):
+                score = item.get("score")
+                out.append({"path": str(item["path"]),
+                            "score": float(score) if isinstance(score, (int, float)) else None})
+        return out
+
+    rule = leaf.get("priority_rule")
+    hits = leaf.get("hits") if isinstance(leaf.get("hits"), dict) else {}
+    out = {
+        "decidedBy": axes.get("decided_by"),
+        "how": leaf.get("how"),
+        "leaf": leaf.get("leaf"),
+        "confidence": axes.get("page_type_confidence"),
+        "tier": (leaf.get("agreement") or {}).get("tier") if isinstance(leaf.get("agreement"), dict) else None,
+        "modelSource": leaf.get("model_source"),
+        "modelTop": top(leaf.get("model_top")),
+        "keywordTop": top(leaf.get("keyword_top")),
+        "titleL1": axes.get("title_l1"),
+        "rule": (rule.get("rule") if isinstance(rule, dict) else None) or ", ".join(axes.get("rules") or []) or None,
+        "deciding": leaf.get("deciding") if isinstance(leaf.get("deciding"), (str, list)) else None,
+        "hits": {str(k): [str(h) for h in (v if isinstance(v, list) else [v])][:8] for k, v in list(hits.items())[:4]},
+    }
+    return out if any(v for v in out.values()) else None
