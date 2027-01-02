@@ -308,7 +308,7 @@ def queue(user_id: int) -> list[str]:
     if not mine:
         return []
     reviewed = reviewed_charts()
-    started = charts_with_ground_truth()
+    started = charts_with_ground_truth(charts=[a.chart for a in mine])
     open_ = [a for a in mine if a.chart not in reviewed]
     floor = datetime.max
 
